@@ -11,6 +11,7 @@
 //                It never sends cookies, so an ordinary Admin session is not attached to them.
 import axios from 'axios';
 import { API_BASE_URL, ApiError, UNAUTHORIZED_EVENT } from './config';
+import { errorMessage, readErrorBody } from './errorBody.mjs';
 
 export const CSRF_HEADER = 'X-HC-Admin';
 const STATE_CHANGING = new Set(['post', 'put', 'patch', 'delete']);
@@ -21,17 +22,14 @@ const base = { baseURL: API_BASE_URL, timeout: 20000, headers: { 'Content-Type':
 export const http = axios.create({ ...base, withCredentials: true });
 export const publicHttp = axios.create({ ...base, withCredentials: false });
 
-const isPlainBody = (data) => typeof data === 'object' && data !== null && !(data instanceof Blob);
-
-// The server's own message and code when it sent them; otherwise a fixed text. Axios's message
-// (which can quote URLs or bodies) is never shown.
-function toApiError(err) {
+// The server's own message, code and body when it sent them; otherwise a fixed text. A JSON error that
+// arrived as a Blob (a failed `responseType: 'blob'` download) is read too. Axios's message (which can
+// quote URLs or bodies) is never shown. `body` lets callers read fields beyond `error` and `code`, e.g.
+// the approval `blockers` on a 409.
+async function toApiError(err) {
   const status = err.response?.status ?? 0;
-  const data = err.response?.data;
-  const message =
-    (isPlainBody(data) ? data.error : undefined) ??
-    (status === 0 ? 'Unable to reach the server. Check your connection and try again.' : 'Something went wrong. Please try again.');
-  return new ApiError(message, status, isPlainBody(data) ? data.code : undefined);
+  const body = await readErrorBody(err.response?.data);
+  return new ApiError(errorMessage(body, status), status, body?.code, body);
 }
 
 http.interceptors.request.use((config) => {
@@ -93,11 +91,11 @@ http.interceptors.response.use(
     if (status === 401 && !config?.skipUnauthorizedEvent) {
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     }
-    return Promise.reject(toApiError(err));
+    return Promise.reject(await toApiError(err));
   },
 );
 
 publicHttp.interceptors.response.use(
   (res) => res,
-  (err) => (axios.isCancel(err) ? Promise.reject(err) : Promise.reject(toApiError(err))),
+  async (err) => (axios.isCancel(err) ? Promise.reject(err) : Promise.reject(await toApiError(err))),
 );

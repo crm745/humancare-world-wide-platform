@@ -1,7 +1,11 @@
 import { Pressable, Text as RNText, TextInput, View } from 'react-native';
 import { Check } from 'lucide-react-native';
 import { useApp } from '../state/AppContext';
+import { useNetwork } from '../state/NetworkContext';
 import { Spinner } from './Spinner';
+import { COLORS } from '../theme/colors';
+import { AnimatedPressBox } from './AnimatedPressBox';
+import { useFormInput } from './keyboard/formFocus';
 
 const HAS_COLOR = /(^|\s)text-(navy|ink|slate|muted|faint|white|primary|success|danger|warning|cancel|scheduled)/;
 const HAS_FONT = /(^|\s)font-inter/;
@@ -29,7 +33,7 @@ export function Heading({ className = '', ...props }) {
 
 const BUTTON = {
   primary: { box: 'bg-primary', text: 'text-white text-[15px]', spinner: '#fff' },
-  outline: { box: 'bg-white border-[1.5px] border-primary', text: 'text-primary text-[14.5px]', spinner: '#1A73E8' },
+  outline: { box: 'bg-white border-[1.5px] border-primary', text: 'text-primary text-[14.5px]', spinner: COLORS.primary },
   ghost: { box: 'bg-transparent border-[1.5px] border-field', text: 'text-slate text-[14px]', spinner: '#45526B' },
   danger: { box: 'bg-white border-[1.5px] border-danger-line', text: 'text-danger text-[14.5px]', spinner: '#D64545' },
   sos: { box: 'bg-danger', text: 'text-white text-[14px]', spinner: '#fff' },
@@ -41,22 +45,31 @@ const BUTTON = {
 // and shows a spinner instead of the icon.
 // `dimmed` only looks inactive (the press still runs, so it can explain what's missing);
 // `disabled` also blocks the press.
-export function Button({ title, onPress, variant = 'primary', dimmed, disabled, loading, large, icon, className = '', textClassName = '' }) {
+export function Button({ title, onPress, variant = 'primary', dimmed, disabled, loading, large, icon, className = '', textClassName = '', needsNetwork }) {
   const v = BUTTON[variant];
-  const faded = dimmed || disabled || loading;
+  // `needsNetwork`: the button sends something to the server. While the device is known to be offline it is disabled (the form stays editable) and says why to a screen reader.
+  const { isOffline } = useNetwork();
+  const app = useApp();
+  const blocked = !!needsNetwork && isOffline;
+  const faded = dimmed || disabled || blocked || loading;
   const shadow = variant === 'primary' && !faded
-    ? { shadowColor: '#1A73E8', shadowOpacity: 0.28, shadowRadius: 10, shadowOffset: { width: 0, height: 8 }, elevation: 4 }
+    ? { shadowColor: COLORS.primary, shadowOpacity: 0.28, shadowRadius: 10, shadowOffset: { width: 0, height: 8 }, elevation: 4 }
     : null;
   return (
-    <Pressable
+    // The pale look FADES (150 ms) when the button goes off or comes back (components/AnimatedPressBox.js): no instant switch when the connection drops or returns.
+    <AnimatedPressBox
+      accessibilityRole="button"
+      faded={!!faded}
       onPress={onPress}
-      disabled={loading || disabled}
+      disabled={loading || disabled || blocked}
+      accessibilityState={blocked ? { disabled: true } : undefined}
+      accessibilityHint={blocked && app ? app.t('net_action_offline') : undefined}
       style={shadow}
-      className={cx(`flex-row items-center justify-center gap-1.5 rounded-xl ${large ? 'py-4' : 'py-3.5'} ${v.box} ${faded ? 'opacity-45' : 'active:opacity-85'}`, className)}
+      className={cx(`flex-row items-center justify-center gap-1.5 rounded-xl ${large ? 'py-4' : 'py-3.5'} ${v.box}`, className)}
     >
       {loading ? <Spinner size={large ? 19 : 16} color={v.spinner} /> : icon}
       <Text className={`font-inter-bold ${v.text} ${large ? 'text-[16.5px]' : ''} ${textClassName}`}>{title}</Text>
-    </Pressable>
+    </AnimatedPressBox>
   );
 }
 
@@ -147,9 +160,13 @@ export function FieldLabel({ children, large, required, className = '' }) {
 // bare drops the border/background/radius so the input can sit inside a custom
 // grouped container (e.g. login's stacked country+number card) instead of looking
 // like its own separate field.
-export function Input({ large, multiline, bare, className = '', ...props }) {
+// Every input takes part in the form's "next / done" (components/keyboard/formFocus.js): its return key says Next (Done on the last field,
+// nothing special on a multiline one), and moves on to the next field. A caller's own returnKeyType, onSubmitEditing, onLayout, onFocus and onContentSizeChange still run.
+export function Input({ large, multiline, bare, className = '', returnKeyType, onSubmitEditing, onLayout, onFocus, onContentSizeChange, ...props }) {
+  const form = useFormInput({ multiline, returnKeyType, onSubmitEditing, onLayout, onFocus, onContentSizeChange });
   return (
     <TextInput
+      {...form}
       placeholderTextColor="#97A4B8"
       multiline={multiline}
       textAlignVertical={multiline ? 'top' : 'center'}

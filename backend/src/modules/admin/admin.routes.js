@@ -24,6 +24,7 @@ const {
   postCorporateUser,
   getCases,
   getCase,
+  downloadCaseDocument,
   patchCaseAssign,
   getBilling,
   patchCaseBilling,
@@ -41,6 +42,15 @@ const {
   updateService,
   deleteService,
 } = require('../services/services.controller');
+
+const {
+  getRequests, getRequest, downloadDocument, postDocumentReview, postRequestDocuments, postApproval,
+} = require('../request-review/request-review.controller');
+
+const { postDealRecovery } = require('../bitrix/deal-recovery.controller');
+const { getDealReviews, postResolveDealReview, postDismissQuarantined } = require('../bitrix/deal-review.controller');
+const quotations = require('../quotations/quotations.controller');
+const { getShares, postShare, postRevokeShare, postRetryShare, postDocumentRequest } = require('../bitrix/deal-document.controller');
 
 const adminRouter = Router();
 
@@ -93,10 +103,51 @@ adminRouter.post('/corporates', postCorporate);
 // create a company's first login (see createCorporateUser).
 adminRouter.post('/corporates/:id/users', postCorporateUser);
 
+// Request-first review workflow (Private Charter): any Admin can review documents and approve.
+adminRouter.get('/requests', getRequests);
+adminRouter.get('/requests/:id', getRequest);
+adminRouter.get('/requests/:id/documents/:docId/file', downloadDocument);
+adminRouter.post('/requests/:id/documents/:docId/review', postDocumentReview);
+adminRouter.post('/requests/:id/request-documents', postRequestDocuments);
+adminRouter.post('/requests/:id/approve', postApproval);
+// Sharing documents with the Bitrix24 Deal. Reviewing a document never shares it: an Admin authorizes each document explicitly.
+// Any Admin may authorize, revoke or retry (there is no separate permission, as for document review).
+adminRouter.get('/requests/:id/shares', getShares);
+adminRouter.post('/requests/:id/documents/:docId/share', postShare);
+adminRouter.post('/requests/:id/shares/:shareId/revoke', postRevokeShare);
+adminRouter.post('/requests/:id/shares/:shareId/retry', postRetryShare);
+// Ask the patient for more documents after the approval (a document request on the Case).
+adminRouter.post('/requests/:id/document-requests', postDocumentRequest);
+
 adminRouter.get('/cases', getCases);
 adminRouter.get('/cases/:id', getCase);
+// Medical reports of Commercial Stretcher / Wheelchair Cases only (they have no request-review document to download through).
+adminRouter.get('/cases/:id/documents/:docId/file', downloadCaseDocument);
+// Operations quotation management (Private Charter and Commercial): any Admin or Superadmin session may view, confirm, publish and withdraw a quotation version.
+// Confirm and publish are separate actions; every state change is audited, runs under the Case row lock and names the revision the Admin looked at.
+// See modules/quotations/quotations.service.js.
+adminRouter.get('/cases/:id/quotations', quotations.getCaseQuotations);
+adminRouter.get('/quotations/:id', quotations.getQuotation);
+adminRouter.get('/quotations/:id/file', quotations.downloadQuotationFile);
+adminRouter.post('/quotations/:id/confirm', quotations.postConfirm);
+adminRouter.post('/quotations/:id/publish', quotations.postPublish);
+adminRouter.post('/quotations/:id/withdraw', quotations.postWithdraw);
+adminRouter.post('/quotations/:id/new-version', quotations.postNewVersion);
+// Invoice of an accepted quotation (Phase 4): accepted quotations still without an invoice, a manual retry, and the partial-payment authorization.
+// See modules/quotations/quotation-invoice.service.js.
+adminRouter.get('/invoices/awaiting', quotations.getAwaitingInvoice);
+adminRouter.post('/quotations/:id/invoice', quotations.postEnsureInvoice);
+adminRouter.post('/invoices/:id/partial-payment', quotations.postPartialPayment);
 adminRouter.patch('/cases/:id/assign', patchCaseAssign);
 adminRouter.patch('/cases/:id/stage', patchCaseStage);
+// Safe manual recovery of a Private Charter Bitrix Deal event that failed or needs manual review. Superadmin only:
+// it can authorise a new Deal-creation event. See modules/bitrix/deal-recovery.service.js.
+adminRouter.post('/cases/:id/deal-recovery', requireSuperAdmin, postDealRecovery);
+// Deals that need a person (Lost, WON without full payment, quarantined events): any Admin may look; only a Superadmin may resolve or dismiss.
+// See modules/bitrix/deal-review.js.
+adminRouter.get('/deal-reviews', getDealReviews);
+adminRouter.post('/cases/:id/deal-review/resolve', requireSuperAdmin, postResolveDealReview);
+adminRouter.post('/deal-reviews/quarantined/:id/dismiss', requireSuperAdmin, postDismissQuarantined);
 
 // Billing — step 1, a manual Ops/Finance tracker, same access level as the rest of
 // case data (not a sensitive-settings action like admin accounts or the catalog).

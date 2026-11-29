@@ -6,6 +6,7 @@
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth, getIdToken, RecaptchaVerifier, signInWithPhoneNumber, signOut } from 'firebase/auth';
 import { phoneAuthError } from './phoneAuthErrors';
+import { isPhoneTimeout, withCaptchaTimeout, withConfirmTimeout, withSendTimeout } from './phoneAuthTimeout';
 
 const config = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
@@ -39,26 +40,36 @@ async function readyVerifier(auth) {
   return verifier;
 }
 
-// Returns a handle to pass to confirmPhoneCode.
+// Returns a handle to pass to confirmPhoneCode. reCAPTCHA is asked for its token first: the invisible check may show an image challenge, and the person's
+// solving time must not count against the send. The challenge has its own, longer limit; the SMS request then has the usual one (lib/phoneAuthTimeout.js).
+// signInWithPhoneNumber asks the same verifier again and gets the token just solved. Nothing is skipped: Firebase still checks it. A challenge finished after
+// its limit sends nothing, because the wait for it has already failed.
 export async function sendPhoneCode(phoneNumber) {
   try {
     const auth = firebaseAuth();
-    return await signInWithPhoneNumber(auth, phoneNumber, await readyVerifier(auth));
+    const recaptcha = await withSendTimeout(readyVerifier(auth));
+    await withCaptchaTimeout(recaptcha.verify());
+    const step = signInWithPhoneNumber(auth, phoneNumber, recaptcha);
+    return await withSendTimeout(step);
   } catch (err) {
-    if (err.code === 'phone_auth_not_configured') throw err;
+    if (err.code === 'phone_auth_not_configured' || isPhoneTimeout(err)) throw err;
     throw phoneAuthError(err, "We couldn't send the code. Please try again.");
   }
 }
 
 // Returns Firebase's ID token (the proof our backend checks).
+// The step has a time limit; if it finishes later, its own clean-up (dropping Firebase's session) still runs and the token is simply not used.
 export async function confirmPhoneCode(confirmation, code) {
-  try {
-    const auth = firebaseAuth();
-    const { user } = await confirmation.confirm(code);
-    const token = await getIdToken(user);
-    await signOut(auth);
-    return token;
-  } catch (err) {
-    throw phoneAuthError(err);
-  }
+  const step = (async () => {
+    try {
+      const auth = firebaseAuth();
+      const { user } = await confirmation.confirm(code);
+      const token = await getIdToken(user);
+      await signOut(auth);
+      return token;
+    } catch (err) {
+      throw phoneAuthError(err);
+    }
+  })();
+  return withConfirmTimeout(step);
 }

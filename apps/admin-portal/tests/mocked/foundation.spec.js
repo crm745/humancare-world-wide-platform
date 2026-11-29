@@ -212,9 +212,11 @@ test.describe('tab-focus session check', () => {
 
 test.describe('role-based navigation', () => {
   const cases = [
-    { label: 'regular admin', state: { role: 'admin', corporateReview: false }, count: 7, blocked: ['/admins', '/registrations', '/recovery'] },
-    { label: 'admin with corporate review', state: { role: 'admin', corporateReview: true }, count: 8, blocked: ['/admins', '/recovery'] },
-    { label: 'superadmin', state: { role: 'superadmin' }, count: 10, blocked: [] },
+    // Ten items for every admin (Incomplete Submissions, Drafts and Reviews are open to all), plus Partner
+    // Applications with corporate review, plus Admins and Recovery (the Lock branch's) for a superadmin.
+    { label: 'regular admin', state: { role: 'admin', corporateReview: false }, count: 10, blocked: ['/admins', '/registrations', '/recovery'] },
+    { label: 'admin with corporate review', state: { role: 'admin', corporateReview: true }, count: 11, blocked: ['/admins', '/recovery'] },
+    { label: 'superadmin', state: { role: 'superadmin' }, count: 13, blocked: [] },
   ];
   for (const { label, state, count, blocked } of cases) {
     test(`${label}: ${count} nav items; restricted pages show an access-denied state`, async ({ page, context }) => {
@@ -277,7 +279,7 @@ test.describe('error boundary', () => {
     await page.unroute(/\/features\/cases\/pages\/CasesPage\.jsx/);
     await mainNav(page).getByRole('link', { name: 'Cases' }).click();
     await page.getByRole('button', { name: 'Reload page' }).click();
-    await expect(page.getByRole('heading', { name: 'Cases' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Cases' })).toBeVisible();
   });
 });
 

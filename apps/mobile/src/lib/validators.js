@@ -5,6 +5,13 @@ export function isValidName(value) {
   return v.length >= 2 && /\p{L}/u.test(v);
 }
 
+// One of the two name fields (first name, last name): at least a letter, at most 50 characters,
+// the same limits as the server.
+export function isValidNamePart(value) {
+  const v = (value || '').trim();
+  return v.length >= 1 && v.length <= 50 && /\p{L}/u.test(v);
+}
+
 export function isValidEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((value || '').trim());
 }
@@ -62,6 +69,15 @@ export function isValidMobileNumber(value, countryCode) {
 }
 
 export const PASSWORD_HINT = 'At least 8 characters, with a letter and a number.';
+
+// The same check, as the dictionary key of the message (the screens show t(key); passwordProblem below keeps the English text).
+export function passwordProblemKey(value) {
+  const v = value || '';
+  if (v.length < 8) return 'pwd_err_min';
+  if (v.length > 72) return 'pwd_err_max';
+  if (!/\p{L}/u.test(v) || !/\d/.test(v)) return 'pwd_err_mix';
+  return null;
+}
 
 // Same rule as the backend's passwordProblem(): a message, or null when it's fine.
 export function passwordProblem(value) {

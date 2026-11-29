@@ -9,8 +9,11 @@ const { deliverOtp } = require('../src/modules/auth/otp-delivery.service');
 function uniqueMobile() {
   return `9${Date.now().toString().slice(-6)}${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`;
 }
+// In a SCOPED run (jest.scoped.config.js) the run id is part of every address, which is how the run's own rows are told apart
+// from every other row of the shared test database and removed afterwards. Without it the address is exactly as before.
 function uniqueEmail(tag = 'test') {
-  return `${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
+  const run = process.env.HC_SCOPED_RUN_ID ? `${process.env.HC_SCOPED_RUN_ID}-` : '';
+  return `${tag}-${run}${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
 }
 
 function codeSentTo(identifier) {
@@ -50,6 +53,12 @@ async function createAdminAndLogin({ password = 'TestAdminPass@123', role = 'adm
   const email = uniqueEmail('admin');
   const passwordHash = await bcrypt.hash(password, 10);
   await prisma.adminUser.create({ data: { name: 'Test Admin', email, passwordHash, role } });
+  // This helper hands out a legacy password-login Admin token, for suites that need an Admin session for some
+  // other feature. With ADMIN_PASSKEY_ENFORCEMENT on (the Admin Lock rule, and the value in .env.test.example)
+  // the login is refused AND every later request with such a token is rejected (admin-session.middleware.js),
+  // so the setting is switched off for the rest of the calling test file (Jest gives each file its own copy of
+  // process.env, so this never reaches another suite). Suites that test enforcement itself do not use this helper.
+  delete process.env.ADMIN_PASSKEY_ENFORCEMENT;
   const res = await request(app).post('/admin/login').send({ email, password });
   return { token: res.body.token, email };
 }

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "HumanCare World Wide",
+    "name": "Humancare World Wide",
     "slug": "humancare-worldwide",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "com.humancareworldwide.app",
+      "softwareKeyboardLayoutMode": "resize",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
@@ -34,10 +35,18 @@
       "expo-secure-store",
       "expo-sharing",
       [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Humancare World Wide uses your camera only when you tap Camera on the New Request form, to photograph a medical report for your coordinator.",
+          "photosPermission": "Humancare World Wide accesses your photos only when you choose a picture of a medical report to attach to a request.",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#1A73E8"
+          "color": "#303A8F"
         }
       ],
       "@react-native-community/datetimepicker",
@@ -51,7 +60,8 @@
           }
         }
       ],
-      "@react-native-google-signin/google-signin"
+      "@react-native-google-signin/google-signin",
+      "expo-localization"
     ],
     "scheme": "humancare",
     "extra": {

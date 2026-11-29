@@ -1,20 +1,28 @@
-import { useRef, useState } from 'react';
-import { Dimensions, Image, ImageBackground, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { useRef, useState, useSyncExternalStore } from 'react';
+import { Dimensions, Image, ImageBackground, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, ChevronDown, Download, Eye, EyeOff, FileText, X } from 'lucide-react-native';
+import { Check, ChevronDown, Download, Eye, EyeOff, FileText, Search, X } from 'lucide-react-native';
 import { useApp } from '../state/AppContext';
+import { bannerPresenter } from '../lib/bannerPresenter';
+import { hideToastForBanner } from '../lib/networkUi';
 import { IMAGES } from '../data/images';
 import { IconButton } from './layout';
 import { FieldLabel, Input, Text } from './ui';
+import { COLORS, primaryAlpha } from '../theme/colors';
+import { FormFocusProvider, KEYBOARD_DISMISS_MODE, KeyboardModalView, MODAL_EDGE_PROPS, useKeyboard, useListMaxHeight } from './keyboard';
 
 // Bottom sheet with a dimmed backdrop (filter, language and select sheets).
-export function Sheet({ visible, onClose, title, children }) {
+// `fit`: a form that should not scroll (the filters): the content gets all the room the screen has left under the sheet's own header
+// and padding, so it only scrolls on a screen too short to show it at all. Without it, long lists keep the old 70% limit.
+// With the keyboard open the sheet rises above it (KeyboardModalView) and its scroll area gets only the room left above the keyboard.
+export function Sheet({ visible, onClose, title, children, fit }) {
   const insets = useSafeAreaInsets();
   const { isRTL } = useApp();
+  const { height: keyboardHeight } = useKeyboard(visible);
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <View className="flex-1 justify-end" style={{ direction: isRTL ? 'rtl' : 'ltr' }}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} {...MODAL_EDGE_PROPS}>
+      <KeyboardModalView className="justify-end" style={{ direction: isRTL ? 'rtl' : 'ltr' }}>
         <Pressable onPress={onClose} className="absolute inset-0 bg-navy/45" />
         <View className="rounded-t-[20px] bg-white px-5 pt-5" style={{ paddingBottom: 24 + insets.bottom }}>
           <View className="mb-[18px] flex-row items-center justify-between">
@@ -26,11 +34,16 @@ export function Sheet({ visible, onClose, title, children }) {
               A fixed pixel maxHeight, not a percentage — this wrapper is auto-height (sized
               to its content, bottom-anchored), and a percentage has no sized ancestor to
               resolve against, which collapses to 0 on web instead of falling back sanely. */}
-          <ScrollView style={{ maxHeight: Dimensions.get('window').height * 0.7 }} showsVerticalScrollIndicator={false}>
-            {children}
+          <ScrollView
+            style={{ maxHeight: Math.max(120, (fit ? Math.max(200, Dimensions.get('window').height - insets.top - insets.bottom - 20 - 48 - 24 - 16) : Dimensions.get('window').height * 0.7) - keyboardHeight) }}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={KEYBOARD_DISMISS_MODE}
+          >
+            <FormFocusProvider rtl={isRTL}>{children}</FormFocusProvider>
           </ScrollView>
         </View>
-      </View>
+      </KeyboardModalView>
     </Modal>
   );
 }
@@ -39,21 +52,26 @@ export function Sheet({ visible, onClose, title, children }) {
 // that genuinely need the room, like FilterSheet's whole form). This is just for a
 // flat list of choices, so it shouldn't take over the screen the way a bottom sheet
 // does, however many options there are.
-function Dropdown({ visible, onClose, title, children }) {
+function Dropdown({ visible, onClose, title, header, children }) {
   const { isRTL } = useApp();
+  // The list gets what is left above the keyboard (the search box is in `header`), at most half the screen.
+  const listMax = useListMaxHeight({ reserved: 190, min: 100, max: Dimensions.get('window').height * 0.5 });
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} {...MODAL_EDGE_PROPS}>
+      <KeyboardModalView>
       <Pressable onPress={onClose} className="flex-1 items-center justify-center bg-navy/45 p-6" style={{ direction: isRTL ? 'rtl' : 'ltr' }}>
         <Pressable className="w-full max-w-[320px] rounded-2xl bg-white p-4" onPress={(e) => e.stopPropagation()}>
           <View className="mb-2.5 flex-row items-center justify-between">
             <Text className="font-inter-black text-[15px] text-navy">{title}</Text>
             <IconButton onPress={onClose} className="h-[28px] w-[28px]"><X size={14} color="#45526B" /></IconButton>
           </View>
-          <ScrollView style={{ maxHeight: Dimensions.get('window').height * 0.5 }} showsVerticalScrollIndicator={false}>
+          {header}
+          <ScrollView style={{ maxHeight: listMax }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             {children}
           </ScrollView>
         </Pressable>
       </Pressable>
+      </KeyboardModalView>
     </Modal>
   );
 }
@@ -64,28 +82,51 @@ function Dropdown({ visible, onClose, title, children }) {
 // like its own separate field. labels is an optional { optionValue: displayText } map
 // (e.g. "+91" -> "IN +91") — the actual value stored/returned is unchanged, only what's
 // shown changes.
-export function Select({ value, options, onChange, title, large, bare, labels, placeholder, className = '' }) {
+//
+// A long list (countries, calling codes) gets a search box: typing narrows it by what is shown
+// ("emir") or by the value itself ("+971"), ignoring case and accents. Short lists have none.
+const SEARCH_FROM = 12;
+const plain = (text) => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+
+export function Select({ value, options, onChange, title, large, bare, labels, keepSize, placeholder, className = '' }) {
+  const { t } = useApp();
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const show = (o) => (labels && labels[o]) || o;
+  const searchable = options.length > SEARCH_FROM;
+  const q = plain(query);
+  const shown = searchable && q ? options.filter((o) => plain(show(o)).includes(q) || plain(o).includes(q)) : options;
+  const close = () => { setOpen(false); setQuery(''); };
+  const search = searchable ? (
+    <View className="mb-2.5 flex-row items-center gap-2 rounded-[10px] border-[1.5px] border-field bg-input px-3">
+      <Search size={15} color="#97A4B8" />
+      <TextInput
+        value={query} onChangeText={setQuery} autoCorrect={false} autoCapitalize="none" autoFocus={Platform.OS === 'web'}
+        accessibilityLabel={t('country_picker_search')} placeholder={t('country_picker_search')} placeholderTextColor="#97A4B8"
+        className="min-h-[44px] flex-1 font-inter text-[14px] text-ink"
+      />
+    </View>
+  ) : null;
   return (
     <>
       <Pressable
         onPress={() => setOpen(true)}
         className={`flex-row items-center justify-between gap-1 ${bare ? '' : 'rounded-[10px] border-[1.5px] border-field bg-input'} ${large ? 'px-3 py-3.5' : 'px-3 py-3'} ${className}`}
       >
-        <Text className={`${value ? '' : 'text-faint'} ${labels ? 'text-[13px]' : large ? 'text-[16.5px]' : 'text-[15px]'}`} numberOfLines={1}>{value ? show(value) : placeholder || title}</Text>
+        <Text className={`${value ? '' : 'text-faint'} ${labels && !keepSize ? 'text-[13px]' : large ? 'text-[16.5px]' : 'text-[15px]'}`} numberOfLines={1}>{value ? show(value) : placeholder || title}</Text>
         <ChevronDown size={16} color="#97A4B8" />
       </Pressable>
-      <Dropdown visible={open} onClose={() => setOpen(false)} title={title}>
+      <Dropdown visible={open} onClose={close} title={title} header={search}>
         <View className="gap-1.5">
-          {options.map((o) => (
+          {shown.length === 0 ? <Text className="py-4 text-center text-[13.5px] text-muted">{t('country_picker_empty')}</Text> : null}
+          {shown.map((o) => (
             <Pressable
               key={o}
-              onPress={() => { onChange(o); setOpen(false); }}
+              onPress={() => { onChange(o); close(); }}
               className={`flex-row items-center justify-between rounded-lg border-[1.5px] px-3 py-2.5 ${o === value ? 'border-primary bg-primary-soft' : 'border-line bg-white'}`}
             >
               <Text className="font-inter-bold text-[13.5px] text-navy">{show(o)}</Text>
-              {o === value && <Check size={16} color="#1A73E8" strokeWidth={2.5} />}
+              {o === value && <Check size={16} color={COLORS.primary} strokeWidth={2.5} />}
             </Pressable>
           ))}
         </View>
@@ -165,21 +206,6 @@ export function PasswordField({ label, value, onChangeText, placeholder, require
 }
 
 // 3-step progress dots for the request form (step 3 = review).
-export function StepWizard({ step }) {
-  return (
-    <View className="flex-row items-center gap-1.5 border-b border-line bg-white px-[18px] py-4">
-      {[1, 2, 3].map((i) => (
-        <View key={i} className={`flex-row items-center gap-1.5 ${i < 3 ? 'flex-1' : ''}`}>
-          <View className={`h-[26px] w-[26px] items-center justify-center rounded-full ${i < step ? 'bg-primary' : i === step ? 'bg-ink' : 'bg-line'}`}>
-            <Text className={`font-inter-black text-[12.5px] ${i <= step ? 'text-white' : 'text-faint'}`}>{i < step ? '✓' : i}</Text>
-          </View>
-          {i < 3 && <View className={`h-0.5 flex-1 ${i < step ? 'bg-primary' : 'bg-line'}`} />}
-        </View>
-      ))}
-    </View>
-  );
-}
-
 export function ServiceTile({ img, title, sub, onPress }) {
   return (
     <Pressable
@@ -202,7 +228,7 @@ export function PhotoCard({ img, height, onPress, children, className = '' }) {
     <Pressable onPress={onPress} className={`overflow-hidden rounded-2xl active:opacity-90 ${className}`} style={{ height }}>
       <ImageBackground source={IMAGES[img]} resizeMode="cover" style={{ flex: 1 }}>
         <LinearGradient
-          colors={['rgba(13,35,64,0.1)', 'rgba(13,35,64,0.3)', 'rgba(13,35,64,0.85)']}
+          colors={[primaryAlpha(0.1), primaryAlpha(0.3), primaryAlpha(0.85)]}
           locations={[0, 0.5, 1]}
           style={{ flex: 1, justifyContent: 'flex-end', padding: 16 }}
         >
@@ -213,17 +239,22 @@ export function PhotoCard({ img, height, onPress, children, className = '' }) {
   );
 }
 
-export function DocRow({ label, meta, onPress, className = '' }) {
+// `offline`: the phone is known to be offline, so the file cannot be fetched: the row is pale, says so in its meta line ("Opens when you're online") and a screen reader hears that it is not available.
+export function DocRow({ label, meta, onPress, className = '', offline = false }) {
+  const { t } = useApp();
   return (
-    <Pressable onPress={onPress} className={`mb-2.5 flex-row items-center gap-2.5 rounded-[14px] border border-line bg-white p-3 active:opacity-80 ${className}`}>
+    <Pressable
+      onPress={onPress} disabled={offline} accessibilityRole="button" accessibilityState={{ disabled: offline }} accessibilityHint={offline ? t('net_opens_online') : undefined}
+      className={`mb-2.5 flex-row items-center gap-2.5 rounded-[14px] border border-line bg-white p-3 ${offline ? 'opacity-45' : 'active:opacity-80'} ${className}`}
+    >
       <View className="h-[34px] w-[34px] items-center justify-center rounded-[9px] bg-[#FDECEC]">
         <FileText size={16} color="#D64545" />
       </View>
       <View className="flex-1">
         <Text className="font-inter-bold text-[13.5px]">{label}</Text>
-        <Text className="text-[11.5px] text-faint">{meta}</Text>
+        <Text className="text-[11.5px] text-faint">{[meta, offline ? t('net_opens_online') : null].filter(Boolean).join(' · ')}</Text>
       </View>
-      <Download size={15} color="#1A73E8" />
+      <Download size={15} color={COLORS.primary} />
     </Pressable>
   );
 }
@@ -231,7 +262,8 @@ export function DocRow({ label, meta, onPress, className = '' }) {
 export function Toast() {
   const { toastMsg } = useApp();
   const insets = useSafeAreaInsets();
-  if (!toastMsg) return null;
+  const bannerVisible = useSyncExternalStore(bannerPresenter.subscribeVisible, bannerPresenter.isVisible, bannerPresenter.isVisible);
+  if (!toastMsg || hideToastForBanner({ message: toastMsg, bannerVisible })) return null; // a banner on THIS screen already says it: one message, not two
   return (
     <View pointerEvents="none" className="absolute left-0 right-0 items-center" style={{ bottom: 90 + insets.bottom }}>
       <View className="rounded-full border border-[#223047] bg-ink px-[18px] py-2.5">

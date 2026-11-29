@@ -813,7 +813,7 @@ test.describe('recovery approvals list', () => {
   const card = (page, id) => page.getByRole('article', { name: `Recovery request ${id}` });
 
   test('shows each waiting request with the Admin, reason, dates and approval count - no reference number needed', async ({ page, context }) => {
-    const api = await installMockApi(context, { authed: true, requests: REQUESTS });
+    const api = await installMockApi(context, { authed: true, recoveryRequests: REQUESTS });
     await context.addCookies([{ name: 'hc_admin_token', value: 'ADMIN-SESSION-COOKIE', url: 'http://localhost/' }]);
     await page.goto('/recovery');
 
@@ -835,7 +835,7 @@ test.describe('recovery approvals list', () => {
   });
 
   test('approving from the list keeps the target and reason in front of the decision, then refreshes the list', async ({ page, context }) => {
-    const api = await installMockApi(context, { authed: true, requests: REQUESTS });
+    const api = await installMockApi(context, { authed: true, recoveryRequests: REQUESTS });
     await page.goto('/recovery');
     await card(page, 12).getByRole('button', { name: 'Review and approve' }).click();
 
@@ -845,7 +845,7 @@ test.describe('recovery approvals list', () => {
     await expect(panel).toContainText('Lost the only laptop with my security key');
     await expect(panel.getByText('Approve request 12 for Tara Target')).toBeVisible();
 
-    api.requests = [REQUESTS[1]]; // what the server will list after the decision
+    api.recoveryRequests = [REQUESTS[1]]; // what the server will list after the decision
     await panel.getByRole('button', { name: 'Approve with passkey' }).click();
     await expect(page.getByText('Your approval is recorded (1 of 2 needed)')).toBeVisible();
 
@@ -859,7 +859,7 @@ test.describe('recovery approvals list', () => {
   });
 
   test('rejecting from the list needs a reason and uses the rejection step-up for that request', async ({ page, context }) => {
-    const api = await installMockApi(context, { authed: true, requests: REQUESTS });
+    const api = await installMockApi(context, { authed: true, recoveryRequests: REQUESTS });
     await page.goto('/recovery');
     await card(page, 15).getByRole('button', { name: 'Review and reject' }).click();
     await expect(page.getByText('Reject request 15 for Omar Other')).toBeVisible();
@@ -877,7 +877,7 @@ test.describe('recovery approvals list', () => {
   });
 
   test('Change returns to the list without sending anything', async ({ page, context }) => {
-    const api = await installMockApi(context, { authed: true, requests: REQUESTS });
+    const api = await installMockApi(context, { authed: true, recoveryRequests: REQUESTS });
     await page.goto('/recovery');
     await card(page, 12).getByRole('button', { name: 'Review and approve' }).click();
     await page.getByRole('button', { name: 'Change' }).click();
@@ -886,7 +886,7 @@ test.describe('recovery approvals list', () => {
   });
 
   test('shows an empty state, and the reference fallback still works', async ({ page, context }) => {
-    await installMockApi(context, { authed: true, requests: [] });
+    await installMockApi(context, { authed: true, recoveryRequests: [] });
     await page.goto('/recovery');
     await expect(page.getByText('No recovery requests are waiting for you')).toBeVisible();
     await expect(page.getByLabel('Request reference')).toBeVisible();
@@ -897,7 +897,7 @@ test.describe('recovery approvals list', () => {
   });
 
   test('shows a loading state, then a clear error with a working Try again', async ({ page, context }) => {
-    const api = await installMockApi(context, { authed: true, requests: REQUESTS });
+    const api = await installMockApi(context, { authed: true, recoveryRequests: REQUESTS });
     let fail = true;
     await context.route('http://localhost:4000/admin/recovery/requests', async (route) => {
       if (route.request().method() !== 'GET') return route.fallback();
@@ -942,7 +942,7 @@ test.describe('recovery approvals list', () => {
         reason: 'A very long reason '.repeat(30),
         target: { id: 7, name: 'Aleksandrina-Maximiliana Wolfeschlegelsteinhausenbergerdorff', email: 'a.very.long.email.address.indeed@subdomain.example-company.org' },
       };
-      await installMockApi(context, { authed: true, requests: [long, REQUESTS[1]] });
+      await installMockApi(context, { authed: true, recoveryRequests: [long, REQUESTS[1]] });
       await page.setViewportSize({ width, height: 800 });
       await page.goto('/recovery');
       await expect(card(page, 12)).toBeVisible();
@@ -983,7 +983,7 @@ test.describe('unsupported browsers, stale requests and server errors', () => {
   });
 
   test('recovery approvals in an unsupported browser cannot start a step-up', async ({ page, context }) => {
-    const api = await installMockApi(context, { authed: true, requests: [LISTED], webauthnSupported: false });
+    const api = await installMockApi(context, { authed: true, recoveryRequests: [LISTED], webauthnSupported: false });
     await page.goto('/recovery');
     await card(page).getByRole('button', { name: 'Review and approve' }).click();
     await expect(page.getByText("can't use passkeys, so you can't approve or reject")).toBeVisible();
@@ -992,12 +992,12 @@ test.describe('unsupported browsers, stale requests and server errors', () => {
   });
 
   test('a stale request: the server says it is gone, the message is shown and the entry leaves the list', async ({ page, context }) => {
-    const api = await installMockApi(context, { authed: true, requests: [LISTED] });
+    const api = await installMockApi(context, { authed: true, recoveryRequests: [LISTED] });
     api.override['POST /admin/recovery/requests/12/approval/options'] = { status: 404, body: { error: 'This recovery request is not available to you.', code: 'not_available' } };
     await page.goto('/recovery');
     await card(page).getByRole('button', { name: 'Review and approve' }).click();
 
-    api.requests = []; // someone else has decided in the meantime
+    api.recoveryRequests = []; // someone else has decided in the meantime
     await page.getByRole('button', { name: 'Approve with passkey' }).click();
     await expect(page.getByRole('alert')).toContainText("isn't available to you");
     expect(callsTo(api, 'POST', '/admin/recovery/requests/12/approve')).toHaveLength(0);
@@ -1008,19 +1008,19 @@ test.describe('unsupported browsers, stale requests and server errors', () => {
   });
 
   test('an already-decided answer is a calm warning and also refreshes the list', async ({ page, context }) => {
-    const api = await installMockApi(context, { authed: true, requests: [LISTED] });
+    const api = await installMockApi(context, { authed: true, recoveryRequests: [LISTED] });
     api.override['POST /admin/recovery/requests/12/approval/options'] = { status: 409, body: { error: 'You have already decided on this recovery request.', code: 'already_decided' } };
     await page.goto('/recovery');
     await card(page).getByRole('button', { name: 'Review and approve' }).click();
     const before = api.calls.filter((c) => c.method === 'GET' && c.path === '/admin/recovery/requests').length;
-    api.requests = [];
+    api.recoveryRequests = [];
     await page.getByRole('button', { name: 'Approve with passkey' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'already decided' })).toBeVisible();
     await expect.poll(() => api.calls.filter((c) => c.method === 'GET' && c.path === '/admin/recovery/requests').length).toBeGreaterThan(before);
   });
 
   test('a server error or a rate limit on a decision is shown plainly, and the decision can be retried', async ({ page, context }) => {
-    const api = await installMockApi(context, { authed: true, requests: [LISTED] });
+    const api = await installMockApi(context, { authed: true, recoveryRequests: [LISTED] });
     await page.goto('/recovery');
     await card(page).getByRole('button', { name: 'Review and approve' }).click();
 
