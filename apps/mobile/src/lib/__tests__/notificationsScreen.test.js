@@ -8,7 +8,7 @@ const read = (relative) => fs.readFileSync(path.join(__dirname, relative), 'utf8
 const screen = read('../../app/notifications.js');
 const handler = read('../../components/NotificationTapHandler.js');
 const layout = read('../../app/_layout.js');
-const home = read('../../app/home.js');
+const home = read('../../app/(tabs)/home.js');
 const i18n = JSON.parse(read('../../data/i18n.json'));
 
 describe('the list', () => {
@@ -109,11 +109,10 @@ describe('push tap handling', () => {
 });
 
 describe('Home and registration are as before', () => {
-  test('the bell still comes from the unread-only list; Home re-reads it when it regains focus (not on the first focus)', () => {
+  test('the bell still comes from the unread-only list; Home re-reads it when it comes back into front', () => {
     expect(home).toContain("apiGet('/notifications?unreadOnly=true')");
     expect(home).toContain('hasUnread: unread.status === \'fulfilled\' && unread.value.notifications.length > 0');
-    expect(home).toContain('useFocusEffect(useCallback(() => {');
-    expect(home).toContain('if (firstFocus.current) { firstFocus.current = false; return; }');
+    expect(home).toContain('useRefreshOnFocus(reload, { enabled: !isCorporate });');
   });
 
   // Device registration now lives in lib/deviceRegistry.js (see deviceRegistry.test.js); the legacy call is kept and the

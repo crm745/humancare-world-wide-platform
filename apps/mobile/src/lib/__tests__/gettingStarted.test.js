@@ -26,7 +26,7 @@ describe('Getting Started: one page', () => {
 
 describe('sign out', () => {
   test('a patient goes straight to Login (a corporate account to the corporate login), not to Getting Started', () => {
-    const profile = read('app/profile.js');
+    const profile = read('app/(tabs)/profile.js');
     // The destination is shown before the tokens are cleared; a patient's device is removed from their notifications first, inside signOutSession (deviceRegistry.test.js, signOutDevice.test.js).
     expect(profile).toMatch(/navReplace\(isCorporate \? '\/corporate-login' : '\/login'\);\s+const \{ push \} = await signOutSession\(\{ isCorporate, beforeClear: clearDraftEverywhere \}\);/);
     expect(profile).not.toMatch(/signOut = async \(\) => \{ navReplace\([^)]*welcome/);

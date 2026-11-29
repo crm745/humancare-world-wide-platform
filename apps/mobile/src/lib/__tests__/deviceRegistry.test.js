@@ -256,7 +256,7 @@ describe('failed unregistration is reported, never pretended', () => {
 describe('wiring (source checks)', () => {
   const read = (rel) => fs.readFileSync(path.join(__dirname, rel), 'utf8');
   const push = read('../pushNotifications.js');
-  const profile = read('../../app/profile.js');
+  const profile = read('../../app/(tabs)/profile.js');
   const layout = read('../../app/_layout.js');
   const handler = read('../../components/DeviceRegistrationHandler.js');
   const api = read('../notificationsApi.js');

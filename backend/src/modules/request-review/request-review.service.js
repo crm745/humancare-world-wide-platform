@@ -184,7 +184,7 @@ async function addPatientDocument({ userId, requestId, file, replacesDocumentId,
       let documentRequest = null;
       if (request.reviewStatus === REQUEST_STATUS.APPROVED) {
         // After the approval a patient can add documents ONLY for an open document request an Admin made on the Case.
-        if (!given) throw httpError(409, 'This request has been approved. Please contact HumanCare to add more documents.', 'request_approved');
+        if (!given) throw httpError(409, 'This request has been approved. Please contact Humancare World Wide to add more documents.', 'request_approved');
         const caseRecord = await tx.case.findUnique({ where: { serviceRequestId: id } });
         documentRequest = caseRecord && await tx.documentRequest.findFirst({ where: { id: numericId(documentRequestId, 'The document request'), caseId: caseRecord.id, status: 'open' } });
         if (!documentRequest) throw httpError(409, 'This document request is not open.', 'document_request_not_open');

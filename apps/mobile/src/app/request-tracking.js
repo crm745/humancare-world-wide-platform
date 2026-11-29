@@ -15,7 +15,7 @@ import { ScreenHeader } from '../components/request/DetailsParts';
 import TrackingDetails from '../components/tracking/TrackingDetails';
 
 // Tracking Details: where the request is, drawn to the design (a route card and a progress timeline). Opened from
-// "Open live tracking" on Request Details and "Track request" on Home. What it draws comes from lib/trackingDetailsView.js,
+// "Open live tracking" on Request Details, "Track request" on Home and the Tracking tab. Its only link back to Request Details is the Private Charter "Open request" button, while the patient has something to do. What it draws comes from lib/trackingDetailsView.js,
 // which uses the Private Charter model for Private Charter and the generic model for everything else, and draws whatever
 // steps they return.
 //
