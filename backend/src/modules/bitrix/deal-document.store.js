@@ -6,6 +6,7 @@
 // One document event = one attempt. An automatic retry or an Admin retry is a NEW event with a new key, so every event has its
 // own entity ("<shareId>:attach:<try>") and a failed attempt never blocks the next one or another document.
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
+const { isCommercialDealKey } = require('./bitrix-config');
 const base = require('./deal-outbox.store');
 
 const ATTACH_EVENT = 'bitrix.deal.document.attach';
@@ -19,10 +20,30 @@ const entityOf = (shareId, kind, tryNumber) => `${shareId}:${kind}:${tryNumber}`
 
 const marks = (list) => list.map(() => '?').join(', ');
 
-// Ids of due document events of one status for APPROVED Private Charter requests. With a scope ({ caseIds }) only those Cases'
+// Which events may be offered. With no selection: APPROVED Private Charter requests only. A selection { privateCharter, shareKeys, revokeKeys } names the
+// services that are switched on now: attach events of the shareKeys, remove events of the revokeKeys (Commercial has no review step). null = nothing.
+function selectionSql(selection) {
+  const parts = [];
+  const params = [];
+  if (!selection || selection.privateCharter) {
+    parts.push("(sr.service_key = ? AND sr.review_status = 'approved')");
+    params.push(PRIVATE_CHARTER_KEY);
+  }
+  for (const [eventType, keys] of [[ATTACH_EVENT, selection && selection.shareKeys], [REMOVE_EVENT, selection && selection.revokeKeys]]) {
+    const wanted = (keys || []).filter(isCommercialDealKey);
+    if (!wanted.length) continue;
+    parts.push(`(o.event_type = ? AND sr.service_key IN (${marks(wanted)}))`);
+    params.push(eventType, ...wanted);
+  }
+  return parts.length ? { sql: parts.join(' OR '), params } : null;
+}
+
+// Ids of due document events of one status (see selectionSql). With a scope ({ caseIds }) only those Cases'
 // events are offered; an empty or malformed scope is refused (never read as "everything").
-async function findCandidateIds(db, status, limit, scope) {
+async function findCandidateIds(db, status, limit, scope, selection) {
   const caseIds = base.normalizeCaseIds(scope && scope.caseIds);
+  const services = selectionSql(selection);
+  if (!services) return [];
   const rows = await db.$queryRawUnsafe(
     `SELECT o.id AS id
      FROM integration_outbox o
@@ -33,13 +54,12 @@ async function findCandidateIds(db, status, limit, scope) {
        AND o.status = ?
        AND o.next_attempt_at <= UTC_TIMESTAMP(3)
        AND (o.locked_until IS NULL OR o.locked_until <= UTC_TIMESTAMP(3))
-       AND sr.service_key = ?
-       AND sr.review_status = 'approved'
+       AND (${services.sql})
        AND (o.last_error IS NULL OR o.last_error NOT LIKE ?)
        ${caseIds ? `AND o.case_id IN (${marks(caseIds)})` : ''}
      ORDER BY o.id
      LIMIT ?`,
-    ...EVENT_TYPES, ENTITY_TYPE, status, PRIVATE_CHARTER_KEY, `${base.MANUAL_REVIEW_PREFIX}%`, ...(caseIds || []), limit,
+    ...EVENT_TYPES, ENTITY_TYPE, status, ...services.params, `${base.MANUAL_REVIEW_PREFIX}%`, ...(caseIds || []), limit,
   );
   return rows.map((row) => Number(row.id));
 }

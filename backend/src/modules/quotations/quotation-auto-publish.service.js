@@ -1,4 +1,4 @@
-// Automatic confirmation and publication of a Private Charter quotation after a CLEAN scan. It adds NO rule of its own to a quotation: it decides only
+// Automatic confirmation and publication of a Private Charter or Commercial (Stretcher / Wheelchair) quotation after a CLEAN scan. It adds NO rule of its own to a quotation: it decides only
 // WHETHER an Admin action may be taken for a person, and then calls the EXISTING confirmQuotation and publishQuotation (quotations.service.js), unchanged
 // except for their optional `automation` marker, which only changes who the audit row says acted (actor type "system", source "quotation_auto"; the
 // designated Admin's id and role are still recorded). So the clean-scan gate, the amount / currency / validation rules, the file-hash check, the Case lock,
@@ -6,7 +6,8 @@
 // sweep sends and queues nothing of its own.
 //
 // A version is acted on ONLY when EVERY rule passes; anything else is left exactly as it is for a person (or the next sweep):
-//   switch      QUOTATION_AUTO_PUBLISH=true, an explicit cutoff, the designated Admin, local humancare_dev only, never production (quotation-auto-publish.config.js)
+//   switch      QUOTATION_AUTO_PUBLISH=true, an explicit cutoff, the designated Admin, and the service's own quotation switch; where it may run depends on
+//               the service (quotation-auto-publish.config.js)
 //   admin       the designated Admin (id from the configuration) exists, role "admin" (never a superadmin), status "active", not disabled, not locked: re-read on EVERY
 //               sweep and again before each of the two actions
 //   version     the HEAD version of its Case, a draft, scan "clean", amount and currency present, no validation error, created at or after the cutoff
@@ -14,22 +15,35 @@
 //               that changed lately has a recent (or no) scan time
 //   bitrix      the Deal is read live (read only) and must be the Case's Deal of the actual pipeline (Category 0), sit in the stage "Quoted" (UC_R55CKV) and still hold
 //               EXACTLY this file, amount and currency
-//   case        an open, eligible Private Charter Case with NO accepted live quotation and NO invoice (those need a person)
+//   case        an open, eligible Case (quotation-eligibility.js) with NO accepted live quotation and NO invoice (those need a person). Commercial also: not
+//               under Deal review, and the Deal's Required Service must be the travel type's own
+//   again       Commercial only: no person looks at the document, so after confirming and immediately BEFORE publishing, the version, the case and the
+//               bitrix rules are all read and checked a second time; publishQuotation also re-reads the review state under the Case lock
+//   evidence    Commercial only: the confirmation and publication audit rows record the checksum, file, amount, currency, travel type, stage and review
+//               state that were verified; a blocked version gets one "quotation.auto_publish_blocked" row per revision and reason
 // It never creates an invoice or a payment, never writes to Bitrix, never starts a charge. A version a PERSON confirmed (and did not publish) is left alone: only a
 // confirmation this sweep itself made (its own audit row for this exact revision) is carried on to publication.
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const bitrixDealApi = require('../bitrix/bitrix-deal.api');
-const { isQuotationSyncActive } = require('../bitrix/bitrix-config');
-const { assertDealEligible } = require('../bitrix/deal-outbox');
-const { linkProfileProblem, dealProblem } = require('../bitrix/bitrix-profile-runtime');
-const { quotationFieldsForProfile, readQuotationSignature, sameAsHead, NO_FILE } = require('../bitrix/quotation-outbox');
+const { isCommercialDealKey } = require('../bitrix/bitrix-config');
+const { quotationCaseProblem } = require('./quotation-eligibility');
+const { testMarkerProblem, TEST_MARKER } = require('../../common/safety/test-data-marker');
+const { isUnderDealReview, REFUND_REVIEW } = require('../../common/constants/deal-review.constants');
 const { enqueuePushDeliveries } = require('../notifications/push-delivery-enqueue');
+const { appendAuditLog } = require('../../common/audit/business-audit');
 const quotations = require('./quotations.service');
-const { readSettings, REQUIRED_STAGE_ID, REQUIRED_DATABASE } = require('./quotation-auto-publish.config');
+const { checkDeal } = require('./quotation-deal-check');
+const { readSettings, REQUIRED_DATABASE } = require('./quotation-auto-publish.config');
 
 const BATCH = 10;
 const CLOSED_CASE_STATUSES = new Set(['completed', 'cancelled']);
 const SAFE_TOKEN = /[^A-Za-z0-9_.,:-]/g;
+// A Commercial version blocked for one of these AT ITS CURRENT REVISION can never be published at that revision, so it gives its place in the batch to the
+// next one. (A refunded Case stays under review permanently, so that review counts too; any other review can be resolved.)
+const PERMANENT_BLOCKS = new Set(['accepted_quotation_live', 'accepted_quotation_immutable', 'case_has_invoice']);
+const REFUND_BLOCK = 'case_under_review';
+// Not a finding about the quotation: nothing to record, the next sweep simply tries again.
+const UNRECORDED_BLOCKS = new Set(['bitrix_unavailable', 'service_not_enabled', 'admin_unusable']);
 
 function buildContext(overrides = {}) {
   return { prisma: defaultPrisma, api: bitrixDealApi, enqueuePush: enqueuePushDeliveries, storage: null, env: process.env, now: () => new Date(), log: console, ...overrides };
@@ -67,6 +81,43 @@ async function confirmedByAutomation(ctx, q) {
   return Boolean(row);
 }
 
+// The Case's own rules, read now. Resolves { problem, caseRecord, serviceKey, commercial } (problem null = passed).
+async function checkCase(ctx, settings, q) {
+  const caseRecord = await ctx.prisma.case.findFirst({ where: { id: q.caseId }, include: { serviceRequest: true, bitrixDealLink: true } });
+  if (!caseRecord) return { problem: 'case_not_found' };
+  if (quotationCaseProblem(caseRecord, caseRecord.serviceRequest)) return { problem: 'case_not_eligible' };
+  const { serviceKey } = caseRecord.serviceRequest;
+  const commercial = isCommercialDealKey(serviceKey);
+  const found = (problem) => ({ problem, caseRecord, serviceKey, commercial });
+  if (!settings.serviceKeys.includes(serviceKey)) return found('service_not_enabled');
+  if (commercial && isUnderDealReview(caseRecord)) return found('case_under_review');
+  // Commercial: outside production only synthetic (E2E-TEST) records are published automatically. A person's confirm and publish are not affected.
+  if (commercial && testMarkerProblem(caseRecord.serviceRequest.patientName, ctx.env)) return found('test_marker_required');
+  if (CLOSED_CASE_STATUSES.has(caseRecord.status)) return found('case_closed');
+  if (await ctx.prisma.caseQuotation.findFirst({ where: { caseId: q.caseId, liveSlot: 1, status: 'accepted' }, select: { id: true } })) return found('accepted_quotation_live');
+  if (await ctx.prisma.invoice.findFirst({ where: { caseId: q.caseId }, select: { id: true } })) return found('case_has_invoice');
+  return found(null);
+}
+
+// Commercial: one row per version revision and reason, however many sweeps find the same thing. A failure to record never changes the outcome.
+async function recordBlocked(ctx, settings, q, found, reason) {
+  if (!found.commercial || UNRECORDED_BLOCKS.has(reason)) return;
+  const code = String(reason).toLowerCase().replace(/[^a-z0-9_.:-]/g, '_').slice(0, 64);
+  try {
+    await appendAuditLog(ctx.prisma, {
+      caseId: q.caseId, entityType: 'case_quotation', entityId: q.id, action: 'quotation.auto_publish_blocked', actorType: 'system',
+      actorId: String(settings.adminId), actorRole: 'admin', source: 'quotation_auto', reasonCode: code,
+      afterData: {
+        quotationId: q.id, versionNumber: q.versionNumber, caseId: q.caseId, caseReference: found.caseRecord.referenceNumber, serviceKey: found.serviceKey,
+        status: q.status, scanStatus: q.scanStatus, sha256: q.sha256, bitrixFileId: q.bitrixFileId,
+      },
+      correlationId: `quotation:${q.id}:r${q.revision}`, idempotencyKey: `quotation.auto_publish_blocked:${q.id}:r${q.revision}:${code}`,
+    });
+  } catch (err) {
+    if (!err || err.code !== 'P2002') ctx.log.error(`[quotation-auto-publish] quotation ${q.id}: the blocked publication was not recorded (${describe(err)})`);
+  }
+}
+
 // One quotation. Resolves { id, outcome } where outcome is a short code. Never throws for data-driven refusals.
 async function processOne(ctx, settings, id) {
   const done = (outcome) => ({ id, outcome });
@@ -83,25 +134,12 @@ async function processOne(ctx, settings, id) {
   const settledSince = new Date(Math.max(+new Date(q.createdAt), q.scannedAt ? +new Date(q.scannedAt) : Infinity));
   if (!q.scannedAt || ctx.now().getTime() - settledSince.getTime() < settings.settleSeconds * 1000) return done('not_settled');
 
-  // The Case.
-  const caseRecord = await ctx.prisma.case.findFirst({ where: { id: q.caseId }, include: { serviceRequest: true } });
-  if (!caseRecord) return done('case_not_found');
-  try { assertDealEligible(caseRecord, caseRecord.serviceRequest); } catch { return done('case_not_eligible'); }
-  if (CLOSED_CASE_STATUSES.has(caseRecord.status)) return done('case_closed');
-  if (await ctx.prisma.caseQuotation.findFirst({ where: { caseId: q.caseId, liveSlot: 1, status: 'accepted' }, select: { id: true } })) return done('accepted_quotation_live');
-  if (await ctx.prisma.invoice.findFirst({ where: { caseId: q.caseId }, select: { id: true } })) return done('case_has_invoice');
-
-  // Bitrix, read only: the Deal must be this Case's Deal, in the stage "Quoted", still holding exactly this file, amount and currency.
-  const fields = quotationFieldsForProfile(settings.profile);
-  const link = await ctx.prisma.bitrixDealLink.findUnique({ where: { caseId: q.caseId } });
-  if (!link || !link.bitrixDealId || link.bitrixDealId !== q.bitrixDealId) return done('deal_not_linked');
-  if (linkProfileProblem(link, settings.profile)) return done('deal_profile_mismatch');
-  const read = await ctx.api.getDeal(q.bitrixDealId, { env: ctx.env });
-  if (read.status !== 'ok') return done('bitrix_unavailable');
-  if (dealProblem(settings.profile, read.deal, q.bitrixDealId, caseRecord.referenceNumber)) return done('deal_mismatch');
-  if (read.deal.STAGE_ID !== REQUIRED_STAGE_ID) return done('stage_not_quoted');
-  const signature = readQuotationSignature(read.deal, fields);
-  if (signature.fileId === NO_FILE || signature.fileId === 'invalid' || !sameAsHead(signature, q)) return done('bitrix_content_differs');
+  // The Case, then Bitrix.
+  const found = await checkCase(ctx, settings, q);
+  const blocked = async (row, reason, outcome = reason) => { await recordBlocked(ctx, settings, row, found, reason); return done(outcome); };
+  if (found.problem) return found.caseRecord ? blocked(q, found.problem) : done(found.problem);
+  const first = await checkDeal(ctx, settings.profile, q, found);
+  if (first.problem) return blocked(q, first.problem);
 
   const act = { adminId: settings.adminId, adminRole: 'admin', automation: true };
   // The same publication path as an Admin's click, with the same injection points: how push deliveries are queued (`enqueuePush`) and the environment that
@@ -109,20 +147,68 @@ async function processOne(ctx, settings, id) {
   const deps = { prisma: ctx.prisma, storage: ctx.storage || undefined, now: ctx.now, enqueuePush: ctx.enqueuePush, env: ctx.env, log: ctx.log };
   let revision = q.revision;
   let confirmedNow = false;
+  let current = q;
+  const refused = (code) => `refused:${String(code).replace(SAFE_TOKEN, '_').slice(0, 40)}${confirmedNow ? ':confirmed' : ''}`;
+  const stop = (reason) => blocked(current, reason, refused(reason));
   try {
     if (q.status === 'draft') {
       if (await adminProblem(ctx, settings.adminId)) return done('admin_unusable');
-      const result = await quotations.confirmQuotation({ quotationId: q.id, revision: q.revision, ...act }, deps);
+      const result = await quotations.confirmQuotation({ quotationId: q.id, revision: q.revision, ...act, evidence: first.facts }, deps);
       confirmedNow = !result.alreadyConfirmed;
       revision = result.quotation.revision;
     }
+    let evidence = first.facts;
+    if (found.commercial) {
+      // Nothing verified above is trusted for the publication: it is all read again.
+      current = (await ctx.prisma.caseQuotation.findUnique({ where: { id: q.id } })) || q;
+      if (current.status !== 'confirmed' || current.revision !== revision) return stop('quotation_changed');
+      const again = await checkCase(ctx, settings, current);
+      if (again.problem) return stop(again.problem);
+      if (again.serviceKey !== found.serviceKey) return stop('travel_type_mismatch');
+      const second = await checkDeal(ctx, settings.profile, current, again);
+      if (second.problem) return stop(second.problem);
+      evidence = second.facts;
+    }
     if (await adminProblem(ctx, settings.adminId)) return done('admin_unusable');
-    const published = await quotations.publishQuotation({ quotationId: q.id, revision, ...act }, deps);
+    const published = await quotations.publishQuotation({ quotationId: q.id, revision, ...act, evidence }, deps);
     return done(published.alreadyPublished ? 'already_published' : 'published');
   } catch (err) {
-    if (err && err.statusCode && err.publicCode) return done(`refused:${String(err.publicCode).replace(SAFE_TOKEN, '_').slice(0, 40)}${confirmedNow ? ':confirmed' : ''}`);
+    if (err && err.statusCode && err.publicCode) return stop(err.publicCode);
     throw err;
   }
+}
+
+// Which of these Commercial candidates can never be published at their current revision: a recorded permanent block of exactly that revision, or a
+// confirmation a PERSON made (the sweep never carries one on). A new revision has neither, so it is looked at afresh. Every other refusal is retried.
+async function blockedForGood(ctx, rows) {
+  const out = new Set();
+  if (!rows.length) return out;
+  const marks = await ctx.prisma.auditLog.findMany({
+    where: { entityType: 'case_quotation', action: 'quotation.auto_publish_blocked', entityId: { in: rows.map((r) => String(r.id)) }, reasonCode: { in: [...PERMANENT_BLOCKS, REFUND_BLOCK] } },
+    select: { correlationId: true, reasonCode: true },
+  });
+  for (const row of rows) {
+    const mine = marks.filter((m) => m.correlationId === `quotation:${row.id}:r${row.revision}`).map((m) => m.reasonCode);
+    if (mine.some((code) => PERMANENT_BLOCKS.has(code))) { out.add(row.id); continue; }
+    if (mine.includes(REFUND_BLOCK)) {
+      const link = await ctx.prisma.bitrixDealLink.findUnique({ where: { caseId: row.caseId } });
+      if (link && link.syncStatus === REFUND_REVIEW) { out.add(row.id); continue; }
+    }
+    if (row.status === 'confirmed' && !(await confirmedByAutomation(ctx, row))) out.add(row.id);
+  }
+  return out;
+}
+
+// The oldest `limit` candidates of one service. Commercial: pages on past the ones blocked for good, so they never use up the batch.
+async function dueCandidates(ctx, where, limit, commercial) {
+  const due = [];
+  for (let skip = 0; due.length < limit; skip += limit) {
+    const page = await ctx.prisma.caseQuotation.findMany({ where, orderBy: { id: 'asc' }, ...(skip && { skip }), take: limit, select: { id: true, caseId: true, revision: true, status: true } });
+    const gone = commercial ? await blockedForGood(ctx, page) : new Set();
+    due.push(...page.filter((r) => !gone.has(r.id)));
+    if (!commercial || page.length < limit) break;
+  }
+  return due.slice(0, limit).map(({ id }) => ({ id }));
 }
 
 let running = false; // one pass at a time within this process; across processes the Case lock and the compare-and-set decide
@@ -133,24 +219,29 @@ async function sweepQuotationAutoPublish(overrides = {}) {
   const ctx = buildContext(overrides);
   const { settings, problem } = readSettings(ctx.env);
   if (problem) return { active: false, code: problem, checked: 0, results: [] };
-  if (!isQuotationSyncActive(ctx.env)) return { active: false, code: 'quotation_sync_inactive', checked: 0, results: [] };
   if (running) return { active: true, skipped: 'already_running', checked: 0, results: [] };
   running = true;
   try {
-    if (!(await databaseIsDevelopment(ctx))) return { active: false, code: 'database_not_humancare_dev', checked: 0, results: [] };
+    if (settings.developmentOnly && !(await databaseIsDevelopment(ctx))) return { active: false, code: 'database_not_humancare_dev', checked: 0, results: [] };
     const blocked = await adminProblem(ctx, settings.adminId);
     if (blocked) return { active: true, code: blocked, checked: 0, results: [] };
 
     const cutoff = new Date(ctx.now().getTime() - settings.settleSeconds * 1000);
-    const due = await ctx.prisma.caseQuotation.findMany({
-      where: {
+    // One batch per service, so one service's waiting drafts never take another's place. Outside explicit production only E2E-TEST records are offered
+    // for Commercial (processOne checks the marker again).
+    const due = [];
+    for (const serviceKey of settings.serviceKeys) {
+      const commercial = isCommercialDealKey(serviceKey);
+      const serviceRequest = { serviceKey, ...(commercial && settings.developmentOnly ? { patientName: { startsWith: TEST_MARKER } } : {}) };
+      due.push(...await dueCandidates(ctx, {
         ...(overrides.quotationIds ? { id: { in: overrides.quotationIds } } : {}),
         ...(overrides.caseIds ? { caseId: { in: overrides.caseIds } } : {}), // a one-time runner limits a pass to the Cases it was given
+        // A closed Commercial Case takes no place either (it is a candidate again if it is reopened).
+        case: { is: { serviceRequest: { is: serviceRequest }, ...(commercial && { status: { notIn: [...CLOSED_CASE_STATUSES] } }) } },
         status: { in: ['draft', 'confirmed'] }, scanStatus: 'clean', createdAt: { gte: settings.from }, scannedAt: { lte: cutoff },
         amount: { not: null }, currency: { not: null }, validationError: null,
-      },
-      orderBy: { id: 'asc' }, take: overrides.limit || BATCH, select: { id: true },
-    });
+      }, overrides.limit || BATCH, commercial));
+    }
     const results = [];
     for (const { id } of due) {
       try { results.push(await processOne(ctx, settings, id)); } catch (err) {

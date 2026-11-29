@@ -92,38 +92,47 @@ test('every consumer takes the directory from the shared constant, and the quara
   })(path.join(BACKEND, 'src'));
 
   const middleware = path.join(BACKEND, 'src', 'middleware', 'upload.middleware.js');
-  const guardFile = path.join(BACKEND, 'src', 'common', 'safety', 'test-database-guard.js');
-  const importsConstant = /\{[^}]*\bUPLOAD_DIR\b[^}]*\}\s*=\s*require\('(?:\.\.\/)+middleware\/upload\.middleware'\)/;
+  // These two name UPLOAD_DIR as an ENVIRONMENT VARIABLE (the test-database guard returns the fixed test folder; the
+  // scoped-run safety layer demands the run's own folder); neither consumes the middleware's constant. They still have to
+  // pass the "no own uploads path" check, and the middleware is the only place the constant is defined.
+  const environmentOnly = ['common/safety/test-database-guard.js', 'common/safety/scoped-test-run.js'].map((f) => path.join(BACKEND, 'src', f));
+  // The constant is taken either by destructuring or as `require(...).UPLOAD_DIR` (a lazy load, so importing creates no folder).
+  const takesConstant = /\{[^}]*\bUPLOAD_DIR\b[^}]*\}\s*=\s*require\('(?:\.\.\/)+middleware\/upload\.middleware'\)|require\('(?:\.\.\/)+middleware\/upload\.middleware'\)\.UPLOAD_DIR\b/;
+  // Every violation is collected and reported together, so that one can never hide the others.
+  const violations = [];
   const consumers = [];
   for (const file of sources) {
     if (file === middleware) continue;
     const text = fs.readFileSync(file, 'utf8');
+    const name = path.relative(BACKEND, file).split(path.sep).join('/');
     // No other file builds its own uploads directory.
-    assert.doesNotMatch(text, /(?:join|resolve)\([^)]*['"`]uploads['"`]/, `${path.relative(BACKEND, file)} builds its own uploads path`);
-    // The test-database guard (Admin Lock) names UPLOAD_DIR as an ENVIRONMENT VARIABLE and returns the fixed
-    // test folder; it does not consume the middleware's constant. It still has to pass the "no own uploads
-    // path" check above, and the middleware (which calls it) is the only place the constant is defined.
-    if (file !== guardFile && /\bUPLOAD_DIR\b/.test(text)) {
-      assert.match(text, importsConstant, `${path.relative(BACKEND, file)} uses UPLOAD_DIR without importing it from the middleware`);
-      consumers.push(path.relative(BACKEND, file).split(path.sep).join('/'));
+    if (/(?:join|resolve)\([^)]*['"`]uploads['"`]/.test(text)) violations.push(`${name} builds its own uploads path`);
+    if (!environmentOnly.includes(file) && /\bUPLOAD_DIR\b/.test(text)) {
+      if (!takesConstant.test(text)) violations.push(`${name} uses UPLOAD_DIR without importing it from the middleware`);
+      consumers.push(name);
     }
   }
-  assert.deepEqual(consumers.sort(), [
-    'src/modules/admin/admin.controller.js',
-    'src/modules/bitrix/bitrix.service.js',
-    'src/modules/corporate-portal/corporate-portal.controller.js',
-    'src/modules/corporate-portal/corporate-portal.service.js',
-    'src/modules/corporate-registration/corporate-registration.controller.js',
-    'src/modules/documents/documents.controller.js',
-    'src/modules/request-review/request-review.files.js',
+  const expected = [
+    'src/modules/bitrix/quotation-storage.js',
+    'src/modules/documents/legacy-scan.js',
     'src/modules/request-review/request-review.service.js',
-  ]);
-  const review = fs.readFileSync(path.join(BACKEND, 'src', 'modules', 'request-review', 'request-review.service.js'), 'utf8');
-  assert.match(review, /QUARANTINE_DIR\s*=\s*path\.join\(UPLOAD_DIR,\s*'quarantine'\)/);
-  // The four route files that accept uploads use the shared multer instance (and so the same directory).
-  for (const routes of ['requests/requests', 'cases/cases', 'corporate-portal/corporate-portal', 'corporate-registration/corporate-registration']) {
-    assert.match(fs.readFileSync(path.join(BACKEND, 'src', 'modules', `${routes}.routes.js`), 'utf8'), /\{\s*upload\s*\}\s*=\s*require\('\.\.\/\.\.\/middleware\/upload\.middleware'\)/);
+    'src/storage/index.js',
+  ];
+  for (const name of consumers) if (!expected.includes(name)) violations.push(`${name} is a new user of UPLOAD_DIR that is not listed here`);
+  for (const name of expected) if (!consumers.includes(name)) violations.push(`${name} is listed here but no longer uses UPLOAD_DIR`);
+
+  const read = (relative) => fs.readFileSync(path.join(BACKEND, 'src', 'modules', relative), 'utf8');
+  if (!/QUARANTINE_DIR\s*=\s*path\.join\(UPLOAD_DIR,\s*'quarantine'\)/.test(read('request-review/request-review.service.js'))) {
+    violations.push('request-review.service.js does not derive its quarantine folder from UPLOAD_DIR');
   }
+  // The four route files that accept uploads use a shared multer instance (and so the same directory). Patient request
+  // uploads use `uploadPatient`, which has the middleware's same disk storage and a narrower list of file types.
+  for (const [routes, instance] of [['requests/requests', 'uploadPatient'], ['cases/cases', 'upload'], ['corporate-portal/corporate-portal', 'upload'], ['corporate-registration/corporate-registration', 'upload']]) {
+    if (!new RegExp(`\\{\\s*${instance}\\s*\\}\\s*=\\s*require\\('\\.\\./\\.\\./middleware/upload\\.middleware'\\)`).test(read(`${routes}.routes.js`))) {
+      violations.push(`${routes}.routes.js does not take \`${instance}\` from the upload middleware`);
+    }
+  }
+  assert.deepEqual(violations, []);
 });
 
 // ---- the Jest guard ---------------------------------------------------------------------------

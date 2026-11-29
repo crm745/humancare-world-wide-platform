@@ -8,7 +8,7 @@
 // The PDF summary (request-summary.pdf.js) and the other server-side code read the full row themselves; this is only
 // for what goes out in a response.
 
-const { criticalLevelList, PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
+const { criticalLevelList, PRIVATE_CHARTER_KEY, isCommercialAirKey } = require('../../common/constants/request.constants');
 const { PROFILE_ACTUAL } = require('../bitrix/bitrix-profiles');
 
 // How a Private Charter request is tracked on the phone.
@@ -72,6 +72,15 @@ function addTracking(out, request, caseRecord, options) {
   if (flow === TRACKING_FLOW_FIVE_STAGE) out.trackingStage = fiveStageOf(request, options && options.newRequest ? null : caseRecord);
 }
 
+// Commercial Airlines only: has the patient accepted the quotation that is still current? A yes/no for the app's tracking, and nothing else about any
+// quotation (no id, version, amount, status or file). It says nothing about the service having started or been paid. Absent for every other service, and
+// when the Case's quotations were not loaded (say nothing rather than guess).
+function addQuotationAccepted(out, request, caseRecord) {
+  if (!isCommercialAirKey(request.serviceKey) || caseRecord === undefined) return;
+  if (isObject(caseRecord) && !Array.isArray(caseRecord.quotations)) return;
+  out.quotationAccepted = isObject(caseRecord) && caseRecord.quotations.some((q) => isObject(q) && q.status === 'accepted' && q.supersededAt == null);
+}
+
 // The fields of the request itself the app's list, details, tracking and request-tracking screens read.
 const REQUEST_FIELDS = [
   'id', 'referenceNumber', 'status', 'serviceType', 'serviceKey',
@@ -127,6 +136,7 @@ function toPatientRequest(request, options = {}) {
   if (request.equipOxygenLpm != null) out.equipOxygenLpm = request.equipOxygenLpm;
   if ('case' in request) out.case = toPatientCase(request.case);
   addTracking(out, request, 'case' in request ? request.case : undefined, options);
+  addQuotationAccepted(out, request, 'case' in request ? request.case : undefined);
   if ('requestDocuments' in request) {
     out.requestDocuments = pickEach(request.requestDocuments, REQUEST_DOCUMENT_FIELDS);
     // Phase 5: this server remembers the app's upload ids, so a document list WITHOUT an id for a file the app sent really means the server does not have it. An older server
@@ -137,12 +147,14 @@ function toPatientRequest(request, options = {}) {
 }
 
 // A row of the request list: the request itself, plus how it is tracked. The list query loads only what that needs (the Case's status, its stage
-// names and its Deal link's profile); that Case is NOT sent, so a list row keeps the shape it always had, with trackingFlow / trackingStage added.
+// names, its Deal link's profile and whether a quotation was accepted); that Case is NOT sent, so a list row keeps the shape it always had, with
+// trackingFlow / trackingStage (Private Charter) or quotationAccepted (Commercial Airlines) added.
 function toPatientListRequest(request) {
   if (!isObject(request)) return request;
   const { case: caseRecord, ...rest } = request;
   const out = toPatientRequest(rest); // no Case key: nothing about the Case is sent and no tracking is decided here
   addTracking(out, request, 'case' in request ? caseRecord : undefined, {});
+  addQuotationAccepted(out, request, 'case' in request ? caseRecord : undefined);
   return out;
 }
 

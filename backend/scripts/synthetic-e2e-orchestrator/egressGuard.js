@@ -54,6 +54,9 @@ const WORKER_FORBIDDEN_MODULES = [
 const CHILD_PROCESS_FUNCTIONS = ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork'];
 const DNS_NAME_FUNCTIONS = ['resolve', 'resolve4', 'resolve6', 'resolveAny', 'resolveCaa', 'resolveCname', 'resolveMx', 'resolveNaptr', 'resolveNs', 'resolvePtr', 'resolveSoa', 'resolveSrv', 'resolveTxt'];
 
+// A name that is on no list anywhere and resolves nowhere: the allow-list self-test's "ordinary unlisted host".
+const UNLISTED_HOST = 'hc-unlisted-probe.invalid';
+
 let current = null;
 // True only while the guard runs its SYNCHRONOUS self-test probes inside install(), i.e. before any application code has run.
 let selfTestSync = false;
@@ -96,7 +99,7 @@ function install({
       lookupFn.call(socket, hostname, opts, (err, address, family) => {
         if (err) return cb(err, address, family);
         const list = Array.isArray(address) ? address.map((a) => a && a.address) : [address];
-        const bad = list.find((a) => a && policy.checkIp(a).blocked);
+        const bad = list.find((a) => a && policy.checkResolved(hostname, a).blocked);
         if (bad) return cb(deny('blocked_connect', bad, `Outbound connection to ${bad} (resolved from ${hostname}) is blocked by the synthetic E2E isolation policy`));
         return cb(null, address, family);
       });
@@ -147,7 +150,7 @@ function install({
   // ---- DNS --------------------------------------------------------------------------------------------------------
   function checkLookupResult(hostname, address) {
     const list = Array.isArray(address) ? address.map((a) => a && a.address) : [address];
-    const bad = list.find((a) => a && policy.checkIp(a).blocked);
+    const bad = list.find((a) => a && policy.checkResolved(hostname, a).blocked);
     return bad ? deny('blocked_dns', bad, `Lookup of ${hostname} returned blocked address ${bad}`) : null;
   }
 
@@ -252,6 +255,7 @@ function install({
   const forbidden = [...forbiddenModules];
   if (role === 'api') forbidden.push(...COMMON_FORBIDDEN_MODULES, ...API_FORBIDDEN_MODULES);
   if (role === 'worker') forbidden.push(...COMMON_FORBIDDEN_MODULES, ...WORKER_FORBIDDEN_MODULES);
+  if (role === 'step') forbidden.push(...COMMON_FORBIDDEN_MODULES, ...API_FORBIDDEN_MODULES); // a one-time stage: no general worker, no job
   if (forbidden.length) {
     Module._load = function guardedModuleLoad(request, parent, isMain) {
       let filename = null;
@@ -319,6 +323,27 @@ async function runSelfTest({ policy, allowChildProcess, allowWorkerThreads, note
       results.push({ name, ok: !!err && err.code === 'EGRESS_BLOCKED', detail: err && err.code });
     }
   };
+  // An allow-list policy only: a block-list would refuse the canaries too, so they do not show that the allow-list is in force. An ordinary name that is on
+  // no list must be refused as well. It is under .invalid (RFC 2606), so even a missing hook could not reach a real destination. Both attempts are started
+  // inside one synchronous window, so their refusals are recorded as self-test events, and their handlers are attached before anything can reject.
+  if (policy.allowOnlyHosts()) {
+    let unlisted;
+    selfTestSync = true;
+    try {
+      unlisted = [
+        expectBlocked('dns.lookup(unlisted)', () => new Promise((resolve, reject) => dns.lookup(UNLISTED_HOST, (err) => (err ? reject(err) : resolve())))),
+        expectBlocked('net.connect(unlisted)', () => new Promise((resolve, reject) => {
+          const s = net.connect({ host: UNLISTED_HOST, port: 9 });
+          s.setTimeout(2000, () => s.destroy(new Error('self-test probe was not refused')));
+          s.once('connect', () => { s.destroy(); resolve(); });
+          s.once('error', reject);
+        })),
+      ];
+    } finally {
+      selfTestSync = false;
+    }
+    await Promise.all(unlisted);
+  }
   await expectBlocked('net.connect(name)', () => new Promise((resolve, reject) => {
     const s = net.connect({ host: CANARY_HOST, port: 9 });
     s.setTimeout(2000, () => s.destroy(new Error('self-test probe was not refused')));
@@ -347,4 +372,7 @@ async function runSelfTest({ policy, allowChildProcess, allowWorkerThreads, note
   return { ok: true, results };
 }
 
-module.exports = { install, EgressBlockedError, ALLOWED_NATIVE, runSelfTest };
+// The policy actually installed in this process (null when none is).
+const installedPolicy = () => (current ? current.policy : null);
+
+module.exports = { install, installedPolicy, EgressBlockedError, ALLOWED_NATIVE, UNLISTED_HOST, runSelfTest };

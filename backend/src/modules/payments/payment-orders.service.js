@@ -18,6 +18,10 @@
 // Lock order: invoice FIRST, then the payment row (the quotation is only read), as in M7.
 const { prisma } = require('../../db/prisma');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
+const { isCommercialDealKey } = require('../bitrix/bitrix-config');
+const { quotationCaseProblem } = require('../quotations/quotation-eligibility');
+const { isUnderDealReview } = require('../../common/constants/deal-review.constants');
+const { partialPaymentAllowed, isPrivateCharterInvoice } = require('./partial-payment-authority');
 const store = require('./payment-orders.store');
 const { isPaymentsEnabled, credentialProblem, publicKeyId, paymentsEnvironmentId } = require('./razorpay-config');
 const { createOrder, findOrdersByReceipt, fetchOrder, RazorpayCallError } = require('./razorpay.api');
@@ -106,13 +110,17 @@ const ownedBy = (invoice, userId) => Boolean(invoice && invoice.case && invoice.
 const utcDay = (value) => { const d = new Date(value); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
 const isOverdue = (dueDate, now) => Boolean(dueDate) && utcDay(now) > utcDay(dueDate);
 
+// Private Charter by its service key, as before; Commercial only as an eligible quotation Case (quotations/quotation-eligibility.js).
+const payableService = (caseRecord, request) => request.serviceKey === PRIVATE_CHARTER_KEY || (isCommercialDealKey(request.serviceKey) && !quotationCaseProblem(caseRecord, request));
+
 // The public error code naming why this invoice may not receive a new payment order, or null.
 function eligibilityProblem(invoice, now) {
   const serviceRequest = invoice.case && invoice.case.serviceRequest;
-  if (!serviceRequest || serviceRequest.serviceKey !== PRIVATE_CHARTER_KEY) return 'invoice_not_payable';
+  if (!serviceRequest || !payableService(invoice.case, serviceRequest)) return 'invoice_not_payable';
   if (invoice.source !== 'quotation' || invoice.status !== 'issued' || invoice.quotationId == null) return 'invoice_not_payable';
   if (!invoice.quotation || invoice.quotation.status !== 'accepted' || invoice.quotation.supersededAt) return 'quotation_not_active';
   if (invoice.case.closedAt || invoice.case.status === 'cancelled') return 'invoice_not_payable';
+  if (isCommercialDealKey(serviceRequest.serviceKey) && isUnderDealReview(invoice.case)) return 'invoice_not_payable'; // Commercial under Admin review: no new order or checkout
   if (isOverdue(invoice.dueDate, now)) return 'invoice_overdue';
   if (!ORDER_CURRENCIES.has(invoice.currency)) return 'currency_unsupported';
   return null;
@@ -163,10 +171,10 @@ const uncertain = (payment) => ({ outcome: 'uncertain', paymentId: payment.id, i
 // ---- transactions ---------------------------------------------------------------------------------------------------------------
 
 // Phase A.
-async function reserve(ctx, { userId, invoiceId, key, request }) {
+async function reserve(ctx, { userId, invoiceId, commercialCaseId, key, request }) {
   const storedKey = `${KEY_PREFIX}${key}`;
   return ctx.db.$transaction(async (tx) => {
-    await store.lockInvoice(tx, invoiceId);
+    await store.lockInvoice(tx, invoiceId, commercialCaseId);
     const invoice = await store.loadInvoice(tx, invoiceId);
     if (!ownedBy(invoice, userId)) throw fail('invoice_not_found');
     const payments = await store.listPayments(tx, invoiceId);
@@ -181,6 +189,8 @@ async function reserve(ctx, { userId, invoiceId, key, request }) {
         const stale = eligibilityProblem(invoice, ctx.now());
         if (stale) throw fail(stale);
       }
+      // A part payment still open from before is neither handed out again nor given an order without a valid authorization (Private Charter: replayed as before).
+      if (mine.status === 'pending' && request.mode === 'partial' && !isPrivateCharterInvoice(invoice) && !partialPaymentAllowed(invoice)) throw fail('partial_not_authorized');
       return { kind: 'replay', payment: mine, invoice };
     }
 
@@ -194,7 +204,7 @@ async function reserve(ctx, { userId, invoiceId, key, request }) {
     if (request.mode === 'full') {
       amount = remaining;
     } else {
-      if (!invoice.allowPartialPayment) throw fail('partial_not_authorized');
+      if (!partialPaymentAllowed(invoice)) throw fail('partial_not_authorized');
       amount = parseRequestAmount(request.amountText, invoice.currency);
       // A partial payment must be LESS than the balance (paying all of it is the "full" mode); that also keeps replays unambiguous.
       if (amount === null || amount >= remaining) throw fail('amount_invalid');
@@ -214,8 +224,9 @@ async function reserve(ctx, { userId, invoiceId, key, request }) {
 
 // A pending row that gets no order: closed (failed | cancelled) with a short reason, in its own transaction.
 async function closeRow(ctx, payment, status, action, reasonCode) {
+  const commercialCaseId = await store.commercialCaseOf(ctx.db, payment.invoiceId);
   await ctx.db.$transaction(async (tx) => {
-    await store.lockInvoice(tx, payment.invoiceId);
+    await store.lockInvoice(tx, payment.invoiceId, commercialCaseId);
     await store.lockPayment(tx, payment.id);
     const closed = await store.closePending(tx, payment.id, status);
     if (closed) {
@@ -242,8 +253,9 @@ async function flag(ctx, payment, action, reasonCode, orderId) {
 
 // Phase C. Resolves the payment as it is after the attempt. Throws a public error AFTER the transaction has committed its cleanup.
 async function attachOrder(ctx, payment, order, action = 'payment.order_created') {
+  const commercialCaseId = await store.commercialCaseOf(ctx.db, payment.invoiceId);
   const result = await ctx.db.$transaction(async (tx) => {
-    await store.lockInvoice(tx, payment.invoiceId);
+    await store.lockInvoice(tx, payment.invoiceId, commercialCaseId);
     await store.lockPayment(tx, payment.id);
     const current = await store.loadPayment(tx, payment.id);
     const invoice = await store.loadInvoice(tx, payment.invoiceId);
@@ -361,8 +373,9 @@ async function resumeWithoutOrder(ctx, payment, { create }) {
     return { outcome: 'closed', payment };
   }
   // Confirmed absent: re-check the invoice under the lock, then create it.
+  const commercialCaseId = await store.commercialCaseOf(ctx.db, payment.invoiceId);
   const problem = await ctx.db.$transaction(async (tx) => {
-    await store.lockInvoice(tx, payment.invoiceId);
+    await store.lockInvoice(tx, payment.invoiceId, commercialCaseId);
     await store.lockPayment(tx, payment.id);
     const current = await store.loadPayment(tx, payment.id);
     if (!current || current.status !== 'pending' || current.razorpayOrderId) return 'invoice_not_payable';
@@ -397,12 +410,14 @@ async function createPaymentOrder({ userId, invoiceId: rawInvoiceId, idempotency
   if (invoiceId === null || !Number.isInteger(userId) || userId < 1) throw fail('invoice_not_found');
 
   // A cheap, lock-free ownership check first, so a stranger never takes a lock on someone else's invoice.
-  if (!ownedBy(await store.loadInvoice(ctx.db, invoiceId), userId)) throw fail('invoice_not_found');
+  const known = await store.loadInvoice(ctx.db, invoiceId);
+  if (!ownedBy(known, userId)) throw fail('invoice_not_found');
 
   let reserved;
   for (let attempt = 0; ; attempt += 1) {
     try {
-      reserved = await reserve(ctx, { userId, invoiceId, key: idempotencyKey, request });
+      const commercial = isCommercialDealKey(known.case.serviceRequest.serviceKey);
+      reserved = await reserve(ctx, { userId, invoiceId, commercialCaseId: commercial ? known.caseId : null, key: idempotencyKey, request });
       break;
     } catch (err) {
       // A unique-key collision means another request with the same key got in first: the second pass is a replay.

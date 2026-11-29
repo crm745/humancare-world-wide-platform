@@ -19,12 +19,12 @@ let writes;
 let outcome;
 let readFile;
 
-const goodDocument = (over = {}) => ({ id: 31, serviceRequestId: 61, originalName: 'report.pdf', storageKey: 's.pdf', sizeBytes: 100, sha256: SHA, scanStatus: 'clean', reviewStatus: 'approved', supersededAt: null, caseDocumentId: 41, ...over });
+const goodDocument = (over = {}) => ({ id: 31, serviceRequestId: 61, uploadedByUserId: 12, originalName: 'report.pdf', storageKey: 's.pdf', sizeBytes: 100, sha256: SHA, scanStatus: 'clean', reviewStatus: 'approved', supersededAt: null, caseDocumentId: 41, ...over });
 
 function setUp({ request, caseRecord, document, shares = [], failOn = null } = {}) {
   world = {
-    request: request === undefined ? { id: 61, serviceKey: 'privatecharter', reviewStatus: 'approved' } : request,
-    caseRecord: caseRecord === undefined ? { id: 7, referenceNumber: 'CASE-3207', bitrixDealLink: { id: 5 } } : caseRecord,
+    request: request === undefined ? { id: 61, userId: 12, patientName: 'E2E-TEST Patient', serviceKey: 'privatecharter', reviewStatus: 'approved' } : request,
+    caseRecord: caseRecord === undefined ? { id: 7, referenceNumber: 'CASE-3207', serviceRequestId: 61, bitrixDealLink: { id: 5, caseId: 7 } } : caseRecord,
     document: document === undefined ? goodDocument() : document,
     shares: shares.map((s) => ({ ...s })), events: [], requestEvents: [], audit: [], nextShareId: 1,
   };
@@ -39,6 +39,7 @@ function setUp({ request, caseRecord, document, shares = [], failOn = null } = {
     requestDocument: { findFirst: jest.fn(async ({ where }) => (world.document && world.document.id === where.id && world.document.serviceRequestId === where.serviceRequestId ? { ...world.document } : null)), update: w('requestDocument.update', () => ({})) },
     document: { create: w('document.create', () => ({})), update: w('document.update', () => ({})) },
     bitrixDealDocument: {
+      findMany: jest.fn(async ({ where }) => world.shares.filter((s) => s.dealLinkId === where.dealLinkId && s.sha256 === where.sha256).map((s) => ({ ...s }))),
       findFirst: jest.fn(async ({ where }) => {
         const found = world.shares.filter((s) => s.dealLinkId === where.dealLinkId && s.requestDocumentId === where.requestDocumentId).sort((a, b) => b.generation - a.generation)[0];
         return found ? { ...found } : null;

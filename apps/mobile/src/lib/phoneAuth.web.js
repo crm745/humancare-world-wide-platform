@@ -6,7 +6,7 @@
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth, getIdToken, RecaptchaVerifier, signInWithPhoneNumber, signOut } from 'firebase/auth';
 import { phoneAuthError } from './phoneAuthErrors';
-import { withConfirmTimeout, withSendTimeout } from './phoneAuthTimeout';
+import { isPhoneTimeout, withCaptchaTimeout, withConfirmTimeout, withSendTimeout } from './phoneAuthTimeout';
 
 const config = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
@@ -40,18 +40,21 @@ async function readyVerifier(auth) {
   return verifier;
 }
 
-// Returns a handle to pass to confirmPhoneCode. The whole step (reCAPTCHA and the SMS request) has a time limit (lib/phoneAuthTimeout.js); a handle that arrives after it is dropped.
+// Returns a handle to pass to confirmPhoneCode. reCAPTCHA is asked for its token first: the invisible check may show an image challenge, and the person's
+// solving time must not count against the send. The challenge has its own, longer limit; the SMS request then has the usual one (lib/phoneAuthTimeout.js).
+// signInWithPhoneNumber asks the same verifier again and gets the token just solved. Nothing is skipped: Firebase still checks it. A challenge finished after
+// its limit sends nothing, because the wait for it has already failed.
 export async function sendPhoneCode(phoneNumber) {
-  const step = (async () => {
-    try {
-      const auth = firebaseAuth();
-      return await signInWithPhoneNumber(auth, phoneNumber, await readyVerifier(auth));
-    } catch (err) {
-      if (err.code === 'phone_auth_not_configured') throw err;
-      throw phoneAuthError(err, "We couldn't send the code. Please try again.");
-    }
-  })();
-  return withSendTimeout(step);
+  try {
+    const auth = firebaseAuth();
+    const recaptcha = await withSendTimeout(readyVerifier(auth));
+    await withCaptchaTimeout(recaptcha.verify());
+    const step = signInWithPhoneNumber(auth, phoneNumber, recaptcha);
+    return await withSendTimeout(step);
+  } catch (err) {
+    if (err.code === 'phone_auth_not_configured' || isPhoneTimeout(err)) throw err;
+    throw phoneAuthError(err, "We couldn't send the code. Please try again.");
+  }
 }
 
 // Returns Firebase's ID token (the proof our backend checks).

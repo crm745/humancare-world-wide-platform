@@ -90,7 +90,7 @@ describe('the step agrees with the Tracking screen, for every status', () => {
   test('the stage names are the Tracking screen\'s own keys, nowhere else', () => {
     expect(TRACKING_STEPS.map((s) => t(s.title))).toEqual(['Request received', 'Medical review cleared', 'Quote approved', 'In Progress', 'Completed']);
     expect(card).not.toMatch(/Team on the mission|Request received|Medical review/);
-    expect(codeOf(read('../myRequestsView.js'))).toContain('TRACKING_STEPS[index].title');
+    expect(codeOf(read('../myRequestsView.js'))).toContain('steps[index].title');
   });
   test('an unknown status never breaks a card: it reads as the first step', () => {
     expect(progressOf('something_new')).toMatchObject({ kind: 'step', step: 1 });
@@ -246,11 +246,11 @@ describe('the card text', () => {
     expect(card).toContain("borderTopWidth: 1, borderTopColor: '#EEF1F6', paddingTop: L.progressPad, gap: L.progressGap");
     expect(card).toContain("flexDirection: 'row', gap: L.segGap");
     expect(card).toContain('height: L.segHeight, borderRadius: L.segRadius');
-    expect(card).toContain('Array.from({ length: STEP_COUNT }');
+    expect(card).toContain('Array.from({ length: progress.total || STEP_COUNT }');
   });
   test('Step n of 5, then the Tracking stage name; "Completed" or "Cancelled" alone for those two', () => {
     expect(t('mr_step_of', { n: 4, total: 5 })).toBe('Step 4 of 5');
-    expect(card).toContain("t('mr_step_of', { n: progress.step, total: STEP_COUNT })");
+    expect(card).toContain("t('mr_step_of', { n: progress.step, total: progress.total || STEP_COUNT })");
     expect(card).toContain('` · ${t(progress.stageKey)}`');
     expect(card).toContain("progress.kind === 'cancelled' ? MUTED : INK");
     expect(card).not.toContain('updatedAt');

@@ -24,6 +24,7 @@ const {
   postCorporateUser,
   getCases,
   getCase,
+  downloadCaseDocument,
   patchCaseAssign,
   getBilling,
   patchCaseBilling,
@@ -47,6 +48,7 @@ const {
 } = require('../request-review/request-review.controller');
 
 const { postDealRecovery } = require('../bitrix/deal-recovery.controller');
+const { getDealReviews, postResolveDealReview, postDismissQuarantined } = require('../bitrix/deal-review.controller');
 const quotations = require('../quotations/quotations.controller');
 const { getShares, postShare, postRevokeShare, postRetryShare, postDocumentRequest } = require('../bitrix/deal-document.controller');
 
@@ -119,7 +121,9 @@ adminRouter.post('/requests/:id/document-requests', postDocumentRequest);
 
 adminRouter.get('/cases', getCases);
 adminRouter.get('/cases/:id', getCase);
-// Operations quotation management (Private Charter): any Admin or Superadmin session may view, confirm, publish and withdraw a quotation version.
+// Medical reports of Commercial Stretcher / Wheelchair Cases only (they have no request-review document to download through).
+adminRouter.get('/cases/:id/documents/:docId/file', downloadCaseDocument);
+// Operations quotation management (Private Charter and Commercial): any Admin or Superadmin session may view, confirm, publish and withdraw a quotation version.
 // Confirm and publish are separate actions; every state change is audited, runs under the Case row lock and names the revision the Admin looked at.
 // See modules/quotations/quotations.service.js.
 adminRouter.get('/cases/:id/quotations', quotations.getCaseQuotations);
@@ -139,6 +143,11 @@ adminRouter.patch('/cases/:id/stage', patchCaseStage);
 // Safe manual recovery of a Private Charter Bitrix Deal event that failed or needs manual review. Superadmin only:
 // it can authorise a new Deal-creation event. See modules/bitrix/deal-recovery.service.js.
 adminRouter.post('/cases/:id/deal-recovery', requireSuperAdmin, postDealRecovery);
+// Deals that need a person (Lost, WON without full payment, quarantined events): any Admin may look; only a Superadmin may resolve or dismiss.
+// See modules/bitrix/deal-review.js.
+adminRouter.get('/deal-reviews', getDealReviews);
+adminRouter.post('/cases/:id/deal-review/resolve', requireSuperAdmin, postResolveDealReview);
+adminRouter.post('/deal-reviews/quarantined/:id/dismiss', requireSuperAdmin, postDismissQuarantined);
 
 // Billing — step 1, a manual Ops/Finance tracker, same access level as the rest of
 // case data (not a sensitive-settings action like admin accounts or the catalog).

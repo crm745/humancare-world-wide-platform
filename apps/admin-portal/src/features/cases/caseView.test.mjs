@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { caseSource, caseStatusLabel, documentView, filterCases, linkedRequest, pageOf, sortStageEvents, sourceDocumentFor, validCaseId } from './caseView.mjs';
+import { caseSource, caseStatusLabel, commercialOxygenLabel, commercialSource, documentView, filterCases, linkedRequest, pageOf, sortStageEvents, sourceDocumentFor, validCaseId } from './caseView.mjs';
 
 const c = (over = {}) => ({ id: 1, referenceNumber: 'CASE-1001', patientName: 'Maria Fernandez', serviceType: 'Private Charter', origin: 'Mumbai', destination: 'Dubai', country: 'AE', corporateId: null, ...over });
 
@@ -55,6 +55,24 @@ test('a document view never carries the stored path', () => {
   const v = documentView({ id: 5, name: 'report.pdf', type: 'Medical Report', fileUrl: '/uploads/secret-key.pdf', fileSizeBytes: 2048, uploadedAt: 'x', storageKey: 'k', checksum: 'abc' });
   assert.deepEqual(Object.keys(v).sort(), ['id', 'name', 'sizeBytes', 'type', 'uploadedAt']);
   assert.ok(!JSON.stringify(v).includes('secret-key'));
+});
+
+test('a document is downloadable from its Case only when the server says exactly true', () => {
+  assert.equal(documentView({ id: 5, name: 'a.pdf', downloadable: true }).downloadable, true);
+  for (const downloadable of [false, 'true', 1, undefined]) assert.ok(!('downloadable' in documentView({ id: 5, name: 'a.pdf', downloadable })));
+});
+
+test('the Commercial source is used only when the server sent one with a service key', () => {
+  const source = { serviceKey: 'commercialair_stretcher', equipOxygen: true, equipOxygenLpm: 2.5 };
+  assert.equal(commercialSource({ commercialSource: source }), source);
+  for (const c of [null, {}, { commercialSource: null }, { commercialSource: {} }]) assert.equal(commercialSource(c), null);
+});
+
+test('the Commercial oxygen answer', () => {
+  assert.equal(commercialOxygenLabel({ equipOxygen: true, equipOxygenLpm: 2.5 }), 'Yes, 2.5 LPM');
+  assert.equal(commercialOxygenLabel({ equipOxygen: true, equipOxygenLpm: null }), 'Yes');
+  assert.equal(commercialOxygenLabel({ equipOxygen: false }), 'No');
+  assert.equal(commercialOxygenLabel({ equipOxygen: null }), null);
 });
 
 test('a Case document is matched to its source request document by caseDocumentId', () => {

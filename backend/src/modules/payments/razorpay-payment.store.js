@@ -9,7 +9,7 @@
 //   D3  transactedAt is the validated Razorpay event time. Missing / invalid -> nothing is completed; the case is flagged (quarantined).
 //   Only completed kind="payment" rows count towards the invoice's paid balance; refunds never reopen a balance; an overpayment is kept and flagged.
 //
-// LOCKING (the M7 order, never reversed): INVOICE row first, then PAYMENT rows (in ascending id when more than one). Everything that was read before
+// LOCKING (never reversed): the CASE row (Commercial only), then the INVOICE row (lockInvoice takes both), then PAYMENT rows (in ascending id when more than one). Everything that was read before
 // the locks is RE-READ after them, and every decision uses the re-read rows. Writes are conditional (`WHERE status = <expected>`) as a second fence.
 // The invoice is locked first because the only unlocked read is "which invoice does this order / refund belong to"; its answer is re-verified.
 //
@@ -20,7 +20,8 @@
 // OUTCOMES are returned, never thrown, for anything that is data-driven (a mismatch, a duplicate, an unknown id). Only database errors and programming
 // errors (bad arguments) throw.
 const { appendAuditLog } = require('../../common/audit/business-audit');
-const { lockInvoice, lockPayment, loadInvoice } = require('./payment-orders.store');
+const { lockInvoice, lockPayment, loadInvoice, commercialCaseOf } = require('./payment-orders.store');
+const { isReviewStatus, ACTION_PAYMENT_DURING_REVIEW, REFUND_REVIEW, REVIEW_STATUSES } = require('../../common/constants/deal-review.constants');
 const { toThousandths, fromMinorUnits, formatAmount } = require('./payment-money');
 
 const ORDER_ID = /^order_[A-Za-z0-9]{1,58}$/;
@@ -92,6 +93,14 @@ async function currentInvoice(tx, id) {
   const r = rows[0];
   return r ? { id: Number(r.id), caseId: Number(r.caseId), status: r.status, amount: r.amount, currency: r.currency } : null;
 }
+// The Case's Deal review state, as a current (locking) read.
+async function currentReviewStatus(tx, caseId) {
+  const rows = await tx.$queryRaw`SELECT sync_status AS syncStatus FROM bitrix_deal_links WHERE case_id = ${caseId} FOR UPDATE`;
+  return rows && rows[0] ? rows[0].syncStatus : null;
+}
+// A refund puts a COMMERCIAL Case under review, in the transaction that records it (the Case is already locked); callers ask only for Commercial. An open
+// review is left as it is; a Case with no Deal link has nowhere to store one and is held by its payment records instead (case-settlement.js hasUnresolvedRefund).
+const openRefundReview = (tx, caseId) => tx.bitrixDealLink.updateMany({ where: { caseId, syncStatus: { notIn: [...REVIEW_STATUSES] } }, data: { syncStatus: REFUND_REVIEW } });
 async function currentCompletedRows(tx, invoiceId) {
   return tx.$queryRaw`SELECT kind, amount FROM payments WHERE invoice_id = ${invoiceId} AND status = 'completed' ORDER BY id FOR UPDATE`;
 }
@@ -256,8 +265,9 @@ function completePaymentFromCapture(db, input) {
     const first = await findPaymentByOrderId(tx, razorpayOrderId);
     if (!first) return { outcome: 'unknown_order', paymentId: null, invoiceId: null, flagged: false };
 
-    // 2. Lock: INVOICE, then PAYMENT.
-    await lockInvoice(tx, first.invoiceId);
+    // 2. Lock: INVOICE (Commercial: CASE first), then PAYMENT.
+    const commercialCaseId = await commercialCaseOf(tx, first.invoiceId);
+    await lockInvoice(tx, first.invoiceId, commercialCaseId);
     await lockPayment(tx, first.id);
 
     // 3. Re-read everything the decision uses.
@@ -330,6 +340,16 @@ function completePaymentFromCapture(db, input) {
       flagged = true;
     }
 
+    // A payment that arrives while the Case is under Deal review is recorded like any other (above) and flagged for the review. The review is not
+    // touched: nothing here completes the Case, lifts the block or creates an order.
+    const review = commercialCaseId != null ? await currentReviewStatus(tx, payment.caseId) : null;
+    if (isReviewStatus(review)) {
+      await auditPayment(tx, completedRow, {
+        action: ACTION_PAYMENT_DURING_REVIEW, reasonCode: review, data: { ...evidence, reconciliationRequired: true }, key: `review_capture:${razorpayPaymentId}`,
+      });
+      flagged = true;
+    }
+
     // 6. Overpayment from the COMPLETED rows (this one included, as it is now written inside this transaction).
     const { paid } = await completedTotals(tx, payment.invoiceId, { current: true });
     const over = overpaymentOf(invoice.amount, paid);
@@ -365,7 +385,7 @@ function recordPaymentAttemptFailed(db, input) {
   return inTransaction(db, async (tx) => {
     const first = await findPaymentByOrderId(tx, razorpayOrderId);
     if (!first) return { outcome: 'unknown_order', paymentId: null, invoiceId: null, flagged: false };
-    await lockInvoice(tx, first.invoiceId);
+    await lockInvoice(tx, first.invoiceId, await commercialCaseOf(tx, first.invoiceId));
     await lockPayment(tx, first.id);
     const payment = await currentPayment(tx, first.id);
     if (!payment || payment.invoiceId !== first.invoiceId || payment.razorpayOrderId !== razorpayOrderId) return { outcome: 'unknown_order', paymentId: null, invoiceId: null, flagged: false };
@@ -406,7 +426,7 @@ function recordOrderPaid(db, input, { final = true } = {}) {
   return inTransaction(db, async (tx) => {
     const first = await findPaymentByOrderId(tx, razorpayOrderId);
     if (!first) return { outcome: 'unknown_order', paymentId: null, invoiceId: null, flagged: false };
-    await lockInvoice(tx, first.invoiceId);
+    await lockInvoice(tx, first.invoiceId, await commercialCaseOf(tx, first.invoiceId));
     await lockPayment(tx, first.id);
     const payment = await currentPayment(tx, first.id);
     if (!payment || payment.invoiceId !== first.invoiceId || payment.razorpayOrderId !== razorpayOrderId) return { outcome: 'unknown_order', paymentId: null, invoiceId: null, flagged: false };
@@ -441,7 +461,8 @@ function recordOrderPaid(db, input, { final = true } = {}) {
 async function flagUnknownRefund(tx, { razorpayRefundId, razorpayPaymentId, eventType, currency, amountMinor }, found) {
   const lookup = await findPaymentByGatewayPaymentId(tx, razorpayPaymentId);
   if (lookup.outcome !== 'found') return { outcome: found.outcome === 'ambiguous' ? 'ambiguous_refund' : 'unknown_refund', paymentId: null, refundId: null, invoiceId: null, flagged: false };
-  await lockInvoice(tx, lookup.payment.invoiceId);
+  const commercialCaseId = await commercialCaseOf(tx, lookup.payment.invoiceId);
+  await lockInvoice(tx, lookup.payment.invoiceId, commercialCaseId);
   await lockPayment(tx, lookup.payment.id);
   const payment = await currentPayment(tx, lookup.payment.id);
   if (!payment) return { outcome: found.outcome === 'ambiguous' ? 'ambiguous_refund' : 'unknown_refund', paymentId: null, refundId: null, invoiceId: null, flagged: false };
@@ -449,6 +470,7 @@ async function flagUnknownRefund(tx, { razorpayRefundId, razorpayPaymentId, even
   await flagPayment(tx, payment, found.outcome === 'ambiguous' ? 'ambiguous_refund' : 'unknown_refund', {
     razorpayPaymentId, razorpayRefundId, eventType, refundInconsistency: true, currency, receivedAmount: text(received, currency),
   }, `${found.outcome === 'ambiguous' ? 'ambiguous_refund' : 'unknown_refund'}:${razorpayRefundId}`);
+  if (commercialCaseId != null) await openRefundReview(tx, payment.caseId);
   return { outcome: found.outcome === 'ambiguous' ? 'ambiguous_refund' : 'unknown_refund', paymentId: payment.id, refundId: null, invoiceId: payment.invoiceId, flagged: true };
 }
 
@@ -485,7 +507,8 @@ function settleRefund(db, result, input, { final = true } = {}) {
     if (first.refundOfPaymentId == null) return { outcome: 'refund_row_invalid', refundId: first.id, paymentId: null, invoiceId: first.invoiceId, flagged: false };
 
     // 2. Lock: INVOICE, then the PAYMENT rows in ascending id (the original and the refund).
-    await lockInvoice(tx, first.invoiceId);
+    const commercialCaseId = await commercialCaseOf(tx, first.invoiceId);
+    await lockInvoice(tx, first.invoiceId, commercialCaseId);
     for (const id of [first.id, first.refundOfPaymentId].sort((a, b) => a - b)) await lockPayment(tx, id);
 
     // 3. Re-read.
@@ -498,6 +521,7 @@ function settleRefund(db, result, input, { final = true } = {}) {
     const evidence = { razorpayPaymentId, razorpayRefundId, eventType };
     const flag = async (outcome, reason, extra = {}) => {
       await flagPayment(tx, refund, reason, { ...evidence, refundInconsistency: true, ...extra }, `${reason}:${razorpayRefundId}:${result}`);
+      if (commercialCaseId != null) await openRefundReview(tx, refund.caseId);
       return { ...base, outcome, flagged: true };
     };
 
@@ -541,6 +565,7 @@ function settleRefund(db, result, input, { final = true } = {}) {
       data: { ...evidence, status: result, previousStatus: 'pending', currency, amount: text(received, currency) },
       key: `refund:${razorpayRefundId}:${result}`,
     });
+    if (result === 'completed' && commercialCaseId != null) await openRefundReview(tx, refund.caseId);
     return { ...base, outcome: result };
   });
 }

@@ -86,7 +86,21 @@ function canonicalIp(value) {
 
 // ---- the policy ---------------------------------------------------------------------------------------------------
 // options: { blockedHosts: string[] (exact names), blockedIps: string[] (addresses, any spelling), extraPatterns: RegExp[] }
-function createPolicy({ blockedHosts = [], blockedIps = [], extraPatterns = [] } = {}) {
+// `allowOnlyHosts` (optional) turns the policy into an ALLOW list, used by the Commercial one-time stage processes: every name except these exact ones and
+// loopback is blocked, and so is every non-loopback address literal. Resolved addresses are still checked against blockedIps. Without it nothing changes.
+const LOOPBACK_ONLY = new Set(['localhost', '127.0.0.1', '::1']);
+
+// Public unicast only: not loopback, private (RFC 1918 / ULA), carrier-grade NAT, link-local, multicast, reserved or unspecified.
+function isPublicAddress(ip) {
+  if (net.isIP(ip) === 4) {
+    const [a, b] = ip.split('.').map(Number);
+    return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168));
+  }
+  return /^[23][0-9a-f]{3}:/i.test(ip); // IPv6 global unicast (2000::/3)
+}
+
+function createPolicy({ blockedHosts = [], blockedIps = [], extraPatterns = [], allowOnlyHosts = null } = {}) {
+  const allowOnly = allowOnlyHosts === null ? null : new Set(allowOnlyHosts.map(normalizeHost).filter(Boolean));
   const hosts = new Set(blockedHosts.map(normalizeHost).filter(Boolean));
   hosts.add(CANARY_HOST);
   const ips = new Set(blockedIps.map(canonicalIp).filter(Boolean));
@@ -96,6 +110,10 @@ function createPolicy({ blockedHosts = [], blockedIps = [], extraPatterns = [] }
   function checkName(name) {
     const host = normalizeHost(name);
     if (!host) return { blocked: false };
+    if (allowOnly) {
+      if (host === CANARY_HOST) return { blocked: true, reason: 'blocked_host' };
+      return allowOnly.has(host) || LOOPBACK_ONLY.has(host) ? { blocked: false } : { blocked: true, reason: 'not_allowed' };
+    }
     if (hosts.has(host)) return { blocked: true, reason: 'blocked_host' };
     if (patterns.some((p) => p.test(host))) return { blocked: true, reason: 'bitrix_name_pattern' };
     return { blocked: false };
@@ -107,28 +125,44 @@ function createPolicy({ blockedHosts = [], blockedIps = [], extraPatterns = [] }
     return { blocked: false };
   }
 
+  // The ADDRESS a name resolved to. In an allow-list policy an allowed public name may not lead to this machine, a private or link-local network (which
+  // includes the cloud metadata address): a changed DNS answer then fails closed. Anything that is not a plain address is refused.
+  function checkResolved(name, address) {
+    const verdict = checkIp(address);
+    if (verdict.blocked || !allowOnly) return verdict;
+    const ip = canonicalIp(address);
+    if (!ip) return { blocked: true, reason: 'unreadable_address' };
+    const host = normalizeHost(name);
+    if (LOOPBACK_ONLY.has(host) || canonicalIp(host) || allowOnly.has(ip)) return { blocked: false };
+    return isPublicAddress(ip) ? { blocked: false } : { blocked: true, reason: 'resolved_to_non_public_address' };
+  }
+
   // A destination of unknown kind: an address is checked as an address (every spelling), anything else as a name.
   function check(destination) {
     const ip = canonicalIp(destination);
+    if (ip && allowOnly && !LOOPBACK_ONLY.has(ip) && !allowOnly.has(ip)) return { blocked: true, reason: 'not_allowed', kind: 'ip' };
     if (ip) return { ...checkIp(ip), kind: 'ip' };
     return { ...checkName(destination), kind: 'name' };
   }
 
   return {
-    check, checkName, checkIp,
+    check, checkName, checkIp, checkResolved,
     isBlocked: (destination) => check(destination).blocked,
     describe: () => ({ hostCount: hosts.size, ipCount: ips.size }),
     snapshot: () => ({ blockedHosts: [...hosts], blockedIps: [...ips] }),
+    allowOnlyHosts: () => (allowOnly ? [...allowOnly] : null),
   };
 }
 
 // The policy travels to child processes through two environment variables (JSON), never through argv.
 const ENV_HOSTS = 'HC_EGRESS_BLOCK_HOSTS';
 const ENV_IPS = 'HC_EGRESS_BLOCK_IPS';
+const ENV_ALLOW = 'HC_EGRESS_ALLOW_HOSTS'; // present only for an allow-list policy
 
 function policyToEnv(policy) {
   const { blockedHosts, blockedIps } = policy.snapshot();
-  return { [ENV_HOSTS]: JSON.stringify(blockedHosts), [ENV_IPS]: JSON.stringify(blockedIps) };
+  const allow = policy.allowOnlyHosts();
+  return { [ENV_HOSTS]: JSON.stringify(blockedHosts), [ENV_IPS]: JSON.stringify(blockedIps), ...(allow && { [ENV_ALLOW]: JSON.stringify(allow) }) };
 }
 
 function parseList(text) {
@@ -145,10 +179,12 @@ function policyFromEnv(env = process.env) {
   const hosts = parseList(env[ENV_HOSTS]);
   const ips = parseList(env[ENV_IPS]);
   if (hosts === null || ips === null) throw new Error('the egress policy in the environment is unreadable');
-  return createPolicy({ blockedHosts: hosts, blockedIps: ips });
+  const allow = env[ENV_ALLOW] ? parseList(env[ENV_ALLOW]) : null;
+  if (env[ENV_ALLOW] && allow === null) throw new Error('the egress policy in the environment is unreadable');
+  return createPolicy({ blockedHosts: hosts, blockedIps: ips, allowOnlyHosts: allow });
 }
 
 module.exports = {
-  CANARY_HOST, CANARY_IP, BITRIX_NAME_PATTERN, ENV_HOSTS, ENV_IPS,
+  CANARY_HOST, CANARY_IP, BITRIX_NAME_PATTERN, isPublicAddress, ENV_HOSTS, ENV_IPS, ENV_ALLOW,
   normalizeHost, canonicalIp, inetAtonToDotted, createPolicy, policyToEnv, policyFromEnv,
 };

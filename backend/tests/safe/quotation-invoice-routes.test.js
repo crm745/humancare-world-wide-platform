@@ -130,6 +130,17 @@ describe('POST /quotations/:id/invoice authentication and ownership', () => {
 });
 
 describe('Admin endpoints', () => {
+  test('the awaiting list is narrowed to Commercial only when exactly ?service=commercial is asked', async () => {
+    const service = require('../../src/modules/quotations/quotation-invoice.service');
+    const spy = jest.spyOn(service, 'listAcceptedWithoutInvoice').mockResolvedValue([]);
+    try {
+      for (const query of ['?service=commercial', '', '?service=privatecharter']) expect((await call('get', `/admin/invoices/awaiting${query}`, ADMIN)).status).toBe(200);
+      expect(spy.mock.calls.map((c) => c[1])).toEqual([{ commercialOnly: true }, { commercialOnly: false }, { commercialOnly: false }]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test('only an Admin may use the awaiting list, the manual retry and the partial-payment authorization', async () => {
     const q = await seed({ status: 'accepted' });
     for (const [method, url] of [['get', '/admin/invoices/awaiting'], ['post', `/admin/quotations/${q.id}/invoice`], ['post', '/admin/invoices/1/partial-payment']]) {

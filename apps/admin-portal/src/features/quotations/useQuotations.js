@@ -5,7 +5,7 @@ import { saveBlob } from '../requests/saveBlob';
 
 /**
  * Loads a Case's quotation versions and runs the Admin's actions on them.
- *  - `notFound`: the server says this Case has no quotations (not a Private Charter Case): the section is not shown.
+ *  - `notFound`: the server says this Case has no quotations (not an eligible Private Charter or Commercial Case): the section is not shown.
  *  - `dialog`:   null, or { type: 'confirm' | 'publish' | 'withdraw' | 'newVersion', quotation } while a confirmation is open.
  *  - `notice`:   { tone, text } for the page; `dialogError` is shown inside the open dialog; `error` is a failed load.
  * One state-changing action runs at a time (the ref is checked synchronously, before React re-renders the disabled button), and every call names

@@ -10,6 +10,9 @@ jest.mock('../../src/db/prisma', () => {
   const srOf = (id) => { const c = w().cases.find((x) => x.serviceRequest && x.serviceRequest.id === id); return c ? c.serviceRequest : null; };
   const uniq = (target) => { const e = new Error('unique'); e.code = 'P2002'; e.meta = { target }; return e; };
   const tx = {
+    // the Deal-review guard of the stage change: the Case lock, and a Case with no Deal link
+    $queryRaw: jest.fn(async () => []),
+    bitrixDealLink: { findUnique: jest.fn(async () => null) },
     case: {
       findUnique: jest.fn(async ({ where }) => { const c = caseOf(where.id); return c ? { ...c, serviceRequest: c.serviceRequest ? { ...c.serviceRequest } : null, stageEvents: [], documents: [] } : null; }),
       update: jest.fn(async ({ where, data }) => { const c = caseOf(where.id); Object.assign(c, data); return { ...c }; }),

@@ -16,6 +16,10 @@ const store = require('./payment-orders.store');
 const orders = require('./payment-orders.service');
 const { isPaymentsEnabled, credentialProblem, publicKeyId } = require('./razorpay-config');
 const { toThousandths, toMinorUnits } = require('./payment-money');
+const { partialPaymentAllowed, isPrivateCharterInvoice } = require('./partial-payment-authority');
+
+// An open order for less than the balance is a part payment: no checkout for it without a valid authorization. Private Charter's checkout has no such rule.
+const unauthorizedPart = (invoice, payments, payment) => !isPrivateCharterInvoice(invoice) && toThousandths(payment.amount) < toThousandths(invoice.amount) - orders.netPaid(payments) && !partialPaymentAllowed(invoice);
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { signToken, verifyToken, KINDS } = require('./checkout-session.token');
 
@@ -62,6 +66,7 @@ async function createCheckoutSession({ userId, invoiceId, db = prisma, env = pro
   const payments = await store.listPayments(db, id);
   const open = payments.find((p) => p.kind === 'payment' && p.status === 'pending' && p.razorpayOrderId);
   if (!open) throw noOpenPayment();
+  if (unauthorizedPart(invoice, payments, open)) throw orders.fail('partial_not_authorized');
 
   const signed = signToken(KINDS.session, { userId, invoiceId: id, paymentId: open.id }, { env, now: now() });
   if (!signed) throw orders.fail('payments_disabled'); // no signing key configured
@@ -97,6 +102,7 @@ async function openCheckout({ token, db = prisma, env = process.env, now = () =>
   if (!payment || payment.invoiceId !== invoiceId || payment.kind !== 'payment' || payment.status !== 'pending' || !payment.razorpayOrderId) return { outcome: 'unavailable', invoiceId };
   const amount = toMinorUnits(toThousandths(payment.amount), payment.currency);
   if (amount === null) return { outcome: 'unavailable', invoiceId };
+  if (unauthorizedPart(invoice, await store.listPayments(db, invoiceId), payment)) return { outcome: 'unavailable', invoiceId };
 
   // Consume. The unique audit key is the single-use switch.
   try {

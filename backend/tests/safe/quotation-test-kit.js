@@ -46,6 +46,7 @@ const matches = (row, where) => Object.entries(where || {}).every(([key, cond]) 
     if ('gte' in cond) return value != null && +value >= +cond.gte;
     if ('lte' in cond) return value != null && +value <= +cond.lte;
     if ('not' in cond) return value !== cond.not;
+    if ('startsWith' in cond) return typeof value === 'string' && value.startsWith(cond.startsWith);
   }
   return value === cond;
 });
@@ -95,7 +96,7 @@ function makePrisma(world) {
         return list[0] ? { ...list[0] } : null;
       }),
       findUnique: jest.fn(async ({ where }) => { const q = world.quotations.find((x) => matches(x, where)); return q ? { ...q } : null; }),
-      findMany: jest.fn(async ({ where: full, take, orderBy }) => world.quotations.filter((q) => { const { invoices, ...where } = full; return matches(q, where) && (!invoices || !invoices.none || !world.invoices.some((i) => i.quotationId === q.id)); }).sort((a, b) => (orderBy && orderBy.versionNumber === 'desc' ? b.versionNumber - a.versionNumber : a.id - b.id)).slice(0, take).map((q) => ({ ...q }))),
+      findMany: jest.fn(async ({ where: full, take, skip = 0, orderBy }) => world.quotations.filter((q) => { const { invoices, case: owner, ...where } = full; return (!owner || (matches(world.request, owner.is.serviceRequest.is) && !(owner.is.status && owner.is.status.notIn.includes(world.caseRecord.status)))) && matches(q, where) && (!invoices || !invoices.none || !world.invoices.some((i) => i.quotationId === q.id)); }).sort((a, b) => (orderBy && orderBy.versionNumber === 'desc' ? b.versionNumber - a.versionNumber : a.id - b.id)).slice(skip, take === undefined ? undefined : skip + take).map((q) => ({ ...q }))),
       create: jest.fn(async ({ data }) => {
         const row = { id: world.nextQuotationId, confirmedAt: null, confirmedByAdminId: null, publishedAt: null, publishedByAdminId: null, withdrawnAt: null, withdrawnByAdminId: null, withdrawReason: null, decidedAt: null, decidedByUserId: null, rejectionReason: null, validUntil: null, supersededById: null, liveSlot: null, scanEngine: null, scanDetail: null, scannedAt: null, scanAttempts: 0, scanNextAttemptAt: null, supersededAt: null, createdAt: new Date(world.clock), ...data };
         uniq(row, null);
@@ -113,6 +114,7 @@ function makePrisma(world) {
       }),
     },
     auditLog: {
+      findMany: jest.fn(async ({ where }) => world.audit.filter((a) => matches(a, where)).map((a) => ({ ...a }))),
       create: jest.fn(async ({ data }) => {
         if (world.audit.some((a) => a.entityType === data.entityType && a.entityId === data.entityId && a.idempotencyKey === data.idempotencyKey && data.idempotencyKey != null)) { const e = new Error('unique'); e.code = 'P2002'; throw e; }
         world.audit.push(data); return data;

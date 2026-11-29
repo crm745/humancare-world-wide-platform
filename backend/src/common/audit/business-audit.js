@@ -18,7 +18,8 @@ const ALLOWED_DATA_KEYS = new Set([
   'charterStage', 'previousCharterStage', 'stageVersion', 'status', 'previousStatus', 'reviewStatus', 'bitrixDealId',
   'bitrixStageId', 'inboxEventId', // inbound Deal-stage synchronization
   'eventId', 'newEventId', // integration_outbox ids (Deal failure alerts and manual recovery)
-  'shareId', 'requestDocumentId', 'documentRequestId', 'bitrixFileId', // Bitrix Deal document sharing (identifiers only)
+  'shareId', 'requestDocumentId', 'sourceCaseDocumentId', 'documentRequestId', 'bitrixFileId', 'sha256', // Bitrix Deal document sharing (identifiers only)
+  'serviceKey', 'dealSyncStatus', // Commercial quotation evidence (codes only)
   'paymentId', 'invoiceId', 'razorpayOrderId', 'amount', 'currency', 'mode', // Razorpay order creation (identifiers, an exact decimal text, a code)
   // Razorpay webhook results (identifiers, exact decimal texts, an event name and yes/no flags; never a body, signature, error text or personal data)
   'razorpayPaymentId', 'razorpayRefundId', 'existingRazorpayPaymentId', 'eventType', 'expectedAmount', 'receivedAmount', 'receivedCurrency',

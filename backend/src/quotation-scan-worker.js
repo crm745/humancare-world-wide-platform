@@ -10,6 +10,7 @@ const { main } = require('./common/safety/single-stage-runner');
 
 function loadStage() {
   const bitrixConfig = require('./modules/bitrix/bitrix-config');
+  const { quotationServiceKeys } = require('./modules/quotations/quotation-eligibility');
   const { resolveProfile } = require('./modules/bitrix/bitrix-profiles');
   const { sweepPendingQuotationScans } = require('./modules/bitrix/quotation-scan.service');
   const clamav = require('./integrations/clamav/clamav');
@@ -17,7 +18,7 @@ function loadStage() {
     label: 'quotation-scan',
     configProblems(env) {
       try { bitrixConfig.assertBitrixConfiguration(env); } catch { return ['bitrix_configuration_invalid']; }
-      if (!bitrixConfig.isQuotationSyncActive(env)) return ['quotation_sync_inactive'];
+      if (!quotationServiceKeys(env).length) return ['quotation_sync_inactive'];
       return resolveProfile(env) ? [] : ['profile_not_configured'];
     },
     async liveProblems() { return (await clamav.isReady()) ? [] : ['clamav_unavailable']; },

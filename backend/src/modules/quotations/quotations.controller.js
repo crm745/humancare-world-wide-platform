@@ -56,7 +56,9 @@ async function postNewVersion(req, res, next) {
 // Phase 4 (invoice). Operations: accepted quotations that still have no invoice (a creation failure not yet retried), a manual retry, and the Admin
 // authorization of a partial payment (records this Admin and the time). All idempotent.
 async function getAwaitingInvoice(req, res, next) {
-  try { res.set('Cache-Control', 'no-store'); res.json({ quotations: await invoiceSvc.listAcceptedWithoutInvoice() }); } catch (err) { next(err); }
+  // ?service=commercial narrows the list to Commercial Airlines; without it the answer is what it always was.
+  const commercialOnly = Boolean(req.query && req.query.service === 'commercial');
+  try { res.set('Cache-Control', 'no-store'); res.json({ quotations: await invoiceSvc.listAcceptedWithoutInvoice({}, { commercialOnly }) }); } catch (err) { next(err); }
 }
 async function postEnsureInvoice(req, res, next) {
   try {

@@ -12,6 +12,9 @@ jest.mock('../../src/db/prisma', () => {
   const w = () => mockWorld;
   const pickFields = (row, select) => (select ? Object.fromEntries(Object.keys(select).filter((k) => select[k]).map((k) => [k, row[k]])) : { ...row });
   const tx = {
+    // the Deal-review guard of the stage change: the Case lock, and a Case with no Deal link
+    $queryRaw: jest.fn(async () => []),
+    bitrixDealLink: { findUnique: jest.fn(async () => null) },
     case: {
       findUnique: jest.fn(async ({ where }) => {
         const c = w().case;

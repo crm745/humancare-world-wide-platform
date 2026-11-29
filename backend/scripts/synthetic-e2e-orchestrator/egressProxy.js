@@ -1,7 +1,7 @@
 // Local filtering proxy for the Playwright browser. Chromium is launched with --proxy-server pointing here, so every
-// request the browser makes to a NON-loopback destination (the page, its scripts, Firebase, a redirect target, a
-// WebSocket upgrade, anything a service worker or the page itself dreams up) arrives as an HTTP request or a CONNECT
-// tunnel and is checked against the egress policy:
+// request the browser makes (the page, its scripts, the local API, Firebase, a redirect target, a WebSocket upgrade,
+// anything a service worker or the page itself dreams up; loopback too, because Playwright adds <-loopback> to the
+// bypass list) arrives as an HTTP request or a CONNECT tunnel and is checked against the egress policy:
 //   * by NAME (the Bitrix portal host and any Bitrix24-looking name), and
 //   * by every ADDRESS the name resolves to, which is then the address connected to ("pinned"), so a name that resolves
 //     to a blocked address - or a DNS answer that changes between the check and the connection - cannot slip past.
@@ -15,7 +15,23 @@ const { CANARY_HOST, normalizeHost } = require('./egressPolicy');
 const evidence = require('./egressEvidence');
 
 const IDLE_MS = 60 * 1000;
+const LOOPBACK_PROBE_MS = 5000;
 const HOP_BY_HOP = ['proxy-connection', 'proxy-authorization', 'connection', 'keep-alive', 'te', 'trailer', 'upgrade'];
+
+const isLoopbackAddress = (address) => address === '::1' || (net.isIPv4(address) && address.startsWith('127.'));
+
+// Resolves with `address` when something there accepts a connection on `port`, and rejects otherwise.
+const accepts = (address, port) => new Promise((resolve, reject) => {
+  const socket = net.connect({ host: address, port });
+  const refuse = () => { socket.destroy(); reject(new Error('not accepting')); };
+  socket.setTimeout(LOOPBACK_PROBE_MS, refuse);
+  socket.once('error', refuse);
+  socket.once('connect', () => { socket.destroy(); resolve(address); });
+});
+
+// "localhost" has two addresses and a local server may listen on only one (the Commercial API: 127.0.0.1; its Admin Portal: ::1). Both are asked at once and
+// one that accepts this port is used; when neither does, the first, so the failure is reported as before.
+const acceptingLoopback = (addresses, port) => Promise.any(addresses.map((address) => accepts(address, port))).catch(() => addresses[0]);
 
 function createEgressProxy({ policy, evidenceFile = null, lookup = (host) => dns.promises.lookup(host, { all: true }) }) {
   const denied = [];
@@ -31,7 +47,7 @@ function createEgressProxy({ policy, evidenceFile = null, lookup = (host) => dns
   }
 
   // Resolves and vets a destination. Returns { address } to connect to, or { denied: reason }.
-  async function vet(host) {
+  async function vet(host, port) {
     const byName = policy.check(host);
     if (byName.blocked) return { denied: byName.reason };
     if (net.isIP(normalizeHost(host))) return { address: normalizeHost(host) };
@@ -45,6 +61,8 @@ function createEgressProxy({ policy, evidenceFile = null, lookup = (host) => dns
     if (!addresses.length) return { denied: 'unresolvable' };
     const bad = addresses.find((a) => policy.checkIp(a).blocked);
     if (bad) return { denied: 'resolved_to_blocked_ip' };
+    // Only for "localhost" resolving to this machine alone. Every address has already passed the checks above.
+    if (normalizeHost(host) === 'localhost' && addresses.every(isLoopbackAddress)) return { address: await acceptingLoopback(addresses, port) };
     return { address: addresses[0] };
   }
 
@@ -62,7 +80,7 @@ function createEgressProxy({ policy, evidenceFile = null, lookup = (host) => dns
       res.writeHead(400); res.end(); return;
     }
     if (target.protocol !== 'http:') { res.writeHead(400); res.end(); return; }
-    vet(target.hostname).then((verdict) => {
+    vet(target.hostname, Number(target.port || 80)).then((verdict) => {
       if (verdict.denied) return forbidden(res, target.hostname, verdict.denied);
       allowedHosts.add(target.hostname);
       const headers = { ...req.headers };
@@ -87,7 +105,7 @@ function createEgressProxy({ policy, evidenceFile = null, lookup = (host) => dns
     const host = match[1];
     const port = Number(match[2]);
     clientSocket.on('error', () => {});
-    vet(host).then((verdict) => {
+    vet(host, port).then((verdict) => {
       if (verdict.denied) { deny(host, verdict.denied); return reject(403, 'Forbidden'); }
       allowedHosts.add(normalizeHost(host));
       const upstream = net.connect({ host: verdict.address, port });

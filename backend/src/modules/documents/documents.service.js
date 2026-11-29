@@ -3,10 +3,11 @@ const { cleanScanRecord } = require('./document-scan');
 
 // `scan` (what scanBeforeStore established: { sha256, engine, scannedAt }) is stored with the row as a CLEAN scan record. A row is created only after a confirmed clean verdict, so every new
 // upload passes it; a caller with nothing to pass creates a row with no scan record (NULL = not scanned = not clean).
-async function addDocumentToCase(caseId, { type, name, fileUrl, fileSizeBytes, clientUploadId, scan }) {
+// `uploadedByUserId` is the signed-in PATIENT, passed only by the patient upload route. Any other caller passes nothing and the row stays NULL.
+async function addDocumentToCase(caseId, { type, name, fileUrl, fileSizeBytes, clientUploadId, scan, uploadedByUserId }) {
   return prisma.document.create({
     data: {
-      caseId: Number(caseId), type: type || null, name, fileUrl, fileSizeBytes: fileSizeBytes || null, ...(clientUploadId && { clientUploadId }), ...(scan ? cleanScanRecord(scan) : {}),
+      caseId: Number(caseId), type: type || null, name, fileUrl, fileSizeBytes: fileSizeBytes || null, ...(clientUploadId && { clientUploadId }), ...(uploadedByUserId && { uploadedByUserId: Number(uploadedByUserId) }), ...(scan ? cleanScanRecord(scan) : {}),
     },
   });
 }

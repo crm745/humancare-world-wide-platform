@@ -162,3 +162,95 @@ test('the browser may never reach Bitrix, localhost:4000 (normal API) or localho
   assert.strictEqual(f('http://[::1]:4000/'), 'forbidden_local_port');
   for (const ok of ['http://localhost:4400/auth/register', 'http://localhost:8481/', 'https://identitytoolkit.googleapis.com/v1/accounts', 'https://www.google.com/recaptcha/api.js']) assert.strictEqual(f(ok), null, ok);
 });
+
+// ---- "localhost" through the proxy: a local server may listen on only one of its two addresses -------------------------------------------------------
+// Chromium is made to send loopback traffic through the proxy. The Commercial API listens on 127.0.0.1 only, the Admin Portal on ::1 only.
+const { runGate } = require(path.join(dir, 'commercial', 'gate'));
+const BOTH_V6_FIRST = [{ address: '::1', family: 6 }, { address: '127.0.0.1', family: 4 }];
+const answering = (name) => http.createServer((req, res) => {
+  let body = '';
+  req.on('data', (c) => { body += c; });
+  req.on('end', () => { res.writeHead(200, { 'Content-Type': 'text/plain', Connection: 'close' }); res.end(`${name}:${req.method}:${req.url}:${body}`); });
+});
+async function withProxy(options, fn) {
+  const own = createEgressProxy({ policy, ...options });
+  const { port } = await own.listen();
+  try { return await fn(port, own); } finally { await own.close(); }
+}
+async function withServer(host, server, fn) {
+  const port = await listen(server, host);
+  try { return await fn(port); } finally { server.closeAllConnections(); await closeServer(server); }
+}
+const through = (proxyListening, url, { method = 'GET', body = '' } = {}) => new Promise((resolve, reject) => {
+  const req = http.request({ host: '127.0.0.1', port: proxyListening, method, path: url, headers: { host: new URL(url).host, 'content-length': Buffer.byteLength(body) } }, (res) => {
+    let text = '';
+    res.on('data', (c) => { text += c; });
+    res.on('end', () => resolve({ status: res.statusCode, text }));
+  });
+  req.on('error', reject);
+  req.end(body);
+});
+const tunnel = (proxyListening, target) => new Promise((resolve) => {
+  const socket = net.connect({ host: '127.0.0.1', port: proxyListening });
+  let data = '';
+  let sent = false;
+  const done = () => { socket.destroy(); resolve(data); };
+  socket.setTimeout(4000, done);
+  socket.on('error', done);
+  socket.on('close', done);
+  socket.on('connect', () => socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`));
+  socket.on('data', (chunk) => {
+    data += chunk.toString();
+    if (!sent && /^HTTP\/1\.1 200[\s\S]*\r\n\r\n/.test(data)) { sent = true; socket.write(`GET /tunnelled HTTP/1.1\r\nHost: ${target}\r\nConnection: close\r\n\r\n`); }
+  });
+});
+
+for (const [label, host, order] of [
+  ['an IPv4-only server', '127.0.0.1', BOTH_V6_FIRST],
+  ['an IPv6-only server', '::1', BOTH_V6_FIRST],
+  ['an IPv4-only server (IPv4 listed first)', '127.0.0.1', [...BOTH_V6_FIRST].reverse()],
+  ['an IPv6-only server (IPv4 listed first)', '::1', [...BOTH_V6_FIRST].reverse()],
+  ['an IPv4-only server (this machine\'s own resolver)', '127.0.0.1', null],
+  ['an IPv6-only server (this machine\'s own resolver)', '::1', null],
+]) {
+  test(`localhost: ${label} is reached by request and by tunnel`, async () => {
+    await withServer(host, answering(host), (port) => withProxy(order ? { lookup: async () => order } : {}, async (via, own) => {
+      assert.deepStrictEqual(await through(via, `http://localhost:${port}/auth/register`, { method: 'POST', body: 'a=1' }), { status: 200, text: `${host}:POST:/auth/register:a=1` });
+      assert.match(await tunnel(via, `localhost:${port}`), new RegExp(`${host === '::1' ? '::1' : '127\.0\.0\.1'}:GET:/tunnelled:`));
+      assert.deepStrictEqual(own.violations(), []);
+    }));
+  });
+}
+
+test('localhost: with nothing listening the request still fails, and other names are resolved and checked as before', async () => {
+  const unused = await withServer('127.0.0.1', answering('x'), async (port) => port);
+  await withProxy({ lookup: async () => BOTH_V6_FIRST }, async (via) => assert.strictEqual((await through(via, `http://localhost:${unused}/`)).status, 502));
+  await withServer('127.0.0.1', answering('v4'), async (port) => {
+    // Only "localhost" chooses between addresses: any other name still connects to its first one.
+    await withProxy({ lookup: async () => BOTH_V6_FIRST }, async (via) => assert.strictEqual((await through(via, `http://allowed.test:${port}/`)).status, 502));
+    // A blocked address among the answers still refuses the destination, "localhost" included.
+    await withProxy({ lookup: async () => [{ address: '127.0.0.2' }, { address: '127.0.0.1' }] }, async (via, own) => {
+      assert.strictEqual((await through(via, `http://localhost:${port}/`)).status, 403);
+      assert.strictEqual(own.violations().length, 1);
+    });
+  });
+});
+
+const gateThroughProxy = async (apiPort, via) => (await runGate({
+  evidenceFile: path.join(__dirname, 'no-such-evidence.jsonl'), urls: {}, workers: () => [], apiPort, proxyPort: via,
+  probes: { listListeners: () => [], interfaces: () => ({}), connect: async () => 'refused', httpStatus: async () => 0 },
+})).checks.find((c) => c.name === 'api_reachable_via_browser_proxy');
+
+test('gate: the API must answer /health through the browser proxy', async () => {
+  await withServer('127.0.0.1', answering('api'), (port) => withProxy({ lookup: async () => BOTH_V6_FIRST }, async (via) => {
+    const check = await gateThroughProxy(port, via);
+    assert.deepStrictEqual([check.required, check.status, check.detail], [true, 'passed', 'HTTP 200']);
+  }));
+  const unused = await withServer('127.0.0.1', answering('x'), async (port) => port);
+  await withProxy({ lookup: async () => BOTH_V6_FIRST }, async (via) => {
+    const check = await gateThroughProxy(unused, via);
+    assert.deepStrictEqual([check.status, check.detail], ['failed', 'HTTP 502']);
+    assert.strictEqual((await gateThroughProxy(unused, 1)).status, 'unverifiable', 'no proxy to ask through');
+    assert.strictEqual((await gateThroughProxy(unused, undefined)).status, 'unverifiable');
+  });
+});

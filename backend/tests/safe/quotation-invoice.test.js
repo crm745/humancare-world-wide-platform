@@ -219,6 +219,33 @@ describe('Operations: finding and recovering failures', () => {
     expect(await inv.sweepAcceptedWithoutInvoice(deps())).toEqual({ found: 0, created: 0, failed: 0 }); // repeat: nothing
     expect((await inv.listAcceptedWithoutInvoice(deps())).map((r) => r.id)).toEqual([fresh.id]);
   });
+  test('the list names each Case by its reference, read in the same query, and holds nothing else', async () => {
+    const q = await seed({ status: 'accepted', decidedAt: new Date(rig.world.clock - HOUR) });
+    const real = rig.prisma.caseQuotation.findMany;
+    rig.prisma.caseQuotation.findMany = jest.fn(async (args) => (await real(args)).map((row) => ({ ...row, case: { referenceNumber: 'REQ-1061' } })));
+    const [listed] = await inv.listAcceptedWithoutInvoice(deps());
+    expect(listed).toEqual({ id: q.id, caseId: q.caseId, caseReference: 'REQ-1061', versionNumber: q.versionNumber, acceptedAt: expect.any(String) });
+    expect(rig.prisma.caseQuotation.findMany).toHaveBeenCalledTimes(1);
+    expect(rig.prisma.caseQuotation.findMany.mock.calls[0][0].select.case).toEqual({ select: { referenceNumber: true } });
+    rig.prisma.caseQuotation.findMany = real;
+    expect((await inv.listAcceptedWithoutInvoice(deps()))[0].caseReference).toBeNull(); // never invented
+  });
+  test('commercialOnly narrows the query to Commercial Airlines; the default list and the recovery sweep are not narrowed', async () => {
+    await seed({ status: 'accepted', decidedAt: new Date(rig.world.clock - HOUR) });
+    const real = rig.prisma.caseQuotation.findMany;
+    const asked = [];
+    rig.prisma.caseQuotation.findMany = jest.fn(async (args) => { asked.push(args.where); const { case: _narrowed, ...where } = args.where; return real({ ...args, where }); });
+    try {
+      await inv.listAcceptedWithoutInvoice(deps(), { commercialOnly: true });
+      await inv.listAcceptedWithoutInvoice(deps());
+      await inv.sweepAcceptedWithoutInvoice(deps());
+    } finally {
+      rig.prisma.caseQuotation.findMany = real;
+    }
+    expect(asked[0].case).toEqual({ is: { serviceRequest: { is: { serviceKey: { startsWith: 'commercialair' } } } } });
+    expect(asked).toHaveLength(3);
+    for (const where of asked.slice(1)) expect(where).not.toHaveProperty('case');
+  });
   test('one failing quotation does not stop the sweep', async () => {
     await seed({ status: 'accepted', decidedAt: new Date(rig.world.clock - HOUR) });
     const second = await seed({ status: 'accepted', decidedAt: new Date(rig.world.clock - HOUR), liveSlot: null });

@@ -71,8 +71,10 @@ describe('the schema and the prepared migration agree (not applied)', () => {
   test('every column of the model is in the migration, with its mapped name', () => {
     const columns = [...model.matchAll(/@map\("([a-z_]+)"\)/g)].map((m) => m[1]);
     expect(columns.length).toBeGreaterThan(15);
-    for (const column of columns) expect(sql).toContain(`\`${column}\``);
-    for (const column of ['id', 'generation', 'status', 'attempts']) expect(sql).toContain(`\`${column}\``);
+    // The table was created by the first migration and extended by the case-source one: the columns come from their STATEMENTS (comments do not count).
+    const columnsSql = [sql, read('prisma', 'migrations', '20261126100100_bitrix_deal_documents_case_source', 'migration.sql')].join('\n').replace(/^--.*$/gm, '');
+    for (const column of columns) expect(columnsSql).toContain(`\`${column}\``);
+    for (const column of ['id', 'generation', 'status', 'attempts']) expect(columnsSql).toContain(`\`${column}\``);
   });
 
   test('the uniqueness rules that prevent duplicate attachments exist: per (Deal, document, generation), per (Deal, Bitrix file) and the token', () => {

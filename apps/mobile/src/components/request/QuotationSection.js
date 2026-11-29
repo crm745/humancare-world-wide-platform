@@ -28,7 +28,7 @@ function StatusChip({ kind, t }) {
 
 const fill = (text, values) => Object.entries(values).reduce((out, [key, value]) => out.replace(`{${key}}`, value), text);
 
-// The patient's quotation (Private Charter): the ONE active published version of this request, its PDF, and Accept / Reject.
+// The patient's quotation (Private Charter and Commercial): the ONE active published version of this request, its PDF, and Accept / Reject.
 // The backend decides what is allowed (`canDecide`, `expired`); this only presents it. Accepting and rejecting both ask for confirmation first; a
 // rejection needs a reason. A decision is final: afterwards the card shows the confirmed decision and offers nothing to change.
 // Renders nothing when the server says this request has no quotation feature (status 404).

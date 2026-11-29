@@ -42,10 +42,11 @@ function exportArgs(outDir) {
   return [EXPO_CLI, 'export', '--platform', 'web', '--output-dir', outDir];
 }
 
-function runExport({ outDir, log = console, timeoutMs = BUILD_TIMEOUT_MS, env = buildEnv() }) {
+function runExport({ outDir, log = console, timeoutMs = BUILD_TIMEOUT_MS, env = buildEnv(), onSpawn = null }) {
   if (!fs.existsSync(EXPO_CLI)) return Promise.reject(new WebBuildError('the Expo CLI is not installed in apps/mobile (npm install there first)', 'expo_missing'));
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, exportArgs(outDir), { cwd: MOBILE_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    if (onSpawn) onSpawn(child);
     const tail = [];
     const keep = (chunk) => { for (const l of chunk.toString().split(/\r?\n/)) if (l.trim()) { tail.push(l.slice(0, 300)); if (tail.length > 30) tail.shift(); } };
     child.stdout.on('data', keep);

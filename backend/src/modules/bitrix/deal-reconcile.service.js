@@ -5,8 +5,8 @@
 // transaction, audit, notification). So reconciliation inherits quarantine, idempotency and the terminal Completed /
 // Cancelled rule instead of repeating them.
 //
-// WHAT IT LOOKS AT: only BitrixDealLink rows that already have a Deal ID, whose Case is an open Private Charter Case in
-// the review workflow without a Lead. Not other pipelines, not Corporate Cases, not completed or cancelled Cases, and
+// WHAT IT LOOKS AT: only BitrixDealLink rows that already have a Deal ID, whose Case is an open Lead-free Case of a
+// switched-on service: Private Charter in the review workflow, or Commercial Stretcher / Wheelchair. Not other pipelines, not Corporate Cases, not completed or cancelled Cases, and
 // nothing historical: a Deal that was never linked by HumanCare is never touched. It creates no Case, Deal or Lead.
 //
 // HOW MUCH: every INTERVAL (10 min, see the job) at most BATCH_SIZE (10) links, oldest check first, none checked in the
@@ -25,7 +25,9 @@
 // because an operator asked for exactly this Deal.
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isPrivateCharterDealWorkerActive } = require('./bitrix-config');
+const { isCommercialDealKey } = require('./bitrix-config');
+const { inboundServiceKeys } = require('./deal-services');
+const { commercialDealEligibilityProblem } = require('./deal-outbox.store');
 const { gatewayForPass } = require('./queue/dispatcher');
 const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
 const { assertDealEligible } = require('./deal-outbox');
@@ -44,7 +46,8 @@ const identityOf = (dealId, stageId, modifiedIso) => crypto.createHash('sha256')
 
 async function reconcileDeals(overrides = {}) {
   const ctx = { prisma: defaultPrisma, api: bitrixDealApi, env: process.env, log: console, now: () => Date.now(), ...overrides };
-  if (!isPrivateCharterDealWorkerActive(ctx.env)) return { active: false, checked: 0, queued: 0 };
+  const enabled = inboundServiceKeys(ctx.env);
+  if (!enabled.length) return { active: false, checked: 0, queued: 0 };
   // Every Bitrix call here passes the shared gateway at the API layer; it is only asked up front so an open circuit pauses the whole pass.
   ctx.gateway = ctx.gateway || gatewayForPass(overrides);
   const start = ctx.gateway.canStart(PRIVATE_CHARTER_QUEUE);
@@ -55,11 +58,26 @@ async function reconcileDeals(overrides = {}) {
   const scope = ctx.scope || null;
   if (scope && !/^[1-9]\d{0,17}$/.test(String(scope.dealId))) return { active: true, checked: 0, queued: 0 }; // a malformed scope matches nothing
   const cutoff = new Date(ctx.now() - MIN_RECHECK_MINUTES * 60 * 1000);
+  const privateCharter = { serviceKey: PRIVATE_CHARTER_KEY, reviewStatus: { not: null }, bitrixLeadId: null };
+  const commercialKeys = enabled.filter(isCommercialDealKey);
+  const commercial = { serviceKey: { in: commercialKeys }, bitrixLeadId: null };
+  // Private Charter and Commercial are swept apart: each has its own batch and its own run of failed reads, so one never holds back the other.
+  const groups = [...(enabled.includes(PRIVATE_CHARTER_KEY) ? [privateCharter] : []), ...(commercialKeys.length ? [commercial] : [])];
+  let checked = 0; let queued = 0;
+  for (const services of groups) {
+    const swept = await sweepLinks(ctx, { services, scope, profile, cutoff, enabled, commercialKeys });
+    checked += swept.checked;
+    queued += swept.queued;
+  }
+  return { active: true, checked, queued };
+}
+
+async function sweepLinks(ctx, { services, scope, profile, cutoff, enabled, commercialKeys }) {
   const links = await ctx.prisma.bitrixDealLink.findMany({
     where: {
       bitrixDealId: scope ? String(scope.dealId) : { not: null },
       AND: [linkProfileWhere(profile), ...(scope && scope.ignoreRecheck ? [] : [{ OR: [{ lastAttemptAt: null }, { lastAttemptAt: { lt: cutoff } }] }])],
-      case: { is: { status: { notIn: OPEN_ONLY }, serviceRequest: { is: { serviceKey: PRIVATE_CHARTER_KEY, reviewStatus: { not: null }, bitrixLeadId: null } } } },
+      case: { is: { status: { notIn: OPEN_ONLY }, serviceRequest: { is: services } } },
     },
     include: { case: { include: { serviceRequest: true } } },
     orderBy: { lastAttemptAt: 'asc' },
@@ -74,10 +92,17 @@ async function reconcileDeals(overrides = {}) {
     await ctx.prisma.bitrixDealLink.update({ where: { id: link.id }, data: { lastAttemptAt: new Date(ctx.now()) } });
 
     const caseRecord = link.case;
-    try { assertDealEligible(caseRecord, caseRecord && caseRecord.serviceRequest); } catch { continue; }
+    const request = caseRecord && caseRecord.serviceRequest;
+    const isCommercial = isCommercialDealKey(request && request.serviceKey);
+    if (isCommercial) {
+      if (!commercialKeys.includes(request.serviceKey) || commercialDealEligibilityProblem(caseRecord, request)) continue;
+    } else {
+      if (!enabled.includes(PRIVATE_CHARTER_KEY)) continue;
+      try { assertDealEligible(caseRecord, request); } catch { continue; }
+    }
     if (linkProfileProblem(link, profile)) continue; // defence in depth: a link of the other profile is never read or queued
 
-    const read = await ctx.api.getDeal(link.bitrixDealId, { env: ctx.env });
+    const read = await ctx.api.getDeal(link.bitrixDealId, { env: ctx.env, ...(isCommercial ? { serviceKey: request.serviceKey, capability: 'stage_sync' } : {}) });
     if (read.status !== 'ok') {
       failures += read.status === 'uncertain' ? 1 : 0;
       ctx.log.warn(`[deal-reconcile] deal ${link.bitrixDealId}: ${read.status}${read.reason ? ` (${read.reason})` : ''}`);
@@ -110,7 +135,7 @@ async function reconcileDeals(overrides = {}) {
       if (!(err && err.code === 'P2002')) throw err; // already queued or processed for this exact state
     }
   }
-  return { active: true, checked, queued };
+  return { checked, queued };
 }
 
 module.exports = { reconcileDeals, BATCH_SIZE, MIN_RECHECK_MINUTES, MAX_CONSECUTIVE_FAILURES, identityOf };

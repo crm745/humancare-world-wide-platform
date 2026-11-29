@@ -1,4 +1,4 @@
-// Phase 4: the invoice that follows an ACCEPTED Private Charter quotation, and the Admin authorization of a partial payment.
+// Phase 4: the invoice that follows an ACCEPTED quotation (Private Charter or Commercial), and the Admin authorization of a partial payment.
 //
 // NO PAYMENT HAPPENS HERE. No Razorpay call, no Bitrix call, no payment row. The quotation decision rules (patient-quotations.service.js) are not touched:
 // an acceptance is final and committed BEFORE this runs, in its own earlier transaction. A failure here can never reverse or modify it; it is simply retried.
@@ -6,7 +6,7 @@
 // ENSURE (ensureInvoiceForQuotation) - one transaction that locks the Case row (the same lock the decision, the Admin actions and the sync take):
 //   1. an invoice for this quotation version already exists  -> returned as it is (created: false). Nothing is written, no second audit row.
 //   2. otherwise the quotation must be ELIGIBLE: status 'accepted' (never rejected, published, withdrawn, superseded or any draft state), not superseded,
-//      decided by the patient who owns the Case (patient path), clean scan, valid amount + currency, a Private Charter Case that is not closed;
+//      decided by the patient who owns the Case (patient path), clean scan, valid amount + currency, an eligible Case (quotation-eligibility.js) that is not closed;
 //   3. the invoice is created with the quotation's Case, amount and currency copied EXACTLY (the decimal text, never a float, never rounded), source
 //      'quotation', quotation_id = the accepted version (the database composite foreign key refuses any mismatch), status 'issued', partial payment OFF;
 //   4. one audit row 'invoice.created' (unique key per invoice) in the same transaction.
@@ -17,8 +17,10 @@
 //   accepted quotations that still have no invoice: listAcceptedWithoutInvoice). The recovery job and the patient's refresh both simply call ensure again.
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const { appendAuditLog } = require('../../common/audit/business-audit');
-const { assertDealEligible } = require('../bitrix/deal-outbox');
+const { quotationCaseProblem } = require('./quotation-eligibility');
 const { toThousandths } = require('../payments/payment-money');
+const { operationsAuthorizationAvailable } = require('../payments/partial-payment-authority');
+const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 
 const CLOSED_CASE_STATUSES = new Set(['completed', 'cancelled']);
 const INVOICE_SOURCE = 'quotation';
@@ -65,7 +67,7 @@ function eligibility(q, caseRecord, { patientId }) {
   if (patientId != null && q.decidedByUserId !== patientId) throw conflict('quotation_ineligible', 'This quotation was not accepted by you.');
   if (q.scanStatus !== 'clean' || q.amount == null || q.currency == null || q.validationError) throw conflict('quotation_unavailable', 'This quotation is not available right now.');
   if (CLOSED_CASE_STATUSES.has(caseRecord.status)) throw conflict('case_closed', 'This request is closed.');
-  try { assertDealEligible(caseRecord, caseRecord.serviceRequest); } catch { throw conflict('quotation_ineligible', 'This quotation is not eligible for an invoice.'); }
+  if (quotationCaseProblem(caseRecord, caseRecord.serviceRequest)) throw conflict('quotation_ineligible', 'This quotation is not eligible for an invoice.');
 }
 
 /** What Operations and the callers need of the invoice row. No payment data. */
@@ -85,7 +87,7 @@ async function ensureInTransaction(ctx, { quotationId, patientId }) {
     const q = await tx.caseQuotation.findUnique({ where: { id: quotationId } }); // re-read under the lock
     const caseRecord = await tx.case.findFirst({
       where: { id: q.caseId, ...(patientId != null ? { serviceRequest: { userId: patientId } } : {}) },
-      include: { serviceRequest: true },
+      include: { serviceRequest: true, bitrixDealLink: true },
     });
     if (!caseRecord) throw notFound(); // another patient's quotation looks exactly like a missing one
 
@@ -186,15 +188,20 @@ async function sweepAcceptedWithoutInvoice(deps = {}, { limit = 25 } = {}) {
   return result;
 }
 
-/** Operations view: accepted, live quotations that still have no invoice (a creation failure or one not yet retried). Identifiers and state only. */
-async function listAcceptedWithoutInvoice(deps = {}, { olderThan = null, limit = 50 } = {}) {
+/** Operations view: accepted, live quotations that still have no invoice (a creation failure or one not yet retried). Identifiers, state and the Case reference only.
+ *  `commercialOnly` narrows the VIEW to Commercial Airlines (the Admin Portal's list); the recovery sweep does not pass it and covers every service. */
+async function listAcceptedWithoutInvoice(deps = {}, { olderThan = null, limit = 50, commercialOnly = false } = {}) {
   const ctx = buildContext(deps);
   const rows = await ctx.prisma.caseQuotation.findMany({
-    where: { status: 'accepted', supersededAt: null, invoices: { none: {} }, ...(olderThan ? { decidedAt: { lte: olderThan } } : {}) },
+    where: {
+      status: 'accepted', supersededAt: null, invoices: { none: {} }, ...(olderThan ? { decidedAt: { lte: olderThan } } : {}),
+      // In the query, so other services never use up the limit.
+      ...(commercialOnly ? { case: { is: { serviceRequest: { is: { serviceKey: { startsWith: 'commercialair' } } } } } } : {}),
+    },
     orderBy: { id: 'asc' }, take: limit,
-    select: { id: true, caseId: true, versionNumber: true, decidedAt: true },
+    select: { id: true, caseId: true, versionNumber: true, decidedAt: true, case: { select: { referenceNumber: true } } },
   });
-  return rows.map((r) => ({ id: r.id, caseId: r.caseId, versionNumber: r.versionNumber, acceptedAt: r.decidedAt ? new Date(r.decidedAt).toISOString() : null }));
+  return rows.map((r) => ({ id: r.id, caseId: r.caseId, caseReference: (r.case && r.case.referenceNumber) || null, versionNumber: r.versionNumber, acceptedAt: r.decidedAt ? new Date(r.decidedAt).toISOString() : null }));
 }
 
 /** Admin only: allow partial payment on one invoice. Records WHO (admin id) and WHEN. The default for every invoice stays "full payment only".
@@ -208,6 +215,11 @@ async function authorizePartialPayment({ invoiceId, adminId, adminRole }, deps) 
     await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${id} FOR UPDATE`;
     const row = await tx.invoice.findUnique({ where: { id } });
     if (!row) throw httpError(404, 'Invoice not found', 'invoice_not_found');
+    // Private Charter: an Admin authorizes, as before. Any other service needs Operations, and no Operations authority exists yet
+    // (payments/partial-payment-authority.js): nothing is written.
+    const record = await tx.case.findFirst({ where: { id: row.caseId }, include: { serviceRequest: true } });
+    const serviceKey = record && record.serviceRequest && record.serviceRequest.serviceKey;
+    if (serviceKey !== PRIVATE_CHARTER_KEY && !operationsAuthorizationAvailable()) throw conflict('operations_authority_unavailable', 'Partial payment needs an Operations authorization, which is not available yet.');
     if (row.source !== INVOICE_SOURCE || row.status !== INVOICE_STATUS) throw conflict('invoice_not_payable', 'Partial payment can only be authorized on an issued quotation invoice.');
     if (row.allowPartialPayment) return { already: true, invoice: row };
     const at = ctx.now();

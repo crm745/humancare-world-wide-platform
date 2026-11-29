@@ -28,6 +28,7 @@ const {
 const { passwordProblem } = require('../auth/auth.service');
 const { recordAuditEvent, ACTOR } = require('../../common/audit/audit-log');
 const { updateCaseStage, getCaseById, VALID_CASE_STATUSES } = require('../cases/cases.service');
+const { adminCaseView, resolveAdminCaseDownload } = require('../cases/commercial-case-documents');
 const { prisma } = require('../../db/prisma');
 const { keyFromStoredReference } = require('../../storage/keys');
 const { sendStoredFile } = require('../../storage/respond');
@@ -227,7 +228,22 @@ async function getCases(req, res, next) {
 async function getCase(req, res, next) {
   try {
     const caseRecord = await getCaseById(req.params.id);
-    res.json({ case: caseRecord });
+    // A Commercial Stretcher / Wheelchair Case also carries its request's few display fields and which documents may be downloaded.
+    res.json({ case: await adminCaseView(caseRecord) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// A medical report of a Commercial Case (modules/cases/commercial-case-documents.js decides and audits). Always an attachment, never cached or sniffed.
+async function downloadCaseDocument(req, res, next) {
+  try {
+    const { buffer, name } = await resolveAdminCaseDownload({ caseId: req.params.id, documentId: req.params.docId, adminId: req.user.id, adminRole: req.user.adminRole });
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'no-store');
+    res.attachment(name);
+    res.type('application/octet-stream');
+    res.send(buffer);
   } catch (err) {
     next(err);
   }
@@ -278,7 +294,8 @@ async function patchCaseStage(req, res, next) {
   try {
     const { stage, note } = req.body;
     if (!stage) return res.status(400).json({ error: `stage is required. Use one of: ${VALID_CASE_STATUSES.join(', ')}` });
-    const caseRecord = await updateCaseStage(req.params.id, stage, note);
+    // The actor matters only for a Case under Deal review, which only a Superadmin may change (modules/bitrix/deal-review.js).
+    const caseRecord = await updateCaseStage(req.params.id, stage, note, { actor: { id: req.user && req.user.id, role: req.user && req.user.adminRole } });
     res.json({ case: caseRecord });
   } catch (err) {
     next(err);
@@ -343,6 +360,7 @@ module.exports = {
   postCorporateUser,
   getCases,
   getCase,
+  downloadCaseDocument,
   patchCaseAssign,
   getBilling,
   patchCaseBilling,

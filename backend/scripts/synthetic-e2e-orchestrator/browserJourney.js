@@ -9,8 +9,8 @@
 //
 // Bitrix isolation for the browser, in layers (all must be supplied: without `egress` the journey refuses to start):
 //   1. Chromium itself is launched with --proxy-server pointing at the local filtering proxy (egressProxy.js), so every
-//      non-loopback request - page loads, redirects, WebSocket upgrades, anything a service worker would do - is vetted
-//      by name and by resolved address; --host-resolver-rules maps Bitrix names to NOTFOUND; QUIC and non-proxied WebRTC
+//      request - page loads, redirects, WebSocket upgrades, anything a service worker would do - is vetted by name and by
+//      resolved address (loopback too: Playwright adds <-loopback> to the bypass list); --host-resolver-rules maps Bitrix names to NOTFOUND; QUIC and non-proxied WebRTC
 //      UDP are disabled so there is no side channel around the proxy.
 //   2. Service workers are blocked, so the page cannot register one that issues its own fetches.
 //   3. A context route aborts any request to a Bitrix host, and any request to localhost:4000 / :4100 (the normal dev API
@@ -51,8 +51,8 @@ function futureDate(days) {
   return d.toISOString().slice(0, 10);
 }
 
-// Pure: the Chromium launch options that route every non-loopback request through the filtering proxy and close the
-// side channels around it. `blockedHosts` are the exact Bitrix names to additionally map to NOTFOUND.
+// Pure: the Chromium launch options that route requests through the filtering proxy and close the side channels around
+// it. The bypass list names loopback, but Playwright appends <-loopback>, so loopback goes through the proxy as well. `blockedHosts` are the exact Bitrix names to additionally map to NOTFOUND.
 function buildLaunchOptions({ proxyUrl, blockedHosts = [], headless = false }) {
   if (!proxyUrl || !/^http:\/\/127\.0\.0\.1:\d+$/.test(proxyUrl)) throw new JourneyError('setup', 'the egress proxy URL is missing or not a loopback address');
   const mapped = [...new Set([...blockedHosts, CANARY_HOST])].filter(Boolean);
@@ -79,6 +79,7 @@ function forbiddenDestination(url, policy) {
 
 async function runJourney({
   webUrl, identity, phone, testCode, pdfPath, runDir, egress, headless = false, log = console.log, stepTimeoutMs = 30000,
+  afterRegistration = null, // another service's journey (commercial/journey.js): runs instead of the Private Charter steps, in the same isolated browser
 }) {
   if (!egress || !egress.proxyUrl || !egress.policy || !egress.proxy) throw new JourneyError('setup', 'browser egress isolation was not supplied; refusing to open a browser');
   let chromium;
@@ -169,7 +170,7 @@ async function runJourney({
       await page.getByPlaceholder('Last name').fill(identity.lastName);
       await pick('Select gender', 'Male');
       await pickCountry(/^Nationality/, 'India');
-      await page.getByLabel('Mobile number', { exact: true }).fill(splitPhone(phone));
+      await page.getByLabel('Mobile Number', { exact: true }).fill(splitPhone(phone));
       await page.getByPlaceholder('you@example.com').fill(identity.email);
       await page.getByPlaceholder('Create a password').fill(identity.password);
       await page.getByPlaceholder('Re-enter your password').fill(identity.password);
@@ -192,6 +193,13 @@ async function runJourney({
       await page.getByText('Verify & Continue', { exact: true }).click();
       await page.waitForURL((u) => !/register-otp/.test(u.toString()), { timeout: 60000 });
     });
+
+    if (afterRegistration) {
+      const result = await afterRegistration({ browser, context, page, step, safeShot, pick, pickCountry, pickCity });
+      if (blockedBitrix.length) throw new JourneyError('bitrix-isolation', `the browser attempted ${blockedBitrix.length} request(s) to the Bitrix host (all aborted)`);
+      if (blockedLocal.length) throw new JourneyError('forbidden-api', `the browser attempted ${blockedLocal.length} request(s) to localhost:4000 or :4100 (all aborted)`);
+      return result;
+    }
 
     await step('open-private-charter', async () => {
       await page.goto(`${webUrl.replace(/\/$/, '')}/service/privatecharter`, { waitUntil: 'domcontentloaded' });

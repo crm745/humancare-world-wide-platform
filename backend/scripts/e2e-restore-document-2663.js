@@ -1,26 +1,9 @@
-// A PHASED, fixed-scope restoration of `_Test (1).pdf` (document 2663) to the EXISTING Bitrix24 Deal 21760 (CASE-3206), test database
-// humancare_test. File 65616 (`test-sample (1).pdf`, document 2662, share 4) is on the Deal and must stay. The earlier share of document 2663
-// (share 3, recorded as Bitrix file 65608) is stale: that file is gone from the Deal.
-//
-//   node scripts/e2e-restore-document-2663.js --phase revalidate                          read-only: database + ONE crm.item.get
-//   node scripts/e2e-restore-document-2663.js --phase revoke    [--execute --confirm CASE-3206]   close stale share 3 (dry run by default)
-//   node scripts/e2e-restore-document-2663.js --phase authorize [--execute --confirm CASE-3206]   authorize a NEW generation (dry run by default)
-//   node scripts/e2e-restore-document-2663.js --phase attach    [--execute --confirm CASE-3206]   ONE crm.item.update (dry run by default)
-//   node scripts/e2e-restore-document-2663.js --phase verify                              read-only: database + ONE crm.item.get
-//
-// Each phase checks the state the previous one must have left, and stops (with no write) when anything differs from it.
-//   revoke    : the existing revokeShare service (an Admin revocation, audit and request event written by it) + ONE scoped pass of the existing
-//               document worker for exactly that remove event. The worker reads the Deal (ONE crm.item.get); file 65608 is absent, so the share
-//               is recorded as revoked / already_absent with NO Bitrix update. Any update is refused.
-//   authorize : the existing authorizeShare service: a NEW share (generation 3, a new token) and its attach event. Bitrix is not contacted.
-//   attach    : ONE scoped pass of the existing document worker for exactly the new attach event, with the corrected adapter: crm.item.get
-//               immediately before, then EXACTLY ONE crm.item.update keeping file 65616 as a numeric { id } and adding the new file as
-//               [name, base64], then the worker's own verification reads. An ambiguous answer, a vanished file or an unexpected id is
-//               MANUAL REVIEW; nothing is adopted automatically; nothing is retried.
-// Never used: crm.deal.update, the disabled attach scripts, the general worker, any other Deal, any other share, event or document.
-// The Admin recorded on the revoke and authorize audit rows is Admin 820, the Admin who authorized and revoked this Case's earlier shares.
+// *** RETIRED (2026-11-26). main() refuses at once: no environment is loaded, no database is opened and Bitrix24 is not contacted. ***
+// The former phased restoration of one document on one test-pipeline Deal.
+// It was a one-off run against fixed records of an earlier test database. Those record ids mean nothing in humancare_dev (the same numbers may be other
+// records there), so they are not carried over. TARGET is kept only as the fixture of the guard functions' safe tests; it is never looked up anywhere.
+// For development work use src/deal-document-attach-worker.js (humancare_dev only, readiness check by default, --once --case-id for one Case).
 const crypto = require('crypto');
-const { applyIsolatedEnv } = require('./e2e-env');
 
 const TARGET = Object.freeze({
   caseId: 2206, caseReference: 'CASE-3206', requestId: 3845, documentId: 2663, documentName: '_Test (1).pdf', documentRequestId: 1, caseDocumentId: 707,
@@ -64,7 +47,7 @@ function parseArgs(argv) {
 // crm.item.get always; crm.item.update only when allowed, only ONCE, only for Deal 21760, only the Documents field, and only the exact list
 // "keep numeric 65616, then ONE new [name, base64] pair".
 function makeFetchGuard(nativeFetch, { allowUpdate, maxReads = TARGET.maxReads, maxUpdates = TARGET.maxUpdates }) {
-  const state = { reads: 0, updates: 0, refused: [] };
+  const state = { reads: 0, updates: 0, dealReads: 0, refused: [] };
   const deny = (why) => { state.refused.push(why); throw new Error(`Guarded fetch: ${why}.`); };
   const guardedFetch = async (url, init) => {
     let parsed;
@@ -73,6 +56,13 @@ function makeFetchGuard(nativeFetch, { allowUpdate, maxReads = TARGET.maxReads, 
     if (!init || init.method !== 'POST') return deny('POST only');
     let body;
     try { body = JSON.parse(init.body); } catch { return deny('unreadable body'); }
+    // The worker's Deal verification: crm.deal.get of this Deal only, ONCE, nothing else in the body.
+    if (parsed.pathname.endsWith('/crm.deal.get.json')) {
+      if (!body || Object.keys(body).join() !== 'id' || body.id !== TARGET.dealId) return deny('crm.deal.get may only read Deal 21760');
+      if (state.dealReads + 1 > 1) return deny('only one crm.deal.get is allowed');
+      state.dealReads += 1;
+      return nativeFetch(url, init);
+    }
     if (!body || body.entityTypeId !== TARGET.entityTypeId) return deny('only entityTypeId 2 (Deal) is allowed');
     if (body.id !== Number(TARGET.dealId)) return deny('not Deal 21760 (a numeric id is required)');
     if (parsed.pathname.endsWith('/crm.item.get.json')) {
@@ -123,7 +113,11 @@ function makeGuardedApi(realApi, env, fetchGuard, { firstReadMustBe, allowUpdate
     if (typeof base64 !== 'string' || crypto.createHash('sha256').update(Buffer.from(base64, 'base64')).digest('hex') !== expectedSha256) { state.refused.push('updateDealFiles(checksum)'); throw new Error('The new file does not match the document checksum.'); }
     return realApi.updateDealFiles(dealId, entries, { ...options, fetchImpl: guardedFetch });
   };
-  for (const method of ['createDeal', 'findDealsByReference', 'getDeal']) {
+  api.getDeal = async (dealId) => {
+    if (String(dealId) !== TARGET.dealId) { state.refused.push('getDeal(other deal)'); throw new Error('Only Deal 21760 may be read.'); }
+    return realApi.getDeal(TARGET.dealId, { env, fetchImpl: guardedFetch });
+  };
+  for (const method of ['createDeal', 'findDealsByReference']) {
     api[method] = async () => { state.refused.push(method); throw new Error(`Bitrix24 method ${method} is disabled in this script.`); };
   }
   return api;
@@ -149,8 +143,6 @@ function makeScopedStore(realStore, eventId, { allowCallEvidence }) {
   };
 }
 
-// ---- database state (read-only) ------------------------------------------------------------------------------------------------------
-const rows = (db, sql, ...args) => db.$queryRawUnsafe(sql, ...args);
 const ACTIVE = ['authorized', 'attaching', 'attached', 'ambiguous', 'failed'];
 
 function documentProblems(doc, sha256) {
@@ -164,18 +156,6 @@ function documentProblems(doc, sha256) {
   if (!doc.sha256) p.push('the document has no checksum');
   if (sha256 !== undefined && doc.sha256 !== sha256) p.push('the checksum differs from the one on the share');
   return p;
-}
-
-async function loadState(prisma) {
-  const [c] = await rows(prisma,
-    `SELECT c.id, c.reference_number, c.service_request_id, sr.service_key, sr.review_status, l.id AS link_id, l.bitrix_deal_id, l.file_locked_until
-     FROM cases c JOIN service_requests sr ON sr.id = c.service_request_id LEFT JOIN bitrix_deal_links l ON l.case_id = c.id WHERE c.id = ?`, TARGET.caseId);
-  const doc = await prisma.requestDocument.findUnique({ where: { id: TARGET.documentId } });
-  const shares = await prisma.bitrixDealDocument.findMany({ where: { dealLinkId: c ? Number(c.link_id) : -1 }, orderBy: { id: 'asc' } });
-  const events = await rows(prisma,
-    'SELECT id, event_type, entity_id, status, attempts, last_error, external_call_started_at, locked_until FROM integration_outbox WHERE case_id = ? ORDER BY id', TARGET.caseId);
-  const admin = await rows(prisma, "SELECT id FROM admin_users WHERE id = ? AND status = 'active'", TARGET.adminId);
-  return { c, doc, shares, events, admin };
 }
 
 // Problems common to every phase: the Case, the preserved share 4, the document, no open event (except where a phase expects one).
@@ -229,154 +209,8 @@ function phaseProblems(phase, st) {
   return p;
 }
 
-async function snapshot(prisma) {
-  const st = await loadState(prisma);
-  const audit = await rows(prisma, "SELECT id, entity_id, action, reason_code FROM audit_logs WHERE entity_type = 'bitrix_deal_document' ORDER BY id");
-  return { ...st, audit };
-}
-
-const show = (st, audit) => {
-  for (const s of st.shares) console.log(`  share ${s.id}: document ${s.requestDocumentId}, generation ${s.generation}, ${s.status}, bitrix_file_id ${s.bitrixFileId == null ? 'null' : s.bitrixFileId}`);
-  for (const e of st.events.filter((x) => String(x.event_type).startsWith('bitrix.deal.document'))) console.log(`  event ${e.id}: ${e.event_type} ${e.entity_id} ${e.status}${e.last_error ? ` (${String(e.last_error).slice(0, 50)})` : ''}`);
-  if (audit) for (const a of audit.filter((x) => ['3', '4', ...st.shares.map((s) => String(s.id))].includes(String(x.entity_id)))) console.log(`  audit ${a.id}: share ${a.entity_id} ${a.action} (${a.reason_code || ''})`);
-};
-
-// ---- main ---------------------------------------------------------------------------------------------------------------------------------
-async function main(argv) {
-  const options = parseArgs(argv);
-  const env = applyIsolatedEnv(); // validates the test environment before Prisma is loaded
-
-  const { prisma } = require('../src/db/prisma');
-  const { verifyLiveDatabase } = require('../src/common/safety/test-database-guard');
-  const { webhookHost, bitrixHostProblem, assertBitrixConfiguration } = require('../src/modules/bitrix/bitrix-config');
-  const realStore = require('../src/modules/bitrix/deal-document.store');
-  const realApi = require('../src/modules/bitrix/bitrix-deal.api');
-  const { readVerifiedFile } = require('../src/modules/request-review/request-review.files');
-  const { authorizeShare, revokeShare } = require('../src/modules/bitrix/deal-document.service');
-  const { runDealDocumentWorker } = require('../src/modules/bitrix/deal-document-worker.service');
-  const harness = require('../src/modules/bitrix/deal-worker-harness');
-
-  const nativeFetch = globalThis.fetch;
-  try {
-    const live = await verifyLiveDatabase(prisma);
-    console.log(`Restore document 2663: database ${live.database}; phase ${options.phase}; ${options.execute ? 'EXECUTE' : (WRITE_PHASES.includes(options.phase) ? 'DRY RUN' : 'READ-ONLY')}.`);
-    if (webhookHost(env.BITRIX24_WEBHOOK_URL) !== TARGET.portalHost) throw refuse('the webhook host in .env.test is not the allowed portal. Nothing was run.');
-    const workerEnvironment = harness.workerEnv({ ...env, BITRIX_ALLOWED_PORTAL_HOST: TARGET.portalHost }, { live: true });
-    const hostProblem = bitrixHostProblem(workerEnvironment);
-    if (hostProblem) throw refuse(`the portal lock failed (${hostProblem}). Nothing was run.`);
-    assertBitrixConfiguration(workerEnvironment);
-
-    // Step 1 of every phase: the state the phase needs, from the database.
-    let st = await loadState(prisma);
-    let problems = phaseProblems(options.phase, st);
-    if (problems.length) throw refuse(`the state is not what phase ${options.phase} needs (${problems.join('; ')}). Nothing was run.`);
-    console.log(`  database state OK for phase ${options.phase}.`);
-
-    const fetchGuard = makeFetchGuard(nativeFetch, { allowUpdate: options.phase === 'attach' && options.execute });
-    globalThis.fetch = () => Promise.reject(new Error('Network access is disabled in this script (use the guarded client).'));
-    const readDeal = () => realApi.getDealFiles(TARGET.dealId, { env: workerEnvironment, fetchImpl: fetchGuard.guardedFetch });
-
-    // The Deal read: phases revalidate and verify read it; the dry runs of the write phases read it once too (not the authorize phase).
-    if (options.phase === 'revalidate' || options.phase === 'verify' || (!options.execute && options.phase !== 'authorize') || (options.execute && options.phase === 'revoke')) {
-      const read = await readDeal();
-      if (read.status !== 'ok') throw refuse(`the Deal could not be read (${read.status}${read.reason ? `: ${read.reason}` : ''}).`);
-      console.log(`  Deal ${TARGET.dealId} (crm.item.get): file ids [${read.ids.join(', ')}].`);
-      if (options.phase === 'verify') {
-        const fresh = st.shares.find((s) => s.requestDocumentId === TARGET.documentId && s.generation === TARGET.newGeneration);
-        const checks = [];
-        const add = (ok, text) => checks.push({ ok, text });
-        add(read.ids.includes(TARGET.preservedFileId), `file ${TARGET.preservedFileId} is still on the Deal`);
-        add(read.ids.length === 2, 'the Deal holds exactly two files');
-        const added = read.ids.filter((id) => id !== TARGET.preservedFileId);
-        add(added.length === 1 && added[0] !== TARGET.staleFileId, `exactly one other file, and it is not the stale ${TARGET.staleFileId} (got [${added.join(', ')}])`);
-        add(Boolean(fresh) && fresh.status === 'attached' && added.length === 1 && String(fresh.bitrixFileId) === added[0], 'the new share is attached and its recorded file id is that file');
-        const stale = st.shares.find((s) => s.id === TARGET.staleShareId);
-        add(Boolean(stale) && stale.status === 'revoked', `share ${TARGET.staleShareId} is revoked`);
-        const s4 = st.shares.find((s) => s.id === TARGET.preservedShareId);
-        add(Boolean(s4) && s4.status === 'attached' && String(s4.bitrixFileId) === TARGET.preservedFileId, `share ${TARGET.preservedShareId} is still attached as ${TARGET.preservedFileId}`);
-        const snap = await snapshot(prisma);
-        show(snap, snap.audit);
-        for (const ch of checks) console.log(`  ${ch.ok ? 'PASS' : 'FAIL'}  ${ch.text}`);
-        if (checks.some((ch) => !ch.ok)) process.exitCode = 2;
-      } else {
-        const need = [TARGET.preservedFileId];
-        if (!sameList(read.ids, need)) throw refuse(`the Deal's files are [${read.ids.join(', ')}], expected exactly [${need.join(', ')}]. Nothing was changed.`);
-        console.log(`  Deal files are exactly [${need.join(', ')}]: ${TARGET.staleFileId} is absent, ${TARGET.preservedFileId} is present.`);
-      }
-      if (!options.execute) {
-        console.log(`Done: ${fetchGuard.state.reads} crm.item.get request, 0 update; nothing was written.${WRITE_PHASES.includes(options.phase) ? ` Add --execute --confirm ${TARGET.caseReference} to run phase ${options.phase}.` : ''}`);
-        return;
-      }
-    } else if (!options.execute) {
-      console.log(`Dry run (phase ${options.phase}): would call authorizeShare for document ${TARGET.documentId} (a new generation ${TARGET.newGeneration}). Nothing was written. Add --execute --confirm ${TARGET.caseReference}.`);
-      return;
-    }
-
-    // ---- EXECUTE ----
-    await verifyLiveDatabase(prisma);
-    const scope = { caseIds: [TARGET.caseId] };
-    if (options.phase === 'revoke') {
-      const result = await revokeShare({ requestId: TARGET.requestId, shareId: TARGET.staleShareId, adminId: TARGET.adminId, reason: TARGET.revokeReason });
-      console.log(`  revokeShare: share ${result.share.id} -> ${result.share.status}.`);
-      st = await loadState(prisma);
-      const removeEvent = st.events.find((e) => e.status === 'pending' && e.event_type === 'bitrix.deal.document.remove' && e.entity_id === `${TARGET.staleShareId}:remove:2`);
-      if (!removeEvent) throw refuse('the remove event was not created as expected. Stop and inspect.');
-      console.log(`  remove event ${removeEvent.id} created; one scoped worker pass for exactly that event follows.`);
-      const api = makeGuardedApi(realApi, workerEnvironment, fetchGuard, { firstReadMustBe: [TARGET.preservedFileId], allowUpdate: false });
-      const out = await runDealDocumentWorker({
-        prisma, api, env: workerEnvironment, log: console, scope, notify: async () => {}, store: makeScopedStore(realStore, Number(removeEvent.id), { allowCallEvidence: false }),
-        readFile: async () => { throw new Error('This script never reads a document file in this phase.'); },
-      });
-      console.log(`Pass finished: ${JSON.stringify(out)}; crm.item.get requests: ${fetchGuard.state.reads}; crm.item.update requests: ${fetchGuard.state.updates}; refused: ${[...fetchGuard.state.refused, ...api.state.refused].join(', ') || 'none'}.`);
-      const snap = await snapshot(prisma);
-      show(snap, snap.audit);
-      const stale = snap.shares.find((s) => s.id === TARGET.staleShareId);
-      const revoked = snap.audit.find((a) => a.action === 'bitrix.deal.document.revoked' && String(a.entity_id) === String(TARGET.staleShareId));
-      if (!stale || stale.status !== 'revoked' || !revoked || revoked.reason_code !== 'already_absent' || fetchGuard.state.updates !== 0) { console.error('WARNING: the stale share was not closed as revoked / already_absent. Stop and inspect.'); process.exitCode = 2; }
-      else console.log(`  OK: share ${TARGET.staleShareId} is revoked, recorded as already_absent, with no Bitrix update.`);
-    } else if (options.phase === 'authorize') {
-      const result = await authorizeShare({ requestId: TARGET.requestId, documentId: TARGET.documentId, adminId: TARGET.adminId, readFile: readVerifiedFile });
-      console.log(`  authorizeShare: share ${result.share.id}, generation ${result.share.generation}, ${result.share.status}, already authorized: ${result.alreadyAuthorized}.`);
-      st = await loadState(prisma);
-      const problems2 = phaseProblems('attach', st);
-      const snap = await snapshot(prisma);
-      show(snap, snap.audit);
-      if (problems2.length) { console.error(`WARNING: the new share or its event is not as expected (${problems2.join('; ')}).`); process.exitCode = 2; } else console.log('  OK: a new generation-3 share with its pending attach event exists; nothing was sent to Bitrix.');
-    } else if (options.phase === 'attach') {
-      const fresh = st.shares.find((s) => s.requestDocumentId === TARGET.documentId && s.generation === TARGET.newGeneration);
-      const ev = st.events.find((e) => e.status === 'pending');
-      const doc = st.doc;
-      const { remoteFileName } = require('../src/modules/bitrix/deal-document-worker.service');
-      const expectedName = remoteFileName(fresh, doc.originalName);
-      const before = await snapshot(prisma);
-      const api = makeGuardedApi(realApi, workerEnvironment, fetchGuard, { firstReadMustBe: [TARGET.preservedFileId], allowUpdate: true, expectedName, expectedSha256: doc.sha256 });
-      // The worker re-verifies approval, scan, checksum and the stored bytes right before it reads the Deal.
-      const readFile = async () => {
-        const fresh2 = await prisma.requestDocument.findUnique({ where: { id: TARGET.documentId } });
-        const p2 = documentProblems(fresh2, fresh.sha256);
-        if (p2.length) throw refuse(`the document is no longer eligible (${p2.join('; ')}).`);
-        const bytes = await readVerifiedFile(fresh2);
-        if (crypto.createHash('sha256').update(bytes).digest('hex') !== fresh2.sha256) throw refuse('the stored file does not match its checksum.');
-        return bytes;
-      };
-      console.log(`  attaching: share ${fresh.id} (token ${fresh.shareToken}), event ${ev.id}; one pass, one crm.item.update.`);
-      const out = await runDealDocumentWorker({
-        prisma, api, env: workerEnvironment, log: console, scope, notify: async () => {}, readFile, store: makeScopedStore(realStore, Number(ev.id), { allowCallEvidence: true }),
-      });
-      console.log(`Pass finished: ${JSON.stringify(out)}; crm.item.get requests: ${fetchGuard.state.reads}; crm.item.update requests: ${fetchGuard.state.updates}; refused: ${[...fetchGuard.state.refused, ...api.state.refused].join(', ') || 'none'}.`);
-      const snap = await snapshot(prisma);
-      show(snap, snap.audit);
-      const after = snap.shares.find((s) => s.id === fresh.id);
-      const s4b = before.shares.find((s) => s.id === TARGET.preservedShareId);
-      const s4a = snap.shares.find((s) => s.id === TARGET.preservedShareId);
-      if (fetchGuard.state.updates !== 1) { console.error(`WARNING: crm.item.update requests: ${fetchGuard.state.updates} (expected exactly 1). Do not re-run; inspect.`); process.exitCode = 2; }
-      if (!after || after.status !== 'attached') { console.error(`NOTE: the new share is "${after && after.status}", not attached. Manual review needed; do NOT re-run this phase.`); process.exitCode = 2; }
-      if (JSON.stringify(s4b) !== JSON.stringify(s4a)) { console.error(`WARNING: share ${TARGET.preservedShareId} changed. Stop and inspect.`); process.exitCode = 2; }
-    }
-  } finally {
-    globalThis.fetch = nativeFetch;
-    await prisma.$disconnect();
-  }
+async function main() {
+  throw refuse('this script is RETIRED. Nothing was run.');
 }
 
 if (require.main === module) {

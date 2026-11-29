@@ -66,7 +66,25 @@ export function documentView(d) {
     type: has(d.type) ? d.type : null,
     sizeBytes: Number.isFinite(d.fileSizeBytes) ? d.fileSizeBytes : null,
     uploadedAt: d.uploadedAt ?? null,
+    // Sent only for a Commercial Case: whether this file can be downloaded from the Case itself.
+    ...(d.downloadable === true && { downloadable: true }),
   };
+}
+
+/**
+ * The source-request fields the server puts on a Commercial Stretcher / Wheelchair Case, or null. Such a request is not in the request review workflow,
+ * so GET /admin/requests/:id must not be asked for it.
+ */
+export function commercialSource(c) {
+  const s = c?.commercialSource;
+  return s && has(s.serviceKey) ? s : null;
+}
+
+/** The Commercial request's oxygen answer, or null when it gave none. */
+export function commercialOxygenLabel(source) {
+  if (source?.equipOxygen === true) return source.equipOxygenLpm > 0 ? `Yes, ${source.equipOxygenLpm} LPM` : 'Yes';
+  if (source?.equipOxygen === false) return 'No';
+  return null;
 }
 
 /**

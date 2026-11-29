@@ -54,10 +54,19 @@ describe('getDealFiles (crm.item.get)', () => {
     expect(typeof JSON.parse(init.body).id).toBe('number');
   });
 
-  test('a Deal with no files (field missing, empty, false or null) is an empty list', async () => {
-    expect(await get(itemAnswer())).toEqual({ status: 'ok', ids: [] });
-    expect(await get(itemAnswer({ [DOCUMENTS_FIELD]: [] }))).toEqual({ status: 'ok', ids: [] });
-    expect(await get(itemAnswer({ [DOCUMENTS_FIELD]: false }))).toEqual({ status: 'ok', ids: [] });
+  test('Private Charter: a Deal with no files (field missing, empty, false or null) is an empty list, as before', async () => {
+    for (const answer of [itemAnswer(), itemAnswer({ [DOCUMENTS_FIELD]: null }), itemAnswer({ [DOCUMENTS_FIELD]: [] }), itemAnswer({ [DOCUMENTS_FIELD]: false })]) {
+      expect(await get(answer)).toEqual({ status: 'ok', ids: [] });
+    }
+  });
+
+  test('Commercial: only an explicit empty list (or false) means no files; a MISSING field or an explicit null is unreadable', async () => {
+    const env = { BITRIX_SYNC_ENABLED: 'true', BITRIX_DEAL_PROFILE: 'actual', BITRIX_COMMERCIAL_DOCUMENTS_ENABLED: 'true', BITRIX24_WEBHOOK_URL: ENV_ON.BITRIX24_WEBHOOK_URL };
+    const commercial = (answer) => api.getDealFiles('4344', { env, fetchImpl: fetchReturning(answer), serviceKey: 'commercialair_stretcher', capability: 'documents_share' });
+    expect(await commercial(itemAnswer())).toEqual({ status: 'uncertain', reason: 'field_not_in_answer' });
+    expect(await commercial(itemAnswer({ [DOCUMENTS_FIELD]: null }))).toEqual({ status: 'uncertain', reason: 'field_null' });
+    expect(await commercial(itemAnswer({ [DOCUMENTS_FIELD]: [] }))).toEqual({ status: 'ok', ids: [] });
+    expect(await commercial(itemAnswer({ [DOCUMENTS_FIELD]: false }))).toEqual({ status: 'ok', ids: [] });
   });
 
   test.each([

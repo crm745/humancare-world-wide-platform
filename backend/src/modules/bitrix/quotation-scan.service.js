@@ -19,7 +19,8 @@ const path = require('path');
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const clamav = require('../../integrations/clamav/clamav');
 const { SCAN_RETRY, scanBackoffMs, isStorageErrorCode } = require('../request-review/request-review.config');
-const { isQuotationSyncActive } = require('./bitrix-config');
+const { quotationServiceKeys } = require('../quotations/quotation-eligibility');
+const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { createQuotationStorage } = require('./quotation-storage');
 
@@ -162,14 +163,11 @@ async function attemptScan(ctx, id) {
   return { id, outcome: 'retry' };
 }
 
-/** Scans quotation versions that are due. `caseIds` limits the sweep to those Cases and `quotationIds` to those quotations (the scoped runner). While ClamAV is down nothing is
- * claimed and no attempt is used up. Does nothing at all unless the quotation switch is on. */
-async function sweepPendingQuotationScans(overrides = {}) {
-  const ctx = buildContext(overrides);
-  if (!isQuotationSyncActive(ctx.env)) return { active: false, checked: 0 };
-  const now = new Date(ctx.clock());
-  const due = await ctx.prisma.caseQuotation.findMany({
+// The due versions of one group of services.
+function dueScans(ctx, group, overrides, now) {
+  return ctx.prisma.caseQuotation.findMany({
     where: {
+      case: { is: { serviceRequest: { is: { serviceKey: { in: group } } } } },
       ...(overrides.caseIds ? { caseId: { in: overrides.caseIds } } : {}),
       ...(overrides.quotationIds ? { id: { in: overrides.quotationIds } } : {}), // the scoped runner can pin a pass to named quotations
       OR: [
@@ -179,6 +177,20 @@ async function sweepPendingQuotationScans(overrides = {}) {
     },
     orderBy: { id: 'asc' }, take: overrides.limit || 25, select: { id: true },
   });
+}
+
+/** Scans quotation versions that are due. `caseIds` limits the sweep to those Cases and `quotationIds` to those quotations (the scoped runner). While ClamAV is down nothing is
+ * claimed and no attempt is used up. Only the quotations of services whose quotation processing is on; none on = nothing at all. */
+async function sweepPendingQuotationScans(overrides = {}) {
+  const ctx = buildContext(overrides);
+  const services = quotationServiceKeys(ctx.env);
+  if (!services.length) return { active: false, checked: 0 };
+  const now = new Date(ctx.clock());
+  // Private Charter and Commercial each have their own batch.
+  const due = [];
+  for (const group of [services.filter((key) => key === PRIVATE_CHARTER_KEY), services.filter((key) => key !== PRIVATE_CHARTER_KEY)]) {
+    if (group.length) due.push(...await dueScans(ctx, group, overrides, now));
+  }
   if (!due.length) return { active: true, checked: 0, due: 0, results: [] };
   if (!(await ctx.health())) return { active: true, checked: 0, due: due.length, scannerUnavailable: true, results: [] };
   const results = [];

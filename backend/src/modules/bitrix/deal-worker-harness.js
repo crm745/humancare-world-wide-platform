@@ -56,12 +56,14 @@ function parseArgs(argv) {
 function makeFakeBitrixApi({ firstDealId = FIRST_FAKE_DEAL_ID, firstFileId = FIRST_FAKE_FILE_ID } = {}) {
   const calls = [];
   const dealFiles = new Map(); // dealId -> the file ids on the fake Deal's Documents field, in order
+  const deals = new Map(); // dealId -> the fake Deal as crm.deal.get returns it (created here, or put in by a caller)
   let next = firstDealId;
   let nextFile = firstFileId;
   return {
     isFake: true,
     calls,
     dealFiles,
+    deals,
     // The Documents field behaves like Bitrix's multiple file field: an update REPLACES the whole list; { id } keeps a file.
     getDealFiles: async (dealId) => {
       calls.push({ method: 'crm.item.get', dealId: String(dealId) });
@@ -77,6 +79,7 @@ function makeFakeBitrixApi({ firstDealId = FIRST_FAKE_DEAL_ID, firstFileId = FIR
       calls.push({ method: 'crm.deal.add', reference: fields && fields.TITLE });
       const dealId = String(next);
       next += 1;
+      deals.set(dealId, { ...fields, ID: dealId });
       return { dealId };
     },
     findDealsByReference: async (reference) => {
@@ -85,7 +88,9 @@ function makeFakeBitrixApi({ firstDealId = FIRST_FAKE_DEAL_ID, firstFileId = FIR
     },
     getDeal: async (dealId) => {
       calls.push({ method: 'crm.deal.get', dealId });
-      return { status: 'uncertain', reason: 'fake_api' };
+      // Only a Deal this fake knows can be verified. An unknown one is "uncertain", never invented.
+      const deal = deals.get(String(dealId));
+      return deal ? { status: 'ok', deal: { ...deal } } : { status: 'uncertain', reason: 'fake_api' };
     },
   };
 }

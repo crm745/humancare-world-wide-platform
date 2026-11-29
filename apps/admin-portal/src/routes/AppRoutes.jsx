@@ -24,6 +24,7 @@ const ServicesPage = lazy(() => import('@/features/services/pages/ServicesPage')
 const PatientsPage = lazy(() => import('@/features/patients/pages/PatientsPage'));
 const SupportPage = lazy(() => import('@/features/support/pages/SupportPage'));
 const AdminsPage = lazy(() => import('@/features/admins/pages/AdminsPage'));
+const ReviewsPage = lazy(() => import('@/features/reviews/pages/ReviewsPage'));
 
 export function AppRoutes() {
   return (
@@ -67,6 +68,7 @@ export function AppRoutes() {
           <Route path="/requests/:id" element={<SubmissionDetailsPage />} />
           <Route path="/cases" element={<CasesPage />} />
           <Route path="/cases/:id" element={<CaseDetailsPage />} />
+          <Route path="/reviews" element={<ReviewsPage />} />
           <Route path="/billing" element={<BillingPage />} />
           <Route path="/services" element={<ServicesPage />} />
           <Route path="/patients" element={<PatientsPage />} />

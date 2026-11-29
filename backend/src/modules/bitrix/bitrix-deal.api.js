@@ -11,9 +11,11 @@
 // Nothing here logs or returns the webhook URL, a token, a phone number or patient data: errors carry a short
 // code and, for Bitrix API errors, Bitrix's own error code and a sanitised, truncated description.
 const crypto = require('crypto');
-const { isPrivateCharterDealEnabled, bitrixHostProblem } = require('./bitrix-config');
+const { isPrivateCharterDealEnabled, bitrixHostProblem, isCommercialDealKey } = require('./bitrix-config');
 const { DEAL, FIELD, DOCUMENTS_FIELD } = require('./bitrix-deal');
 const { gatewayFor, BLOCKING_BITRIX_CODES } = require('./queue/dispatcher');
+const { serviceCapabilityStatus } = require('./deal-services');
+const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 
 const REQUEST_TIMEOUT_MS = 15000; // same policy as bitrix.service.js
 const MAX_DETAIL = 200;
@@ -48,8 +50,17 @@ async function post(method, payload, options = {}) {
   return gate.run(() => exchange(method, payload, options), { refuse: gateRefusal });
 }
 
-async function exchange(method, payload, { env = process.env, fetchImpl = (...args) => fetch(...args) } = {}) {
-  if (!isPrivateCharterDealEnabled(env)) throw new BitrixDealCallError('definitive', 'switch_off', 'a Bitrix switch is off');
+// Is the Deal integration this call belongs to switched on? A caller with no serviceKey is Private Charter and is checked as it always was. Any other
+// service names itself and is judged on its OWN settings for what the call is for (deal-services.js): Deal creation and lookup when no capability is
+// named, otherwise a document capability, the inbound stage synchronization or the quotation retrieval. An unknown key, or a capability this client does not
+// serve, is refused.
+const API_CAPABILITIES = new Set(['deal', 'documents_share', 'documents_revoke', 'stage_sync', 'quotation']);
+const switchedOn = (env, serviceKey, capability = 'deal') => (serviceKey === undefined || serviceKey === PRIVATE_CHARTER_KEY
+  ? isPrivateCharterDealEnabled(env)
+  : API_CAPABILITIES.has(capability) && serviceCapabilityStatus(serviceKey, capability, env).allowed);
+
+async function exchange(method, payload, { env = process.env, fetchImpl = (...args) => fetch(...args), serviceKey, capability } = {}) {
+  if (!switchedOn(env, serviceKey, capability)) throw new BitrixDealCallError('definitive', 'switch_off', 'a Bitrix switch is off');
   const base = env.BITRIX24_WEBHOOK_URL;
   if (!base) throw new BitrixDealCallError('definitive', 'webhook_not_configured');
   // Before ANY request leaves this server: the webhook's host must be the allowed portal (see bitrix-config.js).
@@ -177,7 +188,7 @@ async function getDeal(dealId, options) {
 
 // ---- the Deal's Documents file field (UF_CRM_1794832401, multiple) ------------------------------------------------------------
 // The field value as exact file ids. A multiple file field is a list of file objects ({ id, ... }); with no files it may be missing,
-// empty, false or null. Any other shape is NOT guessed at (null = unreadable), so an update is never built on a misread list.
+// empty, false or null (Commercial refuses a missing or null one, in getDealFiles). Any other shape is NOT guessed at (null = unreadable), so an update is never built on a misread list.
 function fileIdsOf(value) {
   if (value === undefined || value === null || value === false || value === '') return [];
   if (!Array.isArray(value)) return null;
@@ -238,6 +249,13 @@ async function getDealFiles(dealId, options) {
   const item = data.result && typeof data.result === 'object' && !Array.isArray(data.result) ? data.result.item : null;
   if (!item || typeof item !== 'object' || Array.isArray(item)) return { status: 'uncertain', reason: 'unexpected_shape' };
   if (String(item.id) !== String(dealId)) return { status: 'uncertain', reason: 'wrong_deal' };
+  const commercial = isCommercialDealKey(options && options.serviceKey);
+  // Commercial: a field that is missing from the answer is NOT "no files" (it may be a wrong field name or a permission problem), and an update built on it would delete
+  // every file on the Deal. Verified read-only against the portal: crm.item.get returns the key for both Documents fields, as [] when they are empty.
+  if (commercial && !Object.prototype.hasOwnProperty.call(item, documents.field)) return { status: 'uncertain', reason: 'field_not_in_answer' };
+  // A multiple file field is empty only when Bitrix says so with an empty list: verified read-only, crm.item.get answers [] (crm.item.list answers null for
+  // the same Deals). An explicit null here is therefore unreadable, never "no files". A single-file field is different: its empty value IS null.
+  if (commercial && documents.multiple && item[documents.field] === null) return { status: 'uncertain', reason: 'field_null' };
   const ids = documents.multiple ? fileIdsOf(item[documents.field]) : singleFileIdsOf(item[documents.field]);
   if (ids === null) return { status: 'uncertain', reason: 'unexpected_files_shape' };
   return { status: 'ok', ids };
@@ -380,8 +398,8 @@ async function downloadBitrixFile(fileObject, options = {}) {
   return gate.run(() => downloadUnguarded(fileObject, options), { refuse: gateRefusal });
 }
 
-async function downloadUnguarded(fileObject, { env = process.env, fetchImpl = (...args) => fetch(...args), timeoutMs = DOWNLOAD_TIMEOUT_MS, maxBytes = MAX_DOWNLOAD_BYTES } = {}) {
-  if (!isPrivateCharterDealEnabled(env)) throw new BitrixDealCallError('definitive', 'switch_off', 'a Bitrix switch is off');
+async function downloadUnguarded(fileObject, { env = process.env, fetchImpl = (...args) => fetch(...args), timeoutMs = DOWNLOAD_TIMEOUT_MS, maxBytes = MAX_DOWNLOAD_BYTES, serviceKey, capability } = {}) {
+  if (!switchedOn(env, serviceKey, capability)) throw new BitrixDealCallError('definitive', 'switch_off', 'a Bitrix switch is off');
   const base = env.BITRIX24_WEBHOOK_URL;
   if (!base) throw new BitrixDealCallError('definitive', 'webhook_not_configured');
   const hostProblem = bitrixHostProblem(env, base);

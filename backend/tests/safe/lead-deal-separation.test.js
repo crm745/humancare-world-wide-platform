@@ -98,6 +98,7 @@ function cmp(value, cond) {
       if (op === 'gt') return value != null && value > arg;
       if (op === 'lt') return value != null && value < arg;
       if (op === 'not') return value != null && value !== arg;
+      if (op === 'notIn') return value != null && !arg.includes(value);
       throw new Error(`unsupported operator ${op}`);
     });
   }
@@ -107,10 +108,10 @@ function matches(row, where) {
   return Object.entries(where).every(([key, cond]) => {
     if (key === 'OR') return cond.some((w) => matches(row, w));
     if (key === 'AND') return cond.every((w) => matches(row, w));
-    if (key === 'serviceRequest') {
-      if (!cond.is) throw new Error('unsupported relation filter');
-      const related = row.serviceRequest ?? null;
-      return related !== null && matches(related, cond.is);
+    if (key === 'serviceRequest' || key === 'case' || key === 'bitrixDealLink') {
+      if (!('is' in cond)) throw new Error('unsupported relation filter');
+      const related = row[key] ?? null;
+      return cond.is === null ? related === null : related !== null && matches(related, cond.is);
     }
     return cmp(row[key], cond);
   });
@@ -166,11 +167,11 @@ describe('the Lead retry sweeps', () => {
     expect(updatedCaseIds.sort()).toEqual([10, 12, 13]);
   });
 
-  test('Deal switch OFF keeps the original filter object (nothing extra is added)', async () => {
+  test('Deal switch OFF: the only addition to the original filter is the Commercial Deal exclusion', async () => {
     setEnv({ BITRIX_SYNC_ENABLED: 'true' });
     await retryFailedBitrixSyncs();
-    expect(Object.keys(prisma.serviceRequest.findMany.mock.calls[0][0].where).sort()).toEqual(['bitrixLeadId', 'bitrixSyncAttempts', 'bitrixSyncFailedAt']);
-    expect(Object.keys(prisma.case.findMany.mock.calls[0][0].where).sort()).toEqual(['bitrixLeadId', 'bitrixSyncAttempts', 'bitrixSyncFailedAt']);
+    expect(Object.keys(prisma.serviceRequest.findMany.mock.calls[0][0].where).sort()).toEqual(['AND', 'bitrixLeadId', 'bitrixSyncAttempts', 'bitrixSyncFailedAt']);
+    expect(Object.keys(prisma.case.findMany.mock.calls[0][0].where).sort()).toEqual(['AND', 'bitrixLeadId', 'bitrixSyncAttempts', 'bitrixSyncFailedAt']);
   });
 
   test('Deal switch ON: the request filter names the service and handles NULL; the Case filter keeps Corporate Cases explicitly', async () => {

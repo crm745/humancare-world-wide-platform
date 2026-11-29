@@ -66,7 +66,7 @@ export function RequestCard({ item, onPress, t, isRTL, isNew }) {
 
       <View style={{ borderTopWidth: 1, borderTopColor: '#EEF1F6', paddingTop: L.progressPad, gap: L.progressGap }}>
         <View style={{ flexDirection: 'row', gap: L.segGap }}>
-          {Array.from({ length: STEP_COUNT }, (_, i) => (
+          {Array.from({ length: progress.total || STEP_COUNT }, (_, i) => (
             <View key={i} style={{ flex: 1, height: L.segHeight, borderRadius: L.segRadius, backgroundColor: i < progress.filled ? progress.color : SEGMENT_TODO }} />
           ))}
         </View>
@@ -74,7 +74,7 @@ export function RequestCard({ item, onPress, t, isRTL, isNew }) {
           <Text style={{ flex: 1, minWidth: 0, fontSize: L.stepSize, lineHeight: L.stepLine }}>
             {progress.kind === 'step' ? (
               <>
-                <Text style={{ fontFamily: FONT[700], color: INK }}>{t('mr_step_of', { n: progress.step, total: STEP_COUNT })}</Text>
+                <Text style={{ fontFamily: FONT[700], color: INK }}>{t('mr_step_of', { n: progress.step, total: progress.total || STEP_COUNT })}</Text>
                 <Text style={{ fontFamily: FONT[500], color: MUTED }}>{` · ${t(progress.stageKey)}`}</Text>
               </>
             ) : (

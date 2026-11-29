@@ -1,6 +1,6 @@
 import { http } from '@/services/http';
 
-/** GET /admin/cases/:id/quotations (numeric id or CASE-... reference). Resolves { caseId, caseReference, quotations (newest first), livePublishedId }. 404 when the Case has no quotations feature (not a Private Charter Case). */
+/** GET /admin/cases/:id/quotations (numeric id or Case reference). Resolves { caseId, caseReference, quotations (newest first), livePublishedId }. 404 when the Case has no quotations feature. */
 export async function listCaseQuotations(caseId, { signal } = {}) {
   const { data } = await http.get(`/admin/cases/${encodeURIComponent(caseId)}/quotations`, { signal });
   return { caseId: data.caseId, caseReference: data.caseReference, quotations: Array.isArray(data.quotations) ? data.quotations : [], livePublishedId: data.livePublishedId ?? null };

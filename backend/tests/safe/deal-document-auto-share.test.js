@@ -16,14 +16,14 @@ const ENV = { DOCUMENT_AUTO_SHARE: 'true', DOCUMENT_AUTO_SHARE_ADMIN_ID: '2', NO
 let world; let databaseName; let log; let readFile;
 
 const makeDoc = (id, over = {}) => ({
-  id, serviceRequestId: 61, originalName: `report-${id}.pdf`, storageKey: `s-${id}.pdf`, sizeBytes: 100, sha256: SHA, scanStatus: 'clean', reviewStatus: 'pending', supersededAt: null, caseDocumentId: null, ...over,
+  id, serviceRequestId: 61, uploadedByUserId: 12, originalName: `report-${id}.pdf`, storageKey: `s-${id}.pdf`, sizeBytes: 100, sha256: id === 31 ? SHA : `${'c'.repeat(58)}${String(id).padStart(6, '0')}`, scanStatus: 'clean', reviewStatus: 'pending', supersededAt: null, caseDocumentId: null, ...over,
 });
 
 function build({ documents = [makeDoc(31)], approved = true, link = true } = {}) {
   world = {
     admins: [{ id: 2, role: 'admin', status: 'active', disabledAt: null, lockedUntil: null }],
-    requests: { 61: { id: 61, serviceKey: 'privatecharter', reviewStatus: approved ? 'approved' : 'in_review' }, 62: { id: 62, serviceKey: 'privatecharter', reviewStatus: 'approved' } },
-    cases: { 61: { id: 7, referenceNumber: 'CASE-1208', serviceRequestId: 61, bitrixDealLink: link ? { id: 5, bitrixDealId: null } : null }, 62: { id: 8, referenceNumber: 'CASE-1209', serviceRequestId: 62, bitrixDealLink: { id: 6, bitrixDealId: '900' } } },
+    requests: { 61: { id: 61, userId: 12, patientName: 'E2E-TEST Patient', serviceKey: 'privatecharter', reviewStatus: approved ? 'approved' : 'in_review' }, 62: { id: 62, userId: 12, patientName: 'E2E-TEST Patient', serviceKey: 'privatecharter', reviewStatus: 'approved' } },
+    cases: { 61: { id: 7, referenceNumber: 'CASE-1208', serviceRequestId: 61, bitrixDealLink: link ? { id: 5, caseId: 7, bitrixDealId: null } : null }, 62: { id: 8, referenceNumber: 'CASE-1209', serviceRequestId: 62, bitrixDealLink: { id: 6, caseId: 8, bitrixDealId: '900' } } },
     documents: new Map(documents.map((d) => [d.id, d])), shares: [], events: [], requestEvents: [], audit: [], nextShareId: 1, writes: 0,
   };
   const clone = (v) => (v ? JSON.parse(JSON.stringify(v)) : v);
@@ -33,6 +33,7 @@ function build({ documents = [makeDoc(31)], approved = true, link = true } = {})
     case: { findUnique: jest.fn(async ({ where }) => clone(world.cases[where.serviceRequestId]) || null) },
     requestDocument: { findFirst: jest.fn(async ({ where }) => { const d = world.documents.get(where.id); return d && d.serviceRequestId === where.serviceRequestId ? { ...d } : null; }) },
     bitrixDealDocument: {
+      findMany: jest.fn(async ({ where }) => world.shares.filter((s) => s.dealLinkId === where.dealLinkId && s.sha256 === where.sha256).map((s) => ({ ...s }))),
       findFirst: jest.fn(async ({ where }) => { const found = world.shares.filter((s) => s.dealLinkId === where.dealLinkId && s.requestDocumentId === where.requestDocumentId).sort((a, b) => b.generation - a.generation)[0]; return found ? { ...found } : null; }),
       create: jest.fn(async ({ data }) => {
         if (world.shares.some((s) => s.dealLinkId === data.dealLinkId && s.requestDocumentId === data.requestDocumentId && s.generation === data.generation)) throw Object.assign(new Error('unique'), { code: 'P2002' });
@@ -147,7 +148,7 @@ describe('every ordering of the events works', () => {
     expect(await auto.autoShareDocument(31, ctx())).toMatchObject({ outcome: 'not_ready' });
     expect(world.writes).toBe(0);
     world.requests[61].reviewStatus = 'approved'; // the approval creates the Case and the Deal link in its own transaction
-    world.cases[61].bitrixDealLink = { id: 5, bitrixDealId: null };
+    world.cases[61].bitrixDealLink = { id: 5, caseId: 7, bitrixDealId: null };
     const result = await auto.afterRequestApproved(61, ctx());
     expect(result.results).toEqual([expect.objectContaining({ documentId: 31, outcome: 'shared' })]);
     expect(world.shares).toHaveLength(1);
@@ -159,7 +160,7 @@ describe('every ordering of the events works', () => {
   });
   test('Case AND Deal link BEFORE the scan: the scan-clean hook shares it', async () => {
     build();
-    world.cases[61].bitrixDealLink = { id: 5, bitrixDealId: '21958' }; // the Deal exists already
+    world.cases[61].bitrixDealLink = { id: 5, caseId: 7, bitrixDealId: '21958' }; // the Deal exists already
     expect(await auto.afterScanClean(31, ctx())).toMatchObject({ outcome: 'shared' });
     expect(world.shares).toHaveLength(1);
   });

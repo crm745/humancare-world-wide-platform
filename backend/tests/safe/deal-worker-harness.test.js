@@ -53,7 +53,7 @@ describe('the fake Bitrix24 API', () => {
     expect(await fake.createDeal({ TITLE: 'CASE-1' })).toEqual({ dealId: '9000000001' });
     expect(await fake.createDeal({ TITLE: 'CASE-2' })).toEqual({ dealId: '9000000002' });
     expect(await fake.findDealsByReference('CASE-1')).toEqual({ status: 'none', dealIds: [] });
-    expect(await fake.getDeal('9000000001')).toMatchObject({ status: 'uncertain' });
+    expect(await fake.getDeal('9000000001')).toMatchObject({ status: 'ok', deal: { ID: '9000000001', TITLE: 'CASE-1' } });
     expect(fake.calls.map((c) => c.method)).toEqual(['crm.deal.add', 'crm.deal.add', 'crm.deal.list', 'crm.deal.get']);
   });
 

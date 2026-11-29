@@ -38,6 +38,32 @@ function isPrivateCharterDealWorkerActive(env = process.env) {
   return isPrivateCharterDealEnabled(env) && env.PRIVATE_CHARTER_REVIEW_WORKFLOW === 'true';
 }
 
+// Commercial Air Ambulance Deal switches, one per service so Stretcher and Wheelchair are turned on independently. Only the NAMES and the reading
+// of the value live here; what else a Commercial service needs (master switch, supported profile) is decided in deal-services.js.
+// A bad Commercial setting is deliberately NOT part of bitrixConfigurationProblems below: it disables that one service and never stops a process.
+const COMMERCIAL_DEAL_FLAGS = Object.freeze({
+  commercialair_stretcher: 'BITRIX_COMMERCIAL_STRETCHER_DEAL_ENABLED',
+  commercialair_wheelchair: 'BITRIX_COMMERCIAL_WHEELCHAIR_DEAL_ENABLED',
+});
+
+// Commercial Air Ambulance (one service flow; Stretcher and Wheelchair are travel types) capability switches, independent of the Deal creation switches
+// above and of each other. Read like them: only exactly "true" is on. What else a capability needs is decided in deal-services.js.
+const COMMERCIAL_CAPABILITY_FLAGS = Object.freeze({
+  documents: 'BITRIX_COMMERCIAL_DOCUMENTS_ENABLED',
+  stage_sync: 'BITRIX_COMMERCIAL_STAGE_SYNC_ENABLED',
+  quotation: 'BITRIX_COMMERCIAL_QUOTATION_ENABLED',
+});
+
+// "on" only for exactly "true"; absent, empty or exactly "false" is "off"; anything else is "invalid" (off, and worth an alert).
+// A request kind with a Commercial Deal: no Lead is made for it, and its Deal records are written when it is saved, whatever its switch says.
+const isCommercialDealKey = (serviceKey) => typeof serviceKey === 'string' && Object.prototype.hasOwnProperty.call(COMMERCIAL_DEAL_FLAGS, serviceKey);
+
+function dealFlagState(name, env = process.env) {
+  const value = env[name];
+  if (value === 'true') return 'on';
+  return value === undefined || value === '' || value === 'false' ? 'off' : 'invalid';
+}
+
 // Quotation synchronization (Phase 1). A THIRD switch, OFF unless it says exactly BITRIX_QUOTATION_SYNC_ENABLED=true.
 // It only ever READS from Bitrix24 and stores the Deal's Quotation PDF as an unpublished draft; it needs everything the Deal
 // worker needs. While it is off, nothing is detected, queued, fetched or scanned.
@@ -145,6 +171,10 @@ module.exports = {
   isPrivateCharterDealRequested,
   isPrivateCharterDealEnabled,
   isPrivateCharterDealWorkerActive,
+  COMMERCIAL_DEAL_FLAGS,
+  COMMERCIAL_CAPABILITY_FLAGS,
+  dealFlagState,
+  isCommercialDealKey,
   isQuotationSyncRequested,
   isQuotationSyncActive,
   bitrixConfigurationProblems,

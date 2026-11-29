@@ -310,8 +310,12 @@ describe('secrets and the network', () => {
     });
     walk(src);
     // single-deal-detect.js only passes the explicit no-op (suppressedEnqueuePush) to the inbox.
+    // commercial-deal-detect.js (to the inbox) and commercial-quotation-stage.js (to the quotation publication path) likewise only pass suppressedEnqueuePush:
+    // these scoped Commercial runners queue no push deliveries.
     expect(callers.sort()).toEqual([
+      'modules/bitrix/commercial-deal-detect.js',
       'modules/bitrix/deal-inbox.service.js', 'modules/bitrix/single-deal-detect.js', 'modules/cases/case-stage-notice.js', 'modules/cases/cases.service.js', // case-stage-notice.js: the patient's stage notice (moved out of cases.service.js)
+      'modules/quotations/commercial-quotation-stage.js',
       'modules/quotations/quotation-auto-publish.service.js', 'modules/quotations/quotations.service.js',
     ]);
     // The legacy column is still WRITTEN by /auth/push-token and the old sender function still exists; no business event reads or sends through it.

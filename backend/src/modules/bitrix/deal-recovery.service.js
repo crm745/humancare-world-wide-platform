@@ -1,4 +1,4 @@
-// Manual recovery of a Private Charter Deal event that did not complete. Decided by a person (superadmin), recorded
+// Manual recovery of a Private Charter or Commercial (Stretcher / Wheelchair) Deal event that did not complete. Decided by a person (superadmin), recorded
 // in the append-only AuditLog, and designed so that it can never produce a second Deal for a Case:
 //
 //   mode "requeue"          the event FAILED BEFORE any Bitrix call (external_call_started_at is NULL: a mapping,
@@ -6,8 +6,9 @@
 //                           is not corrected the request is refused. A NEW event (new key) is written.
 //   mode "confirm_no_deal"  the event has call evidence (Bitrix refused definitively, or reconciliation ran its whole
 //                           waiting period without a match). Bitrix is searched again first: a Deal that exists is a
-//                           refusal (adopt it instead). The person attests, with a reason, that they also checked in
-//                           Bitrix. A NEW event (new key) is written.
+//                           refusal (adopt it instead). Commercial also needs a clean answer that there is no Deal (status
+//                           "none"), so an uncertain answer is refused. The person attests, with a reason, that they also
+//                           checked in Bitrix. A NEW event (new key) is written.
 //   mode "adopt_deal"       an ambiguous event in manual review. The person names the Bitrix Deal ID; Bitrix must
 //                           confirm that this Deal is in Category 38 and carries the exact Case reference. The event
 //                           is then completed and the link set, as reconciliation would have done.
@@ -29,7 +30,10 @@ const { assertDealEligible, DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, dealRecoveryIde
 const { DealMappingError } = require('./bitrix-deal');
 const { resolveProfile, eventProfileProblem, referenceFieldOf, PROFILE_TEST } = require('./bitrix-profiles');
 const { buildProfileDealFields, linkProfileProblem } = require('./bitrix-profile-runtime');
-const { MANUAL_REVIEW_PREFIX } = require('./deal-outbox.store');
+const { MANUAL_REVIEW_PREFIX, commercialDealEligibilityProblem } = require('./deal-outbox.store');
+const { isCommercialDealKey } = require('./bitrix-config');
+const { dealServiceFor, dealServiceStatus } = require('./deal-services');
+const { isGuardedRecord, e2eRecordProblem, e2eRunProblem, e2eDealProblem, needsAdoptionCheck, adoptionProblem } = require('./commercial-e2e-identity');
 
 const MODES = ['requeue', 'confirm_no_deal', 'adopt_deal'];
 const REASON_CODES = ['data_corrected', 'bitrix_issue_resolved', 'checked_in_bitrix', 'deal_found_in_bitrix'];
@@ -80,7 +84,7 @@ async function recoverDealEvent({ prisma, api, env = process.env, actor, caseId,
   // Read-only look first (no lock); everything is checked again under lock below.
   const first = await prisma.integrationOutbox.findUnique({ where: { id: eventId } });
   if (!first || first.eventType !== DEAL_CREATE_EVENT || first.caseId !== caseId) throw refuse(404, 'event_not_found', 'No such Deal event for this Case.');
-  const caseForReference = await prisma.case.findUnique({ where: { id: caseId }, select: { referenceNumber: true } });
+  const caseForReference = await prisma.case.findUnique({ where: { id: caseId }, select: { referenceNumber: true, serviceRequest: { select: { serviceKey: true, patientName: true } } } });
   if (!caseForReference) throw refuse(404, 'case_not_found', 'No such Case.');
   // Recovery works only in the profile the event was queued under (BITRIX_DEAL_PROFILE, no default): the lookup uses that profile's
   // category and reference field, so a Deal of the other pipeline can never be adopted or matched.
@@ -89,16 +93,42 @@ async function recoverDealEvent({ prisma, api, env = process.env, actor, caseId,
   if (!referenceFieldOf(active)) throw refuse(409, 'reference_field_not_configured', 'The configured Bitrix profile has no usable Case reference field.');
   if (eventProfileProblem(first.payload, active)) throw refuse(409, 'profile_mismatch', 'This event belongs to a different Bitrix profile than the one configured.');
 
+  // A Commercial event is handled only while its own service is switched on and usable: otherwise Bitrix is not contacted and nothing is written.
+  const serviceKey = caseForReference.serviceRequest ? caseForReference.serviceRequest.serviceKey : null;
+  if (isCommercialDealKey(serviceKey) && !dealServiceStatus(serviceKey, env).active) {
+    throw refuse(409, 'service_not_active', 'The Bitrix Deal integration of this service is not switched on.');
+  }
+
   // Bitrix is read BEFORE the transaction (never inside one).
   let found = null;
   if (mode !== 'requeue') {
-    found = await api.findDealsByReference(caseForReference.referenceNumber, active.name === PROFILE_TEST ? { env } : { env, profile: active });
+    // A Commercial lookup names its service, so the API checks that service's switch and not Private Charter's.
+    const options = { env, ...(isCommercialDealKey(serviceKey) && { serviceKey }) };
+    found = await api.findDealsByReference(caseForReference.referenceNumber, active.name === PROFILE_TEST ? options : { ...options, profile: active });
     const exists = found.status === 'single' || found.status === 'multiple';
-    if (mode === 'confirm_no_deal' && exists) {
-      throw refuse(409, 'deal_exists_in_bitrix', 'Bitrix already has a Deal with this reference. Adopt it instead of creating another.');
+    if (mode === 'confirm_no_deal' && (isCommercialDealKey(serviceKey) ? found.status !== 'none' : exists)) {
+      if (exists) throw refuse(409, 'deal_exists_in_bitrix', 'Bitrix already has a Deal with this reference. Adopt it instead of creating another.');
+      throw refuse(409, 'lookup_not_conclusive', 'Bitrix did not confirm that no Deal exists for this reference. Nothing was done; try again later.');
     }
     if (mode === 'adopt_deal' && !(exists && found.dealIds.includes(dealId))) {
       throw refuse(409, 'deal_not_confirmed', 'Bitrix did not confirm this Deal for the Case reference.');
+    }
+    // Configured production, a real patient: a development E2E Deal with this reference is never adopted, and an unreadable Deal is not adopted either.
+    if (mode === 'adopt_deal' && needsAdoptionCheck(caseForReference.serviceRequest, env)) {
+      let read = null;
+      try { read = await api.getDeal(dealId, options); } catch { /* handled as unreadable */ }
+      const problem = !read || read.status !== 'ok' ? 'deal_unreadable' : adoptionProblem(read.deal, dealId);
+      if (problem) throw refuse(409, 'deal_not_confirmed', `Bitrix did not confirm that this Deal may be adopted (${problem}).`);
+    }
+    // A guarded Commercial E2E record (commercial-e2e-identity.js): the reference alone never authorizes adoption.
+    if (mode === 'adopt_deal' && isGuardedRecord(caseForReference.serviceRequest, env)) {
+      let problem = found.status === 'single' ? await e2eRunProblem(prisma, caseForReference.serviceRequest, env) : 'e2e_reference_ambiguous';
+      if (!problem) {
+        const read = await api.getDeal(dealId, options);
+        problem = read.status !== 'ok' ? 'e2e_deal_unreadable'
+          : e2eDealProblem({ request: caseForReference.serviceRequest, reference: caseForReference.referenceNumber, dealId, deal: read.deal, env });
+      }
+      if (problem) throw refuse(409, 'e2e_identity_not_verified', `This Deal is not verified as this test run's Deal (${problem}).`);
     }
   }
 
@@ -118,11 +148,19 @@ async function recoverDealEvent({ prisma, api, env = process.env, actor, caseId,
     }
 
     const caseRecord = await tx.case.findUnique({ where: { id: caseId }, include: { serviceRequest: true, bitrixDealLink: true } });
+    const request = caseRecord && caseRecord.serviceRequest;
+    const commercial = isCommercialDealKey(request && request.serviceKey);
+    // The service whose switch was checked before Bitrix was read must still be the Case's service.
+    if (commercial && request.serviceKey !== serviceKey) throw refuse(409, 'event_changed', 'The Case changed; nothing was done.');
     try {
-      assertDealEligible(caseRecord, caseRecord && caseRecord.serviceRequest);
+      if (!commercial) assertDealEligible(caseRecord, request);
+      // Adopting links a Deal that already exists, so a closed Case does not stop it; the modes that lead to a new Deal refuse a closed Case.
+      else if (commercialDealEligibilityProblem(caseRecord, request, { allowClosed: mode === 'adopt_deal' })) throw new Error('not eligible');
     } catch {
       throw refuse(409, 'not_eligible', 'The Case is not eligible for a Bitrix Deal.');
     }
+    // The record verified against Bitrix must still be the same under the lock.
+    if (mode === 'adopt_deal' && e2eRecordProblem(request, env)) throw refuse(409, 'event_changed', 'The Case changed; nothing was done.');
     const link = caseRecord.bitrixDealLink;
     if (!link) throw refuse(409, 'deal_link_missing', 'The Case has no Deal link.');
     if (linkProfileProblem(link, active)) throw refuse(409, 'profile_mismatch', 'The Case\'s Deal link belongs to a different Bitrix profile.');
@@ -173,7 +211,8 @@ async function recoverDealEvent({ prisma, api, env = process.env, actor, caseId,
 
     // The original problem must be gone: the CURRENT Case data must now map to a valid Deal.
     try {
-      buildProfileDealFields(active, caseRecord, caseRecord.serviceRequest);
+      const buildFields = commercial ? dealServiceFor(request.serviceKey).buildFields : buildProfileDealFields;
+      buildFields(active, caseRecord, request);
     } catch (err) {
       if (err instanceof DealMappingError) throw refuse(422, 'not_corrected', `The Case data still cannot be sent (${err.code}). Correct it first.`);
       throw err;

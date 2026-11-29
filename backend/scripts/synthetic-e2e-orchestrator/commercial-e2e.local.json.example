@@ -1,0 +1,10 @@
+{
+  "testBucket": "your-dedicated-e2e-test-bucket",
+  "testRegion": "ap-south-1",
+  "paymentsEnvironmentId": "e2e-local",
+  "tunnel": { "type": "quick", "publicUrl": "https://replace-me.trycloudflare.com/" },
+  "backupFile": "C:/path/outside/this/repository/humancare_dev.sql",
+  "backupRestoreVerified": false,
+  "attachAdminId": 0,
+  "autoPublishAdminId": 0
+}

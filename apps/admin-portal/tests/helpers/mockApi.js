@@ -209,6 +209,23 @@ async function installMockApi(context, initial = {}) {
     }
     const wait = (ms) => (ms ? new Promise((resolve) => setTimeout(resolve, ms)) : null);
 
+    // ---- Commercial Case documents (commercial-case-documents.js): only a Case with `commercialSource`, only a document marked downloadable.
+    const caseFile = /^\/admin\/cases\/([^/]+)\/documents\/(\d+)\/file$/.exec(pathname);
+    if (caseFile && req.method() === 'GET') {
+      await wait(state.fileDelayMs);
+      const forced = state.fileResponses[caseFile[2]];
+      if (forced) return route.fulfill(json(forced.status, forced.body));
+      const record = Object.values(state.caseDetails).find((c) => String(c.id) === caseFile[1]);
+      const document = record?.commercialSource && record.documents.find((d) => String(d.id) === caseFile[2]);
+      if (!document) return route.fulfill(json(404, { error: 'Document not found' }));
+      if (!document.downloadable) return route.fulfill(json(409, { error: 'This document cannot be opened: it has not passed a virus scan.', code: 'document_not_clean' }));
+      return route.fulfill({
+        status: 200,
+        headers: { ...CORS, 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${document.name}"` },
+        body: state.fileContent,
+      });
+    }
+
     // ---- Operations quotations: the server's rules (quotations.service.js), in the same order, over `state.quotations`.
     const quotationList = /^\/admin\/cases\/([^/]+)\/quotations$/.exec(pathname);
     const quotationAction = /^\/admin\/quotations\/(\d+)\/(file|confirm|publish|withdraw|new-version)$/.exec(pathname);
@@ -491,7 +508,9 @@ async function installMockApi(context, initial = {}) {
       if (state.detailDelayMs) await new Promise((resolve) => setTimeout(resolve, state.detailDelayMs));
       if (state.detailStatus !== 200) return route.fulfill(json(state.detailStatus, { error: 'Could not load the request.' }));
       const found = state.details[detail[1]];
-      if (!found) return route.fulfill(json(404, { error: 'Request not found' }));
+      // Like the server: a Commercial Stretcher / Wheelchair request has no review status, so the review API does not find it.
+      const outsideReview = found && /^commercialair_(stretcher|wheelchair)$/.test(found.serviceKey ?? '') && found.reviewStatus == null;
+      if (!found || outsideReview) return route.fulfill(json(404, { error: 'Request not found' }));
       return route.fulfill(json(200, { request: found }));
     }
     if (pathname === '/admin/requests') {

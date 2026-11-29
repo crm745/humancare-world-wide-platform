@@ -25,6 +25,8 @@ try {
   console.error(err.message);
   process.exit(1);
 }
+// A bad Commercial Deal switch only disables that service: alerted, never fatal.
+require('./modules/bitrix/deal-services').reportCommercialDealConfiguration();
 
 // Per-device sessions need the regenerated Prisma client: production refuses to start without it; development warns and keeps issuing legacy tokens.
 try {
@@ -37,9 +39,14 @@ try {
 // This process only serves HTTP. Scheduled jobs (Bitrix retry, security-log cleanup) run in
 // the separate worker — see worker.js and src/jobs.
 const port = process.env.PORT ? Number(process.env.PORT) : 4000;
-const server = app.listen(port, () => {
+// A host is given only for the Commercial E2E profile (127.0.0.1, common/net/listen-host.js); every other start listens exactly as before.
+const host = require('./common/net/listen-host').resolveListenHost(process.env);
+const onListening = () => {
   console.log(`HumanCare backend listening on http://localhost:${port}`);
-});
+};
+const server = host ? app.listen(port, host, onListening) : app.listen(port, onListening);
+// Exported so the Commercial E2E entry can read the address actually bound.
+module.exports = { server };
 
 // The city data for Private Charter must be refreshed every 90 days (refused after 180): this logs a
 // reminder at start-up when it is due. It never blocks or stops the server.

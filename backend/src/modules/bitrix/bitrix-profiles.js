@@ -44,6 +44,7 @@ const TEST_PROFILE = Object.freeze({
 //   patientVisible  false for every actual stage: NO patient notification is sent for Activate or Case Completed (or any other) until separately approved
 // "Activate" keeps its Bitrix label. Junk, Deal lost and Duplicate are NOT workflow stages: they carry no HumanCare meaning here and are
 // quarantined by lookupActualStage (a lost Deal is not mapped to "cancelled": no lost-reason mapping has been approved for this pipeline).
+// ACTUAL_STAGES is Private Charter's table. Commercial Airlines reads the same pipeline through COMMERCIAL_STAGES below.
 const ACTUAL_STAGES = Object.freeze({
   NEW: Object.freeze({ label: 'Enquiry', workflow: true, key: 'patient_details', status: 'submitted', mobileLabel: 'Request Received', patientVisible: false }),
   UC_R55CKV: Object.freeze({ label: 'Quoted', workflow: true, key: 'quotation_ready', status: null, mobileLabel: 'Quotation Ready', patientVisible: false }),
@@ -58,6 +59,34 @@ const ACTUAL_STAGES = Object.freeze({
   LOSE: Object.freeze({ label: 'Deal lost', workflow: false }),
   UC_ZSJGIL: Object.freeze({ label: 'Duplicate', workflow: false }),
 });
+
+// Commercial Airlines (Stretcher / Wheelchair). It differs from the table above in three ways:
+//   rank       the order of the workflow stages: synchronization only moves forward (skipping ahead is allowed)
+//   Confirmed  is NOT proof of payment: its stage key is deliberately not "payment_confirmed"
+//   Invoice    an intermediate stage between Activate and completion: it neither confirms a payment nor completes the Case
+const ranked = (id, rank, changes = {}) => Object.freeze({ ...ACTUAL_STAGES[id], ...changes, rank });
+const COMMERCIAL_STAGES = Object.freeze({
+  NEW: ranked('NEW', 0),
+  UC_R55CKV: ranked('UC_R55CKV', 1),
+  UC_9E9NRI: ranked('UC_9E9NRI', 2, { key: 'confirmed', mobileLabel: 'Confirmed' }),
+  UC_HS6O2F: ranked('UC_HS6O2F', 3),
+  UC_VVQPQB: Object.freeze({ label: 'Invoice', workflow: true, rank: 4, key: 'invoice', status: null, mobileLabel: 'Invoice', patientVisible: false }),
+  WON: ranked('WON', 5),
+  UC_CFXC9U: ACTUAL_STAGES.UC_CFXC9U,
+  LOSE: ACTUAL_STAGES.LOSE,
+  UC_ZSJGIL: ACTUAL_STAGES.UC_ZSJGIL,
+});
+
+const ACTUAL_STAGE_LOST = 'LOSE';
+
+// Commercial only. The position of a Bitrix stage id, or of a stored Case stage key, in the workflow. -1 = not one of the workflow stages.
+// "payment_confirmed" is the key earlier synchronizations wrote for "Confirmed".
+const commercialStageRank = (stageId) => (Object.prototype.hasOwnProperty.call(COMMERCIAL_STAGES, stageId) && COMMERCIAL_STAGES[stageId].workflow ? COMMERCIAL_STAGES[stageId].rank : -1);
+const commercialKeyRank = (key) => {
+  if (key === 'payment_confirmed') return COMMERCIAL_STAGES.UC_9E9NRI.rank;
+  const entry = Object.values(COMMERCIAL_STAGES).find((stage) => stage.workflow && stage.key === key);
+  return entry ? entry.rank : -1;
+};
 
 // Private Charter application fields (Deal user fields) in the actual portal.
 const ACTUAL_FIELD = Object.freeze({
@@ -160,10 +189,10 @@ function eventProfileProblem(payload, active) {
 //   stage_missing  no stage id at all
 //   non_workflow_stage  Junk, Deal lost or Duplicate
 //   unknown_stage  any other id (including every test-pipeline id such as "C38:NEW")
-function lookupActualStage(stageId) {
+function lookupActualStage(stageId, stages = ACTUAL_STAGES) {
   if (typeof stageId !== 'string' || stageId === '') return { ok: false, code: 'stage_missing' };
-  if (!Object.prototype.hasOwnProperty.call(ACTUAL_STAGES, stageId)) return { ok: false, code: 'unknown_stage' };
-  const entry = ACTUAL_STAGES[stageId];
+  if (!Object.prototype.hasOwnProperty.call(stages, stageId)) return { ok: false, code: 'unknown_stage' };
+  const entry = stages[stageId];
   if (!entry.workflow) return { ok: false, code: 'non_workflow_stage' };
   return { ok: true, entry };
 }
@@ -186,7 +215,7 @@ function assertDisjoint() {
 assertDisjoint();
 
 module.exports = {
-  PROFILE_TEST, PROFILE_ACTUAL, PROFILES, TEST_PROFILE, ACTUAL_PROFILE, ACTUAL_STAGES, ACTUAL_FIELD, ACTUAL_QUOTATION_FIELD, quotationFieldsOf, quotationFieldsForProfile, ACTUAL_OPTIONS,
+  PROFILE_TEST, PROFILE_ACTUAL, PROFILES, TEST_PROFILE, ACTUAL_PROFILE, ACTUAL_STAGES, COMMERCIAL_STAGES, ACTUAL_FIELD, ACTUAL_QUOTATION_FIELD, quotationFieldsOf, quotationFieldsForProfile, ACTUAL_OPTIONS,
   ACTUAL_CRITICAL_LEVEL_MULTIPLE,
-  lookupActualStage, documentsConfig, referenceFieldOf, activeProfileName, resolveProfile, profileForCategory, stampProfile, eventProfileProblem, assertDisjoint,
+  lookupActualStage, ACTUAL_STAGE_LOST, commercialStageRank, commercialKeyRank, documentsConfig, referenceFieldOf, activeProfileName, resolveProfile, profileForCategory, stampProfile, eventProfileProblem, assertDisjoint,
 };

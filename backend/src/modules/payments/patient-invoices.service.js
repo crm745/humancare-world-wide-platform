@@ -14,6 +14,7 @@ const store = require('./payment-orders.store');
 const orders = require('./payment-orders.service');
 const { isPaymentsEnabled, credentialProblem } = require('./razorpay-config');
 const { toThousandths, formatAmount } = require('./payment-money');
+const { partialPaymentAllowed } = require('./partial-payment-authority');
 
 // Exact decimal text of an amount: the currency's own form (INR "1500.00"), else the exact database form ("1500.001"); never rounded.
 function amountText(thousandths, currency) {
@@ -57,7 +58,7 @@ function invoiceView(invoice, payments, { now = new Date(), env = process.env } 
     issueDate: dateOnly(invoice.issueDate),
     dueDate: dateOnly(invoice.dueDate),
     quotationVersion: invoice.quotation && invoice.quotation.versionNumber != null ? invoice.quotation.versionNumber : null, // the accepted quotation version this invoice belongs to
-    allowPartialPayment: invoice.allowPartialPayment === true,
+    allowPartialPayment: partialPaymentAllowed(invoice),
     paid: amountText(paid, invoice.currency),
     balance: amountText(balance, invoice.currency),
     payable: payableReason === null,

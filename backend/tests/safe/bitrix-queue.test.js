@@ -125,12 +125,14 @@ describe('the eight service queues', () => {
     expect(Object.isFrozen(SERVICE_QUEUES)).toBe(true);
   });
 
-  test('Private Charter lives under Air Ambulance (it is a request kind, not a service); that is the only active queue, on the actual profile', () => {
+  test('Private Charter and Commercial live under Air Ambulance (they are request kinds, not services); that is the only active queue, on the actual profile', () => {
     expect(PRIVATE_CHARTER_QUEUE).toBe('air_ambulance');
     expect(Object.values(SERVICE_QUEUES).filter((q) => q.active).map((q) => q.slug)).toEqual(['air_ambulance']);
-    expect(SERVICE_QUEUES.air_ambulance).toMatchObject({ requestKeys: ['privatecharter'], profile: 'actual', outboxEventTypes: ['bitrix.deal.create'], approval: 'review' });
+    expect(SERVICE_QUEUES.air_ambulance).toMatchObject({ requestKeys: ['privatecharter', 'commercialair_stretcher', 'commercialair_wheelchair'], profile: 'actual', outboxEventTypes: ['bitrix.deal.create'], approval: 'review' });
     expect(queueForRequestKey('privatecharter').slug).toBe('air_ambulance');
-    expect(queueForRequestKey('commercialair')).toBeNull(); // Commercial Charter is deliberately not mapped
+    expect(queueForRequestKey('commercialair_stretcher').slug).toBe('air_ambulance');
+    expect(queueForRequestKey('commercialair_wheelchair').slug).toBe('air_ambulance');
+    expect(queueForRequestKey('commercialair')).toBeNull(); // the bare key of older builds has no travel type
     expect(serviceQueue('privatecharter')).toBeNull(); // it is not a queue of its own
     expect(serviceQueue('__proto__')).toBeNull();
   });

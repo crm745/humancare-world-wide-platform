@@ -35,6 +35,12 @@ function parseArgs(argv) {
     else if (a === '--cleanup') o.cleanup = argv[++i];
     else if (a === '--apply') o.apply = true;
     else if (a === '--gate-only') o.gateOnly = true;
+    // Commercial Airlines (commercial/run.js). Without these options the Private Charter run is exactly what it was.
+    else if (['--travel-type', '--resume-deal', '--resume-run', '--cleanup-record', '--confirm'].includes(a)) {
+      const value = argv[++i];
+      if (!value || value.startsWith('--')) throw new Error(`${a} needs a value`);
+      o[a.slice(2).replace(/-(\w)/g, (_m, c) => c.toUpperCase())] = value;
+    }
     else if (a === '--reuse-web-build') {
       o.reuseWebBuild = argv[++i];
       if (!o.reuseWebBuild || o.reuseWebBuild.startsWith('--')) throw new Error('--reuse-web-build needs a directory');
@@ -74,6 +80,9 @@ async function main() {
   const { createPolicy } = require('./egressPolicy');
   const egressGuard = require('./egressGuard');
   const processManager = require('./processManager');
+
+  // Commercial Airlines has its own sequence; it never loads backend/.env into this process.
+  if (opts.travelType || opts.resumeDeal || opts.resumeRun || opts.cleanupRecord) return require('./commercial/run').main(opts, { runsDir: RUNS_DIR, locksDir: LOCKS_DIR, loadPhonePool });
 
   if (opts.recover) {
     const processGuard = require('./processGuard');
@@ -303,8 +312,9 @@ async function orchestrate(prisma, opts, context, overrides = {}) {
   return { exitCode: report.overallOutcome === 'passed' ? 0 : 1, report, runId };
 }
 
+// Assigned before main() starts: commercial/run.js requires this module back while main() is running.
+module.exports = { parseArgs, loadPhonePool, orchestrate, runGateOnly, resolvePortalAddresses, RUNS_DIR };
+
 if (require.main === module) {
   main().then((code) => process.exit(typeof code === 'object' ? code.exitCode : code), (err) => { console.error(`fatal: ${err.message}`); process.exit(2); });
 }
-
-module.exports = { parseArgs, loadPhonePool, orchestrate, runGateOnly, resolvePortalAddresses, RUNS_DIR };

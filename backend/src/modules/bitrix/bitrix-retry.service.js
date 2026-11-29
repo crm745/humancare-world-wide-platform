@@ -9,7 +9,7 @@
 const { prisma } = require('../../db/prisma');
 const { createLead, sendMedicalReportToBitrix } = require('./bitrix.service');
 const { leadInputFromRequest, leadInputFromCase, commentWithReports } = require('./bitrix-lead');
-const { isBitrixSyncEnabled, isPrivateCharterDealRequested } = require('./bitrix-config');
+const { isBitrixSyncEnabled, isPrivateCharterDealRequested, COMMERCIAL_DEAL_FLAGS } = require('./bitrix-config');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { isScanClean } = require('../documents/document-scan');
 
@@ -32,16 +32,22 @@ const pendingWhere = (now = Date.now()) => ({
 // matches NULL, so an older request without a service key would silently drop out of the sweep without the first branch.
 const NOT_PRIVATE_CHARTER = { OR: [{ serviceKey: null }, { serviceKey: { not: PRIVATE_CHARTER_KEY } }] };
 
-// Requests: skip Private Charter ones when the Deal switch is on; otherwise exactly the original filter.
+// A Commercial request that has a Deal link belongs to the Deal workflow and never gets a Lead, whatever any switch says. A Commercial request
+// WITHOUT a link is a historical one: its failed Lead is still retried. Corporate Cases (no service request) always stay in.
+const NOT_COMMERCIAL = { OR: [{ serviceKey: null }, { serviceKey: { notIn: Object.keys(COMMERCIAL_DEAL_FLAGS) } }] };
+const REQUEST_WITHOUT_COMMERCIAL_DEAL = { OR: [...NOT_COMMERCIAL.OR, { case: { is: null } }, { case: { is: { bitrixDealLink: { is: null } } } }] };
+const CASE_WITHOUT_COMMERCIAL_DEAL = { OR: [{ serviceRequestId: null }, { bitrixDealLink: { is: null } }, { serviceRequest: { is: NOT_COMMERCIAL } }] };
+
+// Requests: always without Commercial Deal ones; Private Charter ones are skipped too when the Deal switch is on.
 const requestSweepWhere = (now) => {
-  const where = pendingWhere(now);
+  const where = { ...pendingWhere(now), AND: [REQUEST_WITHOUT_COMMERCIAL_DEAL] };
   return isPrivateCharterDealRequested() ? { ...where, ...NOT_PRIVATE_CHARTER } : where;
 };
 
-// Cases: Corporate Cases (no service request) always stay in; a Case whose service request is Private Charter
+// Cases: Corporate Cases (no service request) always stay in; a Commercial Case with a Deal link is skipped; a Case whose service request is Private Charter
 // is skipped when the Deal switch is on; Cases of every other service stay in.
 const caseSweepWhere = (now) => {
-  const where = pendingWhere(now);
+  const where = { ...pendingWhere(now), AND: [CASE_WITHOUT_COMMERCIAL_DEAL] };
   if (!isPrivateCharterDealRequested()) return where;
   return { ...where, OR: [{ serviceRequestId: null }, { serviceRequest: { is: NOT_PRIVATE_CHARTER } }] };
 };

@@ -16,8 +16,11 @@ const { ENV_EVIDENCE } = require('./egressEvidence');
 
 const role = process.env.HC_EGRESS_ROLE;
 try {
-  if (role !== 'api' && role !== 'worker') throw new Error('HC_EGRESS_ROLE must be "api" or "worker"');
-  const guard = install({ role, policy: policyFromEnv(process.env), evidenceFile: process.env[ENV_EVIDENCE] || null });
+  if (role !== 'api' && role !== 'worker' && role !== 'step') throw new Error('HC_EGRESS_ROLE must be "api", "worker" or "step"');
+  const policy = policyFromEnv(process.env);
+  // A one-time stage, and the Commercial API, exist only with an allow-list: without it they do not start.
+  if ((role === 'step' || process.env.HC_E2E_PROFILE === 'commercial') && !policy.allowOnlyHosts()) throw new Error('an allow-list egress policy is required');
+  const guard = install({ role, policy, evidenceFile: process.env[ENV_EVIDENCE] || null });
   guard.selfTestPromise.then((result) => {
     if (result && !result.ok) {
       console.error('[egressGuard] self-test failed; terminating this process.');

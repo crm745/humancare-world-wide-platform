@@ -463,6 +463,7 @@ async function uploadRequestDocument(req, res, next) {
               fileSizeBytes: stored.size,
               clientUploadId,
               scan,
+              uploadedByUserId: req.user.id, // the authenticated patient; the request was loaded for this user above
             }),
           };
         });

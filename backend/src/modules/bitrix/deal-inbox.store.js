@@ -17,8 +17,11 @@ function cleanCode(text) {
 }
 
 // `profile` is the active Bitrix profile name. An event belongs to the profile of the Deal link it names; an event for a Deal that has no
-// link (yet) reads as a test-pipeline event, so the actual profile only ever sees Deals that are linked to it. With no profile, nothing is offered.
-async function findDueIds(db, limit, profile = null) {
+// link (yet) reads as a test-pipeline event, so the actual profile only ever sees Deals that are linked to it: there an unlinked one stays "received",
+// untouched, until a link carries its Deal ID (the count of waiting events: deal-review.js waitingEventSummary). With no profile, nothing is offered.
+// `excluded` (up to three service keys) are services that are switched off: their linked events are not offered, so they wait untouched.
+async function findDueIds(db, limit, profile = null, excluded = []) {
+  const [first = '-', second = '-', third = '-'] = excluded;
   const rows = await db.$queryRaw`
     SELECT i.id AS id FROM integration_inbox i
     LEFT JOIN bitrix_deal_links l ON l.bitrix_deal_id = i.entity_id
@@ -26,6 +29,8 @@ async function findDueIds(db, limit, profile = null) {
       AND i.next_attempt_at <= UTC_TIMESTAMP(3)
       AND (i.locked_until IS NULL OR i.locked_until <= UTC_TIMESTAMP(3))
       AND COALESCE(l.profile, 'test') = ${profile}
+      AND COALESCE((SELECT sr.service_key FROM cases c JOIN service_requests sr ON sr.id = c.service_request_id WHERE c.id = l.case_id), '')
+        NOT IN (${first}, ${second}, ${third})
     ORDER BY i.id
     LIMIT ${limit}`;
   return rows.map((row) => Number(row.id));

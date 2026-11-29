@@ -4,7 +4,8 @@ const { prisma } = require('../../db/prisma');
 const { createLead, sendMedicalReportToBitrix } = require('../bitrix/bitrix.service');
 const { leadInputFromRequest, commentWithReports } = require('../bitrix/bitrix-lead');
 const { isScanClean } = require('../documents/document-scan');
-const { isBitrixSyncEnabled, isPrivateCharterDealRequested } = require('../bitrix/bitrix-config');
+const { isBitrixSyncEnabled, isPrivateCharterDealRequested, isCommercialDealKey } = require('../bitrix/bitrix-config');
+const { enqueueCommercialDealCreation } = require('../bitrix/deal-outbox');
 const { URGENCY_TO_CASE, PRIVATE_CHARTER_KEY, isCommercialAirKey, isGroundKey, usesCriticalLevelPage, criticalLevelColumn } = require('../../common/constants/request.constants');
 const { isRequestReviewEnabled, PATIENT_DOCUMENT_SELECT } = require('../request-review/request-review.config');
 const { createReviewRequest } = require('../request-review/request-review.service');
@@ -70,6 +71,7 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
     oxygenFlowLpm,
   } = data;
 
+  // A Commercial Stretcher / Wheelchair request also gets its Deal link and "bitrix.deal.create" event in the same transaction (database rows only).
   // Request, reference number, Case and first stage event are saved TOGETHER or not at all: a failure part-way leaves no request without its Case (and, with a key, no
   // half-saved submission that a retry would then be handed back). Nothing outside the database happens inside the transaction.
   let request;
@@ -173,6 +175,7 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
       await tx.caseStageEvent.create({
         data: { caseId: newCase.id, stage: 'submitted', note: 'Request received from patient app.' },
       });
+      if (isCommercialDealKey(request.serviceKey)) await enqueueCommercialDealCreation(tx, newCase, request);
       return request;
     });
   } catch (err) {
@@ -184,6 +187,8 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
     throw err;
   }
 
+  // Commercial Stretcher / Wheelchair use the Deal workflow (recorded above): never a Lead, so nothing to retry either.
+  if (isCommercialDealKey(serviceKey)) return request;
   // Bitrix24 is best-effort: a CRM hiccup must never fail the patient's submission,
   // which has already been saved above by this point. While the switch is off nothing
   // is sent and nothing is recorded as failed (see bitrix-config.js).
@@ -267,6 +272,9 @@ async function findRequestByClientRequestId(userId, clientRequestId) {
   return findOwnedByClientRequestId(prisma, userId, clientRequestId);
 }
 
+// Only whether a current quotation was accepted (request-response.js turns it into a yes/no; no quotation is ever sent with a request).
+const ACCEPTED_QUOTATION = { where: { status: 'accepted', supersededAt: null }, select: { status: true, supersededAt: true } };
+
 async function listRequestsForUser(userId, { status } = {}) {
   const where = { userId };
   if (status && status !== 'all') {
@@ -282,7 +290,7 @@ async function listRequestsForUser(userId, { status } = {}) {
   return prisma.serviceRequest.findMany({
     where,
     orderBy: { createdAt: 'desc' },
-    include: { case: { select: { status: true, bitrixDealLink: { select: { profile: true } }, stageEvents: { select: { stage: true } } } } },
+    include: { case: { select: { status: true, bitrixDealLink: { select: { profile: true } }, stageEvents: { select: { stage: true } }, quotations: ACCEPTED_QUOTATION } } },
   });
 }
 
@@ -295,6 +303,8 @@ async function getRequestForUser(userId, id) {
           stageEvents: { orderBy: { occurredAt: 'asc' } },
           // Only the Deal link's profile, to decide how the request is tracked (never sent as such: see request-response.js).
           bitrixDealLink: { select: { profile: true } },
+          // For Commercial Airlines tracking only (never sent as such: see request-response.js).
+          quotations: ACCEPTED_QUOTATION,
           documents: { select: { ...SAFE_DOCUMENT_SELECT, clientUploadId: true } },
           // What an Admin has asked the patient for after the approval (safe fields only).
           documentRequests: { where: { status: 'open' }, select: { id: true, description: true, reason: true, createdAt: true }, orderBy: { id: 'asc' } },

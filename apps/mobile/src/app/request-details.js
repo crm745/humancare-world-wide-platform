@@ -27,6 +27,7 @@ import { DocumentRow, Medical, PatientGrid, Trip } from '../components/request/D
 import DocumentHistory from '../components/request/DocumentHistory';
 import InvoicesSection from '../components/request/InvoicesSection';
 import QuotationSection from '../components/request/QuotationSection';
+import { hasQuotationFeature } from '../lib/quotationView';
 import ReviewBanner from '../components/request/ReviewBanner';
 import { C, Card, FONT, Section, StatusLayout, WRAP } from '../components/request/DetailsParts';
 import { COLORS } from '../theme/colors';
@@ -206,8 +207,8 @@ export default function RequestDetails() {
 
           <Medical medical={view.medical} t={t} />
 
-          {/* The patient's quotation (Private Charter): view the PDF, accept or reject. Hides itself when the server says there is none. */}
-          {request.serviceKey === 'privatecharter' ? <QuotationSection request={request} onChanged={reload} className="" /> : null}
+          {/* The patient's quotation (Private Charter and Commercial): view the PDF, accept or reject. Hides itself when the server says there is none. */}
+          {hasQuotationFeature(request.serviceKey) ? <QuotationSection request={request} onChanged={reload} className="" /> : null}
           <InvoicesSection request={request} onChanged={reload} className="" />
 
           {view.showDocuments ? (

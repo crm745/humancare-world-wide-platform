@@ -1,8 +1,15 @@
 // The Bitrix24 Deal worker: delivers "bitrix.deal.create" events from IntegrationOutbox, one Deal per Case in
 // Category 38. Follows the approved M6 design (see deal-outbox.store.js for the SQL, the lease and the fence).
 //
-// SWITCHES: it does nothing at all (no recovery, no claim, no call) unless BITRIX_SYNC_ENABLED,
-// BITRIX_PRIVATE_CHARTER_DEAL_ENABLED and PRIVATE_CHARTER_REVIEW_WORKFLOW are all exactly "true".
+// SERVICES AND SWITCHES (deal-services.js). Each Deal service is decided on its own settings:
+//   Private Charter    BITRIX_SYNC_ENABLED, BITRIX_PRIVATE_CHARTER_DEAL_ENABLED and PRIVATE_CHARTER_REVIEW_WORKFLOW all exactly "true".
+//   Commercial Stretcher / Wheelchair (Category 0)    BITRIX_SYNC_ENABLED, the service's own flag and BITRIX_DEAL_PROFILE "actual".
+// With no active service it does nothing at all (no recovery, no claim, no call). A service that is not active has no event selected or claimed:
+// its events stay pending. A scoped pass (test tooling and the single-event dispatch) serves ONE service: Private Charter, or, when the scope names
+// a Commercial serviceKey AND exact event ids, that Commercial service alone.
+//
+// FAIRNESS: every active service gets its OWN candidate batches (BATCH_SIZE per status), Private Charter first, so one service's backlog or
+// failure never takes another's place. One queue, rate limiter and circuit breaker are shared; an open circuit stops the whole pass.
 //
 // PER EVENT
 //   pending event, no earlier call  -> build the payload (a mapping problem is a definitive failure, nothing
@@ -23,13 +30,17 @@
 const os = require('os');
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isPrivateCharterDealWorkerActive } = require('./bitrix-config');
+const { isPrivateCharterDealWorkerActive, isCommercialDealKey, COMMERCIAL_DEAL_FLAGS } = require('./bitrix-config');
+const { dealServiceFor, dealServiceStatus } = require('./deal-services');
+const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { assertDealEligible, assertDealCreationAllowed } = require('./deal-outbox');
+const { testMarkerProblem, isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
 const { DealMappingError } = require('./bitrix-deal');
-const { resolveProfile, eventProfileProblem, activeProfileName, referenceFieldOf, PROFILE_TEST } = require('./bitrix-profiles');
-const { buildProfileDealFields, linkProfileProblem } = require('./bitrix-profile-runtime');
+const { resolveProfile, eventProfileProblem, activeProfileName, referenceFieldOf, PROFILE_TEST, PROFILE_ACTUAL } = require('./bitrix-profiles');
+const { linkProfileProblem } = require('./bitrix-profile-runtime');
 const bitrixDealApi = require('./bitrix-deal.api');
 const defaultStore = require('./deal-outbox.store');
+const { commercialDealEligibilityProblem } = defaultStore;
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { reportDealFailures } = require('./deal-failure-alerts');
 const { gatewayForPass, classifyCallError } = require('./queue/dispatcher');
@@ -39,7 +50,9 @@ const { backoffSeconds } = require('./queue/backoff');
 const LEASE_SECONDS = 120; // well above the 15 s request timeout
 const MIN_LEASE_LEFT_BEFORE_CALL_SECONDS = bitrixDealApi.REQUEST_TIMEOUT_MS / 1000 + 30;
 const MAX_CLAIMS_BEFORE_ANY_CALL = 10;
-const BATCH_SIZE = 5;
+const BATCH_SIZE = 5; // per service and per status
+// Commercial only: reconciliation of ONE service stops for the pass after this many lookups in a row that gave no usable answer. Each service counts its own.
+const MAX_CONSECUTIVE_LOOKUP_FAILURES = 3;
 // The queue this worker serves (queue/service-registry.js: Private Charter is a kind of the canonical Air Ambulance service). Every Bitrix call it
 // makes passes the shared gateway at the API layer (one rate limiter and one circuit breaker for the whole portal); this worker only asks before it
 // claims anything.
@@ -57,6 +70,7 @@ const RECONCILIATION_WINDOW_SECONDS = 24 * 60 * 60;
 class LeaseLostError extends Error {
   constructor() { super('The event lease was lost; nothing was written.'); this.name = 'LeaseLostError'; }
 }
+const { isGuardedRecord, e2eRunProblem, e2eDealProblem, expectedPatientName, needsAdoptionCheck, adoptionProblem } = require('./commercial-e2e-identity');
 
 const makeWorkerId = () => `${os.hostname()}:${process.pid}:${crypto.randomBytes(4).toString('hex')}`.slice(0, 64);
 
@@ -167,14 +181,46 @@ async function retryLater(ctx, claim, kind, err) {
 
 // ---- the two flows -------------------------------------------------------------------------------------------------
 
+// What every Deal API call is made with. A Commercial call names its service, so the API checks that service's switch and not Private Charter's.
+const callOptions = (ctx, claim) => ({ env: ctx.env, ...(isCommercialDealKey(claim.serviceKey) && { serviceKey: claim.serviceKey }) });
+
+// SAFEGUARD for a guarded Commercial E2E record (commercial-e2e-identity.js): a Deal is created only when the lookup of the reference clearly answers
+// "none". A match, several matches, or an unreadable, failed or timed-out lookup refuses. null when creation may go on, otherwise the reason.
+async function preCreateProblem(ctx, claim, caseRecord) {
+  let found = null;
+  try {
+    found = await ctx.api.findDealsByReference(caseRecord.referenceNumber, { ...callOptions(ctx, claim), profile: claim.profile });
+  } catch { /* a lookup that threw proves nothing */ }
+  const status = found && found.status;
+  if (status === 'none') return null;
+  return status === 'single' || status === 'multiple' ? 'e2e_precheck:reference_exists' : 'e2e_precheck:lookup_not_conclusive';
+}
+
 async function createFlow(ctx, claim, caseRecord) {
   const request = caseRecord.serviceRequest;
+  // Outside explicitly configured production only E2E-TEST records may become a Commercial Deal (the portal is shared). Nothing is sent or written.
+  if (isCommercialDealKey(claim.serviceKey) && testMarkerProblem(request.patientName, ctx.env)) {
+    ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (test_marker_required).`);
+    return false;
+  }
+  const guarded = isGuardedRecord(request, ctx.env);
+  const runProblem = guarded ? await e2eRunProblem(ctx.prisma, request, ctx.env) : null;
+  if (runProblem) {
+    ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (${runProblem}).`);
+    return false;
+  }
   let fields;
   try {
-    fields = buildProfileDealFields(claim.profile, caseRecord, request);
+    fields = dealServiceFor(claim.serviceKey).buildFields(claim.profile, caseRecord, request);
   } catch (err) {
     if (err instanceof DealMappingError) return failDefinitively(ctx, claim, `mapping:${err.code}`);
     throw err;
+  }
+
+  // Before any call evidence: a refusal here means crm.deal.add was never sent.
+  if (guarded) {
+    const refused = await preCreateProblem(ctx, claim, caseRecord);
+    if (refused) return failDefinitively(ctx, claim, refused);
   }
 
   // Evidence first, committed BEFORE the call. If the lease cannot cover the call, no call is made.
@@ -186,7 +232,7 @@ async function createFlow(ctx, claim, caseRecord) {
 
   let created;
   try {
-    created = await ctx.api.createDeal(fields, { env: ctx.env });
+    created = await ctx.api.createDeal(fields, callOptions(ctx, claim));
   } catch (err) {
     const kind = classifyCallError(err); // the gateway has already told the breaker, once, at the API layer
     // The portal refused to execute the call (rate limit, credential) or could not be reached before sending: nothing was created, retry later.
@@ -201,8 +247,43 @@ async function createFlow(ctx, claim, caseRecord) {
 
 async function reconcileFlow(ctx, claim, caseRecord) {
   // The test pipeline is searched exactly as before; the other profile passes its own category and reference field.
-  const found = await ctx.api.findDealsByReference(caseRecord.referenceNumber, claim.profile.name === PROFILE_TEST ? { env: ctx.env } : { env: ctx.env, profile: claim.profile });
-  if (found.status === 'single') return complete(ctx, claim, caseRecord, found.dealIds[0], found.stageId, true);
+  const options = callOptions(ctx, claim);
+  const found = await ctx.api.findDealsByReference(caseRecord.referenceNumber, claim.profile.name === PROFILE_TEST ? options : { ...options, profile: claim.profile });
+  claim.lookupFailed = !['single', 'multiple', 'none'].includes(found.status);
+  if (found.status === 'single') {
+    // A matching reference never authorizes adopting a Deal for a guarded record: it is read back and verified first.
+    const request = caseRecord.serviceRequest;
+    // Configured production, a real patient: the other direction of the same collision. A development E2E Deal with this reference is never adopted.
+    if (needsAdoptionCheck(request, ctx.env)) {
+      const dealId = found.dealIds[0];
+      let read = null;
+      try { read = await ctx.api.getDeal(dealId, callOptions(ctx, claim)); } catch { /* handled as unreadable */ }
+      const problem = !read || read.status !== 'ok' ? 'deal_unreadable' : adoptionProblem(read.deal, dealId);
+      if (problem === 'deal_unreadable') {
+        const over = claim.secondsSinceCall == null || claim.secondsSinceCall >= RECONCILIATION_WINDOW_SECONDS;
+        return over ? manualReview(ctx, claim, 'deal_unreadable_after_waiting_period') : markAmbiguous(ctx, claim, 'reconciling:deal_unreadable', RECONCILE_INTERVAL_SECONDS);
+      }
+      if (problem) return manualReview(ctx, claim, problem);
+    }
+    if (isGuardedRecord(request, ctx.env)) {
+      // Without this run's identity nothing is read or adopted and the event is left as it is.
+      const runProblem = await e2eRunProblem(ctx.prisma, request, ctx.env);
+      if (runProblem) {
+        ctx.log.warn(`[deal-worker] event ${claim.id}: not adopted (${runProblem}).`);
+        return false;
+      }
+      const dealId = found.dealIds[0];
+      let read = null;
+      try { read = await ctx.api.getDeal(dealId, callOptions(ctx, claim)); } catch { /* handled as unreadable */ }
+      if (!read || read.status !== 'ok') {
+        const over = claim.secondsSinceCall == null || claim.secondsSinceCall >= RECONCILIATION_WINDOW_SECONDS;
+        return over ? manualReview(ctx, claim, 'e2e_deal_unreadable_after_waiting_period') : markAmbiguous(ctx, claim, 'reconciling:e2e_deal_unreadable', RECONCILE_INTERVAL_SECONDS);
+      }
+      const problem = e2eDealProblem({ request, reference: caseRecord.referenceNumber, dealId, deal: read.deal, env: ctx.env });
+      if (problem) return manualReview(ctx, claim, problem);
+    }
+    return complete(ctx, claim, caseRecord, found.dealIds[0], found.stageId, true);
+  }
   if (found.status === 'multiple') return manualReview(ctx, claim, 'multiple_matching_deals');
 
   const waited = claim.secondsSinceCall;
@@ -227,6 +308,7 @@ function profileGate(ctx, claim) {
 }
 
 async function processClaim(ctx, claim) {
+  if (!claim.serviceKey) claim.serviceKey = PRIVATE_CHARTER_KEY; // a claim that names no service is a Private Charter claim, as before
   const gate = profileGate(ctx, claim);
   if (gate.problem) {
     ctx.log.error(`[deal-worker] event ${claim.id}: not sent (${gate.problem}).`);
@@ -238,10 +320,23 @@ async function processClaim(ctx, claim) {
     include: { serviceRequest: true, bitrixDealLink: true },
   });
   // Defence in depth: the candidate query already excludes these, and the checks are repeated on the loaded rows.
-  try {
-    assertDealEligible(caseRecord, caseRecord && caseRecord.serviceRequest);
-  } catch (err) {
-    return failDefinitively(ctx, claim, `not_eligible: ${err.message}`);
+  const commercial = isCommercialDealKey(claim.serviceKey);
+  if (commercial) {
+    // A Case that stopped being eligible after it was selected (closed, marked as a test, another service) is not a failure: nothing is sent or
+    // written, and the event goes back to its state when the lease runs out. An ambiguous event is only ever looked up, never sent again, so a
+    // closed Case or request does not stop it: a Deal that may already exist must still be found.
+    const problem = commercialDealEligibilityProblem(caseRecord, caseRecord && caseRecord.serviceRequest, { allowClosed: claim.fromStatus === 'ambiguous' })
+      || (caseRecord.serviceRequest.serviceKey !== claim.serviceKey ? 'service_mismatch' : null);
+    if (problem) {
+      ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (${problem}).`);
+      return false;
+    }
+  } else {
+    try {
+      assertDealEligible(caseRecord, caseRecord && caseRecord.serviceRequest);
+    } catch (err) {
+      return failDefinitively(ctx, claim, `not_eligible: ${err.message}`);
+    }
   }
   const link = caseRecord.bitrixDealLink;
   if (!link) return failDefinitively(ctx, claim, 'deal_link_missing');
@@ -259,11 +354,14 @@ async function processClaim(ctx, claim) {
     // Defence in depth (the candidate query already offers only approved requests): a Deal is never CREATED for a
     // request that is not approved. Nothing is sent and nothing is written; the event is left as it is (its lease
     // runs out and it returns to pending), so it can still be sent once the request is approved.
-    try {
-      assertDealCreationAllowed(caseRecord, caseRecord.serviceRequest);
-    } catch (err) {
-      ctx.log.warn(`[deal-worker] event ${claim.id}: the request is not approved; no Deal is created.`);
-      return false;
+    // Commercial requests have no review step, so there is no approval to wait for.
+    if (!commercial) {
+      try {
+        assertDealCreationAllowed(caseRecord, caseRecord.serviceRequest);
+      } catch (err) {
+        ctx.log.warn(`[deal-worker] event ${claim.id}: the request is not approved; no Deal is created.`);
+        return false;
+      }
     }
     return createFlow(ctx, claim, caseRecord);
   }
@@ -272,34 +370,79 @@ async function processClaim(ctx, claim) {
 
 // ---- one pass ------------------------------------------------------------------------------------------------------
 
-// One pass of the worker. Returns how many events it claimed. Safe to call repeatedly; the job runner never
-// overlaps two passes.
-async function runDealWorker(overrides = {}) {
-  const ctx = buildContext(overrides);
-  if (!isPrivateCharterDealWorkerActive(ctx.env)) return { active: false, claimed: 0 };
+// The services this pass serves, in order, each with the profile name its events must be stamped with. Private Charter keeps its own rule and the
+// configured profile, exactly as before; a Commercial service is served only for the actual profile.
+function servicesToServe(ctx) {
+  const commercialService = (serviceKey) => ({ serviceKey, profileName: PROFILE_ACTUAL });
+  // A scope that names a service: only a Commercial one, only with event ids, only while it is active. Anything else serves nothing.
+  if (ctx.scope && ctx.scope.serviceKey !== undefined) {
+    const { serviceKey, eventIds } = ctx.scope;
+    return eventIds && isCommercialDealKey(serviceKey) && dealServiceStatus(serviceKey, ctx.env).active ? [commercialService(serviceKey)] : [];
+  }
+  const services = [];
+  if (isPrivateCharterDealWorkerActive(ctx.env)) services.push({ serviceKey: PRIVATE_CHARTER_KEY, profileName: activeProfileName(ctx.env) });
+  if (!ctx.scope) {
+    for (const serviceKey of Object.keys(COMMERCIAL_DEAL_FLAGS)) {
+      if (dealServiceStatus(serviceKey, ctx.env).active) services.push(commercialService(serviceKey));
+    }
+  }
+  return services;
+}
 
-  await ctx.store.recoverExpiredLeases(ctx.prisma, { maxClaims: MAX_CLAIMS_BEFORE_ANY_CALL, ...(ctx.scope && { caseIds: ctx.scope.caseIds, eventIds: ctx.scope.eventIds }) });
-  let claimed = 0;
-  let paused = null;
-  passes: for (const fromStatus of ['pending', 'ambiguous']) {
-    const ids = await ctx.store.findCandidateIds(ctx.prisma, fromStatus, BATCH_SIZE, ctx.scope, activeProfileName(ctx.env));
+// The batches of ONE service. Returns the gateway's reason when the whole pass must stop, otherwise null.
+async function serveService(ctx, { serviceKey, profileName }, counters) {
+  let lookupFailures = 0;
+  for (const fromStatus of ['pending', 'ambiguous']) {
+    const ids = await ctx.store.findCandidateIds(ctx.prisma, fromStatus, BATCH_SIZE, ctx.scope, profileName, serviceKey, isProductionDataEnvironment(ctx.env), expectedPatientName(ctx.env));
     for (const id of ids) {
+      if (isCommercialDealKey(serviceKey) && fromStatus === 'ambiguous' && lookupFailures >= MAX_CONSECUTIVE_LOOKUP_FAILURES) {
+        ctx.log.warn(`[deal-worker] ${serviceKey}: reconciliation stopped for this pass after ${lookupFailures} failed lookups in a row.`);
+        break;
+      }
       // The shared gateway is asked BEFORE anything is claimed: an open circuit means "wait for the next pass", and no delivery attempt is used up.
       const start = ctx.gateway.canStart(SERVICE_KEY);
-      if (!start.ok) { paused = start.reason; break passes; }
+      if (!start.ok) return start.reason;
       let claim = null;
       try {
         claim = await ctx.store.claim(ctx.prisma, { id, fromStatus, workerId: ctx.workerId, leaseSeconds: LEASE_SECONDS });
         if (!claim) continue;
-        claimed += 1;
+        claim.serviceKey = serviceKey;
+        counters.claimed += 1;
         await processClaim(ctx, claim);
+        if (claim.lookupFailed !== undefined) lookupFailures = claim.lookupFailed ? lookupFailures + 1 : 0;
       } catch (err) {
+        if (fromStatus === 'ambiguous') lookupFailures += 1;
         // Unknown failure: leave the event as it is. If a call had started, lease expiry makes it 'ambiguous';
         // if not, it returns to 'pending'. Log the error name only (messages could carry data).
         ctx.log.error(`[deal-worker] event ${claim ? claim.id : id}: unexpected ${err && err.name ? err.name : 'error'}; left for lease recovery.`);
       }
     }
   }
+  return null;
+}
+
+// One pass of the worker. Returns how many events it claimed. Safe to call repeatedly; the job runner never
+// overlaps two passes.
+async function runDealWorker(overrides = {}) {
+  const ctx = buildContext(overrides);
+  const services = servicesToServe(ctx);
+  if (!services.length) return { active: false, claimed: 0 };
+
+  await ctx.store.recoverExpiredLeases(ctx.prisma, { maxClaims: MAX_CLAIMS_BEFORE_ANY_CALL, ...(ctx.scope && { caseIds: ctx.scope.caseIds, eventIds: ctx.scope.eventIds }) });
+  const counters = { claimed: 0 };
+  let paused = null;
+  let privateCharterFailure = null;
+  for (const service of services) {
+    try {
+      paused = await serveService(ctx, service, counters);
+    } catch (err) {
+      // This service's candidate query failed: the others are still served. Private Charter's failure still fails the pass, as before.
+      if (service.serviceKey === PRIVATE_CHARTER_KEY) privateCharterFailure = err;
+      ctx.log.error(`[deal-worker] ${service.serviceKey}: unexpected ${err && err.name ? err.name : 'error'}; skipped this pass.`);
+    }
+    if (paused) break;
+  }
+  if (privateCharterFailure) throw privateCharterFailure;
   if (paused) ctx.log.warn(`[deal-worker] paused this pass: ${paused}.`);
   // Alerts for failed / manual-review events (see deal-failure-alerts.js). A problem here never affects delivery.
   try {
@@ -307,11 +450,11 @@ async function runDealWorker(overrides = {}) {
   } catch (err) {
     ctx.log.error(`[deal-worker] could not write failure alerts: ${err && err.name ? err.name : 'error'}`);
   }
-  return { active: true, claimed, ...(paused && { paused }) };
+  return { active: true, claimed: counters.claimed, ...(paused && { paused }) };
 }
 
 module.exports = {
   runDealWorker, processClaim, LeaseLostError,
-  LEASE_SECONDS, MIN_LEASE_LEFT_BEFORE_CALL_SECONDS, MAX_CLAIMS_BEFORE_ANY_CALL, BATCH_SIZE, MAX_DELIVERY_ATTEMPTS, SERVICE_KEY,
+  LEASE_SECONDS, MIN_LEASE_LEFT_BEFORE_CALL_SECONDS, MAX_CLAIMS_BEFORE_ANY_CALL, BATCH_SIZE, MAX_CONSECUTIVE_LOOKUP_FAILURES, MAX_DELIVERY_ATTEMPTS, SERVICE_KEY,
   RECONCILE_FIRST_DELAY_SECONDS, RECONCILE_INTERVAL_SECONDS, RECONCILIATION_WINDOW_SECONDS,
 };

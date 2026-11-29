@@ -74,7 +74,7 @@ describe('HTTP guard', () => {
     await expect(send(guard, 'crm.item.get', { ...GET, id: '21760' })).rejects.toThrow(/numeric/);
     await expect(send(guard, 'crm.item.update', { ...UPDATE(GOOD_LIST), fields: { TITLE: 'x' } })).rejects.toThrow(/Documents field/);
     await expect(send(guard, 'crm.item.update', { ...UPDATE(GOOD_LIST), fields: { ufCrm_1794832401: GOOD_LIST, TITLE: 'x' } })).rejects.toThrow(/Documents field/);
-    for (const method of ['crm.deal.update', 'crm.deal.get', 'crm.item.add', 'crm.item.delete', 'crm.deal.add']) await expect(send(guard, method, GET)).rejects.toThrow(/only crm.item.get and crm.item.update/);
+    for (const method of ['crm.deal.update', 'crm.item.add', 'crm.item.delete', 'crm.deal.add']) await expect(send(guard, method, GET)).rejects.toThrow(/only crm.item.get and crm.item.update/);
     await expect(guard.guardedFetch(`${BASE}crm.item.get.json`, { method: 'GET', body: '{}' })).rejects.toThrow(/POST only/);
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -133,7 +133,8 @@ describe('the Bitrix surface the worker sees', () => {
 
   test('every other Bitrix method refuses', async () => {
     const api = make(realApi());
-    for (const method of ['createDeal', 'findDealsByReference', 'getDeal']) await expect(api[method]()).rejects.toThrow(/disabled/);
+    for (const method of ['createDeal', 'findDealsByReference']) await expect(api[method]()).rejects.toThrow(/disabled/);
+    await expect(api.getDeal('21761')).rejects.toThrow(/21760/);
   });
 });
 

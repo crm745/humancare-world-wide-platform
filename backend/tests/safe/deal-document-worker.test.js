@@ -32,7 +32,7 @@ const newShare = (over = {}) => ({
   shareToken: 'HC-D31G1-aaaaaaaa', status: 'authorized', bitrixFileId: null, fileIdsBefore: null, tryCount: 1, attempts: 0, lastError: null,
   authorizedByAdminId: 3, authorizedAt: new Date(now - 1000), attachedAt: null, revokedByAdminId: null, revokedAt: null, revokeReason: null, ...over,
 });
-const newDocument = (over = {}) => ({ id: 31, serviceRequestId: 61, originalName: 'report.pdf', storageKey: 'stored.pdf', sizeBytes: PDF.length, sha256: SHA, scanStatus: 'clean', reviewStatus: 'approved', ...over });
+const newDocument = (over = {}) => ({ id: 31, serviceRequestId: 61, uploadedByUserId: 12, originalName: 'report.pdf', storageKey: 'stored.pdf', sizeBytes: PDF.length, sha256: SHA, scanStatus: 'clean', reviewStatus: 'approved', ...over });
 
 function addEvent(over = {}) {
   const event = {
@@ -122,6 +122,7 @@ function makePrisma() {
   return {
     tx,
     bitrixDealDocument: {
+      findMany: jest.fn(async ({ where }) => [...world.shares.values()].filter((s) => s.dealLinkId === where.dealLinkId).map((s) => ({ ...s }))),
       findUnique: jest.fn(async ({ where }) => withRelations(shareOf(where.id))),
       update: jest.fn(async ({ where, data }) => { world.order.push('share-update'); Object.assign(shareOf(where.id), data); return shareOf(where.id); }),
     },
@@ -145,7 +146,7 @@ beforeEach(() => {
   world = {
     shares: new Map(), events: [], audit: [], order: [],
     link: { id: 5, caseId: 7, bitrixDealId: DEAL_ID, fileLockedBy: null, fileLockedUntil: null },
-    request: { id: 61, serviceKey: 'privatecharter', reviewStatus: 'approved' },
+    request: { id: 61, serviceKey: 'privatecharter', reviewStatus: 'approved', userId: 12, patientName: 'E2E-TEST Patient', bitrixLeadId: null },
     documents: new Map([[31, newDocument()]]),
   };
   world.shares.set(1, newShare());
@@ -154,6 +155,8 @@ beforeEach(() => {
   api = harness.makeFakeBitrixApi();
   for (const name of ['getDealFiles', 'updateDealFiles']) api[name] = jest.fn(api[name]);
   api.dealFiles.set(DEAL_ID, ['1001', '1002']); // two files Operations added by hand
+  // The Deal the safeguards read: this Case's own test-pipeline Deal.
+  api.getDeal = jest.fn(async () => ({ status: 'ok', deal: { ID: DEAL_ID, CATEGORY_ID: '38', UF_CRM_1794548440549: 'CASE-3207', UF_CRM_6A2FB92FE1881: ['2844'] } }));
   notify = jest.fn(async () => true);
   log = { warn: jest.fn(), error: jest.fn(), log: jest.fn() };
   readFile = jest.fn(async () => PDF);
@@ -249,8 +252,8 @@ describe('attaching an authorized document', () => {
   });
 
   test('several documents on one Deal attach one after another and every earlier file stays', async () => {
-    world.documents.set(32, newDocument({ id: 32, originalName: 'scan.png' }));
-    world.shares.set(2, newShare({ id: 2, requestDocumentId: 32, shareToken: 'HC-D32G1-aaaaaaaa', detectedType: 'png' }));
+    world.documents.set(32, newDocument({ id: 32, originalName: 'scan.png', sha256: 'd'.repeat(64) }));
+    world.shares.set(2, newShare({ id: 2, requestDocumentId: 32, shareToken: 'HC-D32G1-aaaaaaaa', detectedType: 'png', sha256: 'd'.repeat(64) }));
     addEvent();
     addEvent({ entityId: '2:attach:1', payload: { shareId: 2, caseId: 7, tryNumber: 1 } });
     await run();

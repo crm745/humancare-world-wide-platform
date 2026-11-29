@@ -20,10 +20,14 @@
 const os = require('os');
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isQuotationSyncActive } = require('./bitrix-config');
+const { isCommercialDealKey } = require('./bitrix-config');
+const { quotationCaseProblem, quotationServiceKeys } = require('../quotations/quotation-eligibility');
+const { serviceCapabilityStatus } = require('./deal-services');
+const { serviceValueProblem } = require('./deal-document-safeguards');
+const { testMarkerProblem, isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
+const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { gatewayForPass } = require('./queue/dispatcher');
 const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
-const { assertDealEligible } = require('./deal-outbox');
 const { resolveProfile, activeProfileName } = require('./bitrix-profiles');
 const { linkProfileProblem, dealProblem, isClosedStage } = require('./bitrix-profile-runtime');
 const bitrixDealApi = require('./bitrix-deal.api');
@@ -131,11 +135,13 @@ async function writeVersion(ctx, claim, link, caseRecord, content) {
       sizeBytes: content.sizeBytes, sha256: content.sha256, amount: content.money.amount, currency: content.money.currency,
       validationError: content.money.error, lastSeenAt: ctx.now(),
     };
+    // Commercial publication is automatic, so its trail also names the downloaded file's checksum.
+    const proof = isCommercialDealKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey) ? { sha256: content.sha256 } : {};
     if (decision.action === 'create') {
       const row = await tx.caseQuotation.create({
         data: { caseId: caseRecord.id, dealLinkId: link.id, versionNumber: decision.versionNumber, ...fields, status: 'draft', workingSlot: 1, scanStatus: 'pending', revision: 0 },
       });
-      await appendAuditLog(tx, quotationAudit('quotation.version_created', claim, caseRecord, row, { reasonCode: head ? 'content_changed_after_head' : 'first_upload', after: head ? { previousQuotationId: head.id } : {} }));
+      await appendAuditLog(tx, quotationAudit('quotation.version_created', claim, caseRecord, row, { reasonCode: head ? 'content_changed_after_head' : 'first_upload', after: { ...(head && { previousQuotationId: head.id }), ...proof } }));
       return { outcome: 'created', quotationId: row.id, versionNumber: row.versionNumber };
     }
     // update_working: the unpublished working version takes the new content; a confirmed one returns to draft.
@@ -151,6 +157,7 @@ async function writeVersion(ctx, claim, link, caseRecord, content) {
     await appendAuditLog(tx, quotationAudit('quotation.working_version_updated', claim, caseRecord, row, {
       reasonCode: head.status === 'confirmed' ? 'confirmed_returned_to_draft' : 'content_changed_before_publication',
       before: { status: head.status, bitrixFileId: head.bitrixFileId, sizeBytes: head.sizeBytes },
+      after: proof,
     }));
     return { outcome: 'updated', quotationId: head.id, versionNumber: head.versionNumber };
   });
@@ -184,14 +191,27 @@ async function processQuotationEvent(ctx, claim) {
   const quotationFields = quotationFieldsForProfile(profile); // fields valid AND the PDF field verified single-file
   if (!quotationFields) return failDefinitively(ctx, claim, 'quotation_not_configured');
   const caseRecord = link.case;
-  try { assertDealEligible(caseRecord, caseRecord && caseRecord.serviceRequest); } catch { return failDefinitively(ctx, claim, 'case_not_eligible', caseRecord); }
+  const request = caseRecord && caseRecord.serviceRequest;
+  const commercial = isCommercialDealKey(request && request.serviceKey);
+  // A Commercial event waits untouched while its switch is off, or (outside explicit production) for a record without the E2E-TEST marker.
+  if (commercial) {
+    const blocked = !serviceCapabilityStatus(request.serviceKey, 'quotation', ctx.env).allowed ? 'quotation_switched_off' : testMarkerProblem(request.patientName, ctx.env);
+    if (blocked) {
+      ctx.log.warn(`[quotation-sync] event ${claim.id}: not processed (${blocked}).`);
+      return { outcome: blocked };
+    }
+  }
+  if (quotationCaseProblem(caseRecord && { ...caseRecord, bitrixDealLink: link }, request)) return failDefinitively(ctx, claim, 'case_not_eligible', caseRecord);
+  // A Commercial read names its service, so the API client checks that service's switches and no Private Charter one.
+  const access = { env: ctx.env, ...(commercial && { serviceKey: request.serviceKey, capability: 'quotation' }) };
   if (CLOSED_CASE_STATUSES.has(caseRecord.status)) return complete(ctx, claim, 'case_closed', 'case_closed');
 
-  const read = await ctx.api.getDeal(claim.dealId, { env: ctx.env });
+  const read = await ctx.api.getDeal(claim.dealId, access);
   if (read.status === 'not_found') return failDefinitively(ctx, claim, 'deal_not_found', caseRecord);
   if (read.status !== 'ok') return retryLater(ctx, claim, 'bitrix_read_failed', caseRecord);
   const deal = read.deal;
-  const dealIssue = dealProblem(profile, deal, claim.dealId, caseRecord.referenceNumber);
+  // Commercial also needs the travel type's own Required Service (Stretcher 2848, Wheelchair 2850).
+  const dealIssue = dealProblem(profile, deal, claim.dealId, caseRecord.referenceNumber) || (commercial ? serviceValueProblem(request.serviceKey, deal) : null);
   if (dealIssue) return failDefinitively(ctx, claim, dealIssue, caseRecord);
   if (isClosedStage(profile, deal.STAGE_ID)) return complete(ctx, claim, 'deal_closed', 'deal_closed');
 
@@ -208,14 +228,14 @@ async function processQuotationEvent(ctx, claim) {
   if (sameAsHead(signature, head)) return complete(ctx, claim, 'unchanged', 'unchanged');
 
   // Only now the file itself: the one extra read that carries the download link, then the download.
-  const fileRead = await ctx.api.getDealFileField(claim.dealId, quotationFields.FILE, { env: ctx.env });
+  const fileRead = await ctx.api.getDealFileField(claim.dealId, quotationFields.FILE, access);
   if (fileRead.status === 'not_found') return failDefinitively(ctx, claim, 'deal_not_found', caseRecord);
   if (fileRead.status !== 'ok') return retryLater(ctx, claim, 'bitrix_file_read_failed', caseRecord);
   if (!fileRead.file || fileRead.file.id !== signature.fileId) return retryLater(ctx, claim, 'file_changed_during_read', caseRecord);
 
   let download;
   try {
-    download = await ctx.api.downloadBitrixFile(fileRead.file, { env: ctx.env });
+    download = await ctx.api.downloadBitrixFile(fileRead.file, access);
   } catch (err) {
     const code = err && err.code ? `download_${String(err.code).slice(0, 40)}` : 'download_error';
     return err && err.outcome === 'definitive' ? failDefinitively(ctx, claim, code, caseRecord) : retryLater(ctx, claim, code, caseRecord);
@@ -247,10 +267,11 @@ async function processQuotationEvent(ctx, claim) {
   }
 }
 
-// One pass. Does nothing at all unless the quotation switch AND both Bitrix switches AND the review workflow are on.
+// One pass. Does nothing at all unless at least one service's quotation processing is on (quotation-eligibility.js).
 async function runQuotationSync(overrides = {}) {
   const ctx = buildContext(overrides);
-  if (!isQuotationSyncActive(ctx.env)) return { active: false, claimed: 0 };
+  const services = quotationServiceKeys(ctx.env);
+  if (!services.length) return { active: false, claimed: 0 };
   // Every Bitrix call of this worker passes the shared gateway at the API layer; here it is only asked BEFORE anything is claimed, so an open circuit
   // pauses the pass without using up a single delivery attempt.
   ctx.gateway = ctx.gateway || gatewayForPass(overrides);
@@ -260,7 +281,14 @@ async function runQuotationSync(overrides = {}) {
   await ctx.store.recoverExpiredLeases(ctx.prisma, { maxClaims: MAX_CLAIMS_RECOVERY, ...(scope && { caseIds: scope.caseIds }) });
   let claimed = 0;
   const results = [];
-  for (const id of await ctx.store.findCandidateIds(ctx.prisma, BATCH_SIZE, scope, activeProfileName(ctx.env))) {
+  // Each service has its own batch, so one service's backlog never takes another's place.
+  const ids = [];
+  for (const serviceKey of services) {
+    ids.push(...(serviceKey === PRIVATE_CHARTER_KEY
+      ? await ctx.store.findCandidateIds(ctx.prisma, BATCH_SIZE, scope, activeProfileName(ctx.env))
+      : await ctx.store.findCommercialCandidateIds(ctx.prisma, BATCH_SIZE, scope, serviceKey, isProductionDataEnvironment(ctx.env))));
+  }
+  for (const id of ids) {
     const claim = await ctx.store.claim(ctx.prisma, { id, workerId: ctx.workerId, leaseSeconds: LEASE_SECONDS });
     if (!claim) continue;
     claimed += 1;

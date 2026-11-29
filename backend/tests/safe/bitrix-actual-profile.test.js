@@ -4,7 +4,7 @@
 // Pure: no network, no database.
 jest.mock('../../src/db/prisma', () => ({ prisma: {} }));
 const {
-  PROFILES, TEST_PROFILE, ACTUAL_PROFILE, ACTUAL_STAGES, ACTUAL_FIELD, ACTUAL_OPTIONS, ACTUAL_CRITICAL_LEVEL_MULTIPLE,
+  PROFILES, TEST_PROFILE, ACTUAL_PROFILE, ACTUAL_STAGES, COMMERCIAL_STAGES, ACTUAL_FIELD, ACTUAL_OPTIONS, ACTUAL_CRITICAL_LEVEL_MULTIPLE,
   lookupActualStage, documentsConfig, resolveProfile, profileForCategory, stampProfile, eventProfileProblem, assertDisjoint,
 } = require('../../src/modules/bitrix/bitrix-profiles');
 const { buildActualPrivateCharterFields } = require('../../src/modules/bitrix/bitrix-deal-actual');
@@ -296,6 +296,9 @@ describe('actual stages map to the existing HumanCare vocabulary', () => {
     const found = lookupActualStage(id);
     expect(found.ok).toBe(true);
     expect(found.entry).toMatchObject({ key, status, mobileLabel });
+  });
+  test.each([['UC_9E9NRI', 'confirmed', 'Confirmed'], ['UC_VVQPQB', 'invoice', 'Invoice']])('Commercial table only: %s -> stage %s, mobile "%s"', (id, key, mobileLabel) => {
+    expect(lookupActualStage(id, COMMERCIAL_STAGES).entry).toMatchObject({ key, status: null, mobileLabel, patientVisible: false });
   });
   test('every status written is one the Case already uses; null leaves the status as it is', () => {
     const existing = ['submitted', 'scheduled', 'in_progress', 'completed', 'cancelled', null];

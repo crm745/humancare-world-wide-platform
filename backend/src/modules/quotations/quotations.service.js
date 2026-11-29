@@ -16,12 +16,17 @@
 //     since (for example the sync replaced the PDF in place) nothing is written and the Admin must look again;
 //   * a repeated confirm / publish / withdraw is a no-op that returns the current state (no second audit row, no second notification);
 //   * every action writes an append-only audit row in the same transaction; reading the PDF writes one too;
-//   * no invoice and no payment is created here (an invoice is created only when the patient ACCEPTS), no Bitrix call is made, and the database
+//   * no invoice and no payment is created here (an invoice is created only when the patient ACCEPTS), nothing is written to Bitrix (the one read is the
+//     live Deal check before a person publishes a Commercial quotation, quotation-deal-check.js), and the database
 //     CHECKs of case_quotations (clean scan before confirmation, money pair, slots, decision, supersession) are a second line of defence.
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const { appendAuditLog } = require('../../common/audit/business-audit');
-const { assertDealEligible } = require('../bitrix/deal-outbox');
+const { quotationCaseProblem } = require('./quotation-eligibility');
+const { checkCommercialDealNow } = require('./quotation-deal-check');
+const { commercialProtection, PROTECTIONS } = require('./commercial-quotation-protection');
+const { isCommercialDealKey } = require('../bitrix/bitrix-config');
+const { isUnderDealReview, isReviewStatus } = require('../../common/constants/deal-review.constants');
 const { createQuotationStorage, sha256Of } = require('../bitrix/quotation-storage');
 const { WORKING_STATUSES } = require('../bitrix/quotation-versioning');
 const { createPatientNotification } = require('../notifications/notification-core');
@@ -50,7 +55,7 @@ const conflict = (code, message, extra) => httpError(409, message, code, extra);
 // service sends nothing and reads no push token: the push delivery worker (off unless PUSH_DELIVERY_ENABLED=true) does the sending, later. `env` is what
 // decides whether this run may queue deliveries at all (see pushMayBeQueued).
 function buildContext(overrides = {}) {
-  const ctx = { prisma: defaultPrisma, storage: null, now: () => new Date(), enqueuePush: enqueuePushDeliveries, env: process.env, log: console, ...overrides };
+  const ctx = { prisma: defaultPrisma, api: null, storage: null, now: () => new Date(), enqueuePush: enqueuePushDeliveries, env: process.env, log: console, ...overrides };
   // An injection point passed as undefined (a caller that has nothing to say) means "the default", never "nothing": the real queuing and the real environment.
   if (typeof ctx.enqueuePush !== 'function') ctx.enqueuePush = enqueuePushDeliveries;
   if (!ctx.env || typeof ctx.env !== 'object') ctx.env = process.env;
@@ -86,13 +91,13 @@ function reasonOf(value) {
   return text;
 }
 
-// A Case by numeric id or CASE-... reference, only if it is an eligible Private Charter Case (anything else is "not found").
+// A Case by numeric id or reference, only if it may have a quotation (quotation-eligibility.js); anything else is "not found".
 async function loadCase(db, idOrReference) {
   const text = String(idOrReference);
   const where = /^[1-9]\d{0,9}$/.test(text) ? { id: Number(text) } : { referenceNumber: text };
-  const caseRecord = await db.case.findFirst({ where, include: { serviceRequest: true } });
+  const caseRecord = await db.case.findFirst({ where, include: { serviceRequest: true, bitrixDealLink: true } });
   if (!caseRecord) throw httpError(404, 'Case not found', 'case_not_found');
-  try { assertDealEligible(caseRecord, caseRecord.serviceRequest); } catch { throw httpError(404, 'Case not found', 'case_not_found'); }
+  if (quotationCaseProblem(caseRecord, caseRecord.serviceRequest)) throw httpError(404, 'Case not found', 'case_not_found');
   return caseRecord;
 }
 
@@ -114,23 +119,24 @@ function readinessBlockers(q, caseClosed) {
   return blockers;
 }
 
-/** What the Admin Portal may offer for one version. `isHead`: highest version number; `hasWorking`: the Case has a draft or confirmed version. */
-function quotationActions(q, { isHead, hasWorking, caseClosed }) {
+/** What the Admin Portal may offer for one version. `isHead`: highest version number; `hasWorking`: the Case has a draft or confirmed version;
+ * `protection`: null, or why a Commercial Case takes no publication and no new version (commercial-quotation-protection.js). */
+function quotationActions(q, { isHead, hasWorking, caseClosed, protection = null }) {
   const blockers = readinessBlockers(q, caseClosed);
   return {
     canConfirm: q.status === 'draft' && blockers.length === 0,
-    canPublish: q.status === 'confirmed' && blockers.length === 0,
+    canPublish: q.status === 'confirmed' && blockers.length === 0 && !protection,
     canWithdraw: WITHDRAWABLE.has(q.status),
-    canCreateVersion: isHead && NEW_VERSION_SOURCES.has(q.status) && q.scanStatus === 'clean' && !hasWorking && !caseClosed,
+    canCreateVersion: isHead && NEW_VERSION_SOURCES.has(q.status) && q.scanStatus === 'clean' && !hasWorking && !caseClosed && !protection,
     canViewFile: q.scanStatus === 'clean',
-    blockers: q.status === 'draft' || q.status === 'confirmed' ? blockers : [],
+    blockers: q.status === 'draft' || q.status === 'confirmed' ? [...blockers, ...(protection ? [protection] : [])] : [],
   };
 }
 
 const iso = (d) => (d ? new Date(d).toISOString() : null);
 const decimalText = (value) => (value == null ? null : typeof value === 'object' && typeof value.toFixed === 'function' ? value.toFixed(3) : String(value));
 
-function quotationView(q, { names = new Map(), isHead, hasWorking, caseClosed }) {
+function quotationView(q, { names = new Map(), isHead, hasWorking, caseClosed, protection = null }) {
   const admin = (id) => (id == null ? null : { id, name: names.get(id) || null });
   return {
     id: q.id, caseId: q.caseId, versionNumber: q.versionNumber, status: q.status, revision: q.revision,
@@ -143,7 +149,7 @@ function quotationView(q, { names = new Map(), isHead, hasWorking, caseClosed })
     withdrawnAt: iso(q.withdrawnAt), withdrawnBy: admin(q.withdrawnByAdminId), withdrawReason: q.withdrawReason ?? null,
     decidedAt: iso(q.decidedAt), rejectionReason: q.rejectionReason ?? null,
     supersededAt: iso(q.supersededAt), supersededById: q.supersededById ?? null, live: q.liveSlot === 1,
-    actions: quotationActions(q, { isHead, hasWorking, caseClosed }),
+    actions: quotationActions(q, { isHead, hasWorking, caseClosed, protection }),
   };
 }
 
@@ -163,9 +169,10 @@ async function listCaseQuotations({ caseId }, deps) {
   const caseClosed = CLOSED_CASE_STATUSES.has(caseRecord.status);
   const hasWorking = rows.some((q) => WORKING_STATUSES.has(q.status));
   const live = rows.find((q) => q.liveSlot === 1 && !q.supersededAt);
+  const protection = await protectionOf(ctx.prisma, caseRecord);
   return {
     caseId: caseRecord.id, caseReference: caseRecord.referenceNumber,
-    quotations: rows.map((q, i) => quotationView(q, { names, isHead: i === 0, hasWorking, caseClosed })),
+    quotations: rows.map((q, i) => quotationView(q, { names, isHead: i === 0, hasWorking, caseClosed, protection })),
     livePublishedId: live ? live.id : null,
   };
 }
@@ -178,7 +185,7 @@ async function getQuotation({ quotationId }, deps) {
   const caseRecord = await loadCase(ctx.prisma, q.caseId);
   const rows = await ctx.prisma.caseQuotation.findMany({ where: { caseId: q.caseId }, orderBy: { versionNumber: 'desc' } });
   const names = await namesFor(ctx.prisma, [q]);
-  return quotationView(q, { names, isHead: rows[0] && rows[0].id === q.id, hasWorking: rows.some((r) => WORKING_STATUSES.has(r.status)), caseClosed: CLOSED_CASE_STATUSES.has(caseRecord.status) });
+  return quotationView(q, { names, isHead: rows[0] && rows[0].id === q.id, hasWorking: rows.some((r) => WORKING_STATUSES.has(r.status)), caseClosed: CLOSED_CASE_STATUSES.has(caseRecord.status), protection: await protectionOf(ctx.prisma, caseRecord) });
 }
 
 /** The ONE quotation a patient may see for a Case: the live (published or accepted, not superseded) version that has not expired. Never a draft,
@@ -239,9 +246,53 @@ function audit(ctx, action, q, caseRecord, actor, { reasonCode, before, after } 
   };
 }
 
+// Commercial (Stretcher / Wheelchair): the confirmation and publication rows say exactly which document and money they covered, plus what was verified
+// live (`evidence`: the sweep's, or this service's own check of a person's publication; no HTTP request can pass it). Private Charter rows are unchanged.
+const isCommercialCase = (caseRecord) => isCommercialDealKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey);
+const protectionOf = async (db, caseRecord) => (isCommercialCase(caseRecord) ? commercialProtection(db, caseRecord.id) : null);
+// Refuses a publication or a new version of a protected Commercial Case, whoever asks.
+async function assertNotProtected(db, caseRecord) {
+  const protection = await protectionOf(db, caseRecord);
+  if (protection) throw conflict(protection.code, protection.message);
+}
+function commercialFacts(q, caseRecord, evidence) {
+  if (!isCommercialCase(caseRecord)) return {};
+  return {
+    ...evidence, sha256: q.sha256, bitrixFileId: q.bitrixFileId, sizeBytes: q.sizeBytes,
+    amount: decimalText(q.amount), currency: q.currency,
+  };
+}
+
+// A Commercial publication (and an automatic confirmation) re-reads the review state under the Case lock (a locking read: a review may have just opened).
+async function assertNotUnderReview(tx, caseRecord) {
+  if (!isCommercialCase(caseRecord)) return;
+  const [link] = (await tx.$queryRaw`SELECT sync_status AS syncStatus FROM bitrix_deal_links WHERE case_id = ${caseRecord.id} FOR UPDATE`) || [];
+  if (isUnderDealReview(caseRecord) || isReviewStatus(link && link.syncStatus)) throw conflict('case_under_review', 'This Case is under review, so its quotation cannot be published.');
+}
+
+// A PERSON's publication of a Commercial quotation gets the same live Deal check as the automatic one, before the transaction (no network call is made while
+// the Case is locked). Resolves { revision, facts }, or null when there is nothing to check here (the transaction then gives its own refusal).
+const DEAL_REFUSALS = {
+  bitrix_unavailable: 'Bitrix24 could not be read, so the quotation was not published. Try again.',
+  stage_not_quoted: 'The Deal is not in the stage "Quoted".',
+  bitrix_content_differs: 'The file, amount or currency in Bitrix24 differs from this version. Wait for the synchronization and look again.',
+  case_under_review: 'This Case is under review, so its quotation cannot be published.',
+};
+async function liveDealCheck(ctx, quotationId, revision) {
+  const q = await ctx.prisma.caseQuotation.findUnique({ where: { id: quotationId } });
+  if (!q || q.status !== 'confirmed' || q.revision !== revision) return null;
+  const caseRecord = await loadCase(ctx.prisma, q.caseId);
+  if (!isCommercialCase(caseRecord)) return null;
+  await assertNotProtected(ctx.prisma, caseRecord);
+  if (isUnderDealReview(caseRecord)) throw conflict('case_under_review', DEAL_REFUSALS.case_under_review);
+  const result = await checkCommercialDealNow(ctx, q, caseRecord);
+  if (result.problem) throw conflict(result.problem, DEAL_REFUSALS[result.problem] || 'The Bitrix24 Deal does not match this quotation, so it was not published.');
+  return { revision: q.revision, facts: result.facts };
+}
+
 // ---- actions ----------------------------------------------------------------------------------------------------------------------------
 
-async function confirmQuotation({ quotationId, adminId, adminRole, revision, automation }, deps) {
+async function confirmQuotation({ quotationId, adminId, adminRole, revision, automation, evidence }, deps) {
   const ctx = buildContext(deps);
   const id = quotationIdOf(quotationId);
   const admin = { adminId: adminIdOf(adminId), adminRole, automation: automation === true }; // only the auto-publish sweep passes `automation` (never an HTTP body)
@@ -251,17 +302,18 @@ async function confirmQuotation({ quotationId, adminId, adminRole, revision, aut
     if (q.status !== 'draft') throw conflict('quotation_not_draft', `Only a draft quotation can be confirmed (this one is ${q.status}).`);
     expectRevision(q, expected);
     assertReady(q, caseRecord);
+    if (admin.automation) await assertNotUnderReview(tx, caseRecord);
     await assertFileIntact(ctx, q);
     await casUpdate(tx, q, { status: 'confirmed', confirmedByAdminId: admin.adminId, confirmedAt: ctx.now() });
     await appendAuditLog(tx, audit(ctx, 'quotation.confirmed', q, caseRecord, admin, {
-      reasonCode: admin.automation ? 'auto_confirmed' : 'admin_confirmed', before: { status: 'draft' }, after: { status: 'confirmed', scanStatus: q.scanStatus },
+      reasonCode: admin.automation ? 'auto_confirmed' : 'admin_confirmed', before: { status: 'draft' }, after: { status: 'confirmed', scanStatus: q.scanStatus, ...commercialFacts(q, caseRecord, admin.automation ? evidence : null) },
     }));
     return { already: false };
   });
   return { alreadyConfirmed: result.already, quotation: await getQuotation({ quotationId: id }, ctx) };
 }
 
-async function publishQuotation({ quotationId, adminId, adminRole, revision, validUntil, automation }, deps) {
+async function publishQuotation({ quotationId, adminId, adminRole, revision, validUntil, automation, evidence }, deps) {
   const ctx = buildContext(deps);
   const id = quotationIdOf(quotationId);
   const admin = { adminId: adminIdOf(adminId), adminRole, automation: automation === true };
@@ -271,19 +323,26 @@ async function publishQuotation({ quotationId, adminId, adminRole, revision, val
     until = new Date(validUntil);
     if (Number.isNaN(until.getTime()) || until <= ctx.now()) throw httpError(400, 'The validity date must be in the future.', 'valid_until_invalid');
   }
+  const verified = admin.automation ? null : await liveDealCheck(ctx, id, expected);
   const result = await inTransaction(ctx, id, async ({ tx, q, caseRecord }) => {
     if (q.status === 'published') return { already: true };
+    await assertNotProtected(tx, caseRecord);
     if (q.status === 'draft') throw conflict('quotation_not_confirmed', 'The quotation must be confirmed before it can be published.');
     if (q.status === 'accepted') throw conflict('new_version_required', 'An accepted quotation cannot be published again. Create a new version: it needs its own confirmation, publication and a fresh acceptance by the patient.');
     if (q.status !== 'confirmed') throw conflict('quotation_not_publishable', `Only a confirmed quotation can be published (this one is ${q.status}).`);
     expectRevision(q, expected);
     assertReady(q, caseRecord);
+    // A person's Commercial publication is only of the exact revision whose Deal was just read.
+    if (!admin.automation && isCommercialCase(caseRecord) && (!verified || verified.revision !== q.revision)) throw conflict('quotation_changed', 'The quotation changed while it was being checked. Reload it and look again.');
+    await assertNotUnderReview(tx, caseRecord);
     await assertFileIntact(ctx, q);
 
-    // The Case's previous live version is replaced by this one: a published one becomes superseded; an accepted one keeps its status and only
-    // records what replaced it (accepted versions are otherwise immutable).
+    // The Case's previous live version is replaced by this one: a published one becomes superseded. Private Charter only: an accepted one keeps its status
+    // and only records what replaced it (accepted versions are otherwise immutable). A Commercial accepted version is never replaced.
     const live = await tx.caseQuotation.findFirst({ where: { caseId: caseRecord.id, liveSlot: 1 } });
     if (live && live.id !== q.id) {
+      // What the transaction itself sees (assertNotProtected above; an acceptance committed meanwhile also fails the compare-and-set below).
+      if (live.status === 'accepted' && isCommercialCase(caseRecord)) throw conflict('accepted_quotation_immutable', PROTECTIONS.accepted_quotation_immutable);
       const supersededStatus = live.status === 'published' ? 'superseded' : live.status;
       await casUpdate(tx, live, { status: supersededStatus, supersededAt: ctx.now(), supersededById: q.id, liveSlot: null });
       await appendAuditLog(tx, audit(ctx, 'quotation.superseded', live, caseRecord, admin, {
@@ -292,7 +351,7 @@ async function publishQuotation({ quotationId, adminId, adminRole, revision, val
     }
     await casUpdate(tx, q, { status: 'published', workingSlot: null, liveSlot: 1, publishedByAdminId: admin.adminId, publishedAt: ctx.now(), validUntil: until });
     await appendAuditLog(tx, audit(ctx, 'quotation.published', q, caseRecord, admin, {
-      reasonCode: admin.automation ? 'auto_published' : 'admin_published', before: { status: 'confirmed' }, after: { status: 'published' },
+      reasonCode: admin.automation ? 'auto_published' : 'admin_published', before: { status: 'confirmed' }, after: { status: 'published', ...commercialFacts(q, caseRecord, admin.automation ? evidence : verified && verified.facts) },
     }));
     // The patient's notification: written in THIS transaction, only on the winning compare-and-set, so a repeated or concurrent publish can never add a second one.
     // Through the central core, in this transaction (a failure rolls the publication back). Title: the catalogue's; body: NOTICE_BODY.
@@ -357,6 +416,7 @@ async function createNewVersion({ quotationId, adminId, adminRole, revision }, d
   try {
     const created = await inTransaction(ctx, id, async ({ tx, q, caseRecord }) => {
       if (CLOSED_CASE_STATUSES.has(caseRecord.status)) throw conflict('case_closed', 'The Case is closed.');
+      await assertNotProtected(tx, caseRecord);
       expectRevision(q, expected);
       const all = await tx.caseQuotation.findMany({ where: { caseId: caseRecord.id }, orderBy: { versionNumber: 'desc' } });
       if (all.some((r) => WORKING_STATUSES.has(r.status))) throw conflict('working_version_exists', 'This Case already has an unpublished draft or confirmed quotation. Withdraw or publish it first.');

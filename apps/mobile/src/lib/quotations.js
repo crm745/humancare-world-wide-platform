@@ -6,7 +6,7 @@ import { decisionErrorInfo, quotationFilename, validateRejectionReason } from '.
 
 const id = (value) => encodeURIComponent(String(value));
 
-/** GET /requests/me/:id/quotation -> { quotation, lastDecision }. A 404 (not a Private Charter request, or not yours) rejects with status 404. */
+/** GET /requests/me/:id/quotation -> { quotation, lastDecision }. A 404 (a request with no quotations, or not yours) rejects with status 404. */
 export const fetchQuotation = (requestId) => apiGet(`/requests/me/${id(requestId)}/quotation`);
 
 /** POST /quotations/:id/accept for the EXACT version shown. Resolves { alreadyAccepted, quotation }. */

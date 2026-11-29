@@ -4,6 +4,11 @@
 // The BACKEND decides everything (GET /requests/me/:id/quotation gives `expired` and `canDecide`); nothing here recomputes a rule, it only presents it.
 import { formatMoney } from './money';
 
+// The request kinds that have a quotation: Private Charter and Commercial Stretcher / Wheelchair (not the bare "commercialair" of older builds). The server
+// decides per request and answers 404 when there is none.
+const QUOTATION_SERVICE_KEYS = ['privatecharter', 'commercialair_stretcher', 'commercialair_wheelchair'];
+export const hasQuotationFeature = (serviceKey) => QUOTATION_SERVICE_KEYS.includes(serviceKey);
+
 export const REASON_MIN = 3;
 export const REASON_MAX = 1000;
 

@@ -122,7 +122,9 @@ describe('the inbound Deal processor (which the reconciliation job also feeds)',
     expect(at('detectAndEnqueueQuotationSync(ctx.prisma')).toBeGreaterThan(at(verified));
     expect(source).toContain('detectAndEnqueueQuotationSync(ctx.prisma, caseRecord, deal, active)');
     expect(at('detectAndEnqueueQuotationSync(ctx.prisma')).toBeLessThan(at('lookupProfileStage(active, deal.STAGE_ID'));
-    expect(source).toMatch(/if \(isQuotationSyncActive\(ctx\.env\)\)/);
+    // Each service by its own switch: Commercial by its quotation capability, Private Charter as before.
+    expect(source).toMatch(/serviceCapabilityStatus\(serviceKey, 'quotation', ctx\.env\)\.allowed/);
+    expect(source).toMatch(/: isQuotationSyncActive\(ctx\.env\);/);
     const reconcile = read('src/modules/bitrix/deal-reconcile.service.js');
     expect(reconcile).toContain("eventType: 'ONCRMDEALUPDATE'");
     expect(reconcile).not.toMatch(/quotation/i);

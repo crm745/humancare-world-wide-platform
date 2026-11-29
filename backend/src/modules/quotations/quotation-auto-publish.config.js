@@ -6,10 +6,16 @@
 //   QUOTATION_AUTO_PUBLISH_FROM             ISO 8601 UTC time (the one explicit cutoff): a quotation created BEFORE it is never touched
 //   QUOTATION_AUTO_PUBLISH_ADMIN_ID         the existing Admin the sweep acts as (a positive integer). Its account is re-verified on EVERY sweep
 //   QUOTATION_AUTO_PUBLISH_SETTLE_SECONDS   optional; how long a clean version must stay unchanged first. Default and minimum 120 (never lower)
-// It also needs the quotation synchronization to be active (BITRIX_QUOTATION_SYNC_ENABLED and the Bitrix switches), BITRIX_DEAL_PROFILE=actual
-// (Category 0), and it only ever runs against the local development database: it refuses under NODE_ENV=production, and unless DATABASE_URL names
-// humancare_dev on a loopback host (the sweep also asks the database server itself, see the service).
+// It also needs BITRIX_DEAL_PROFILE=actual (Category 0) and at least one service whose quotation processing is on (quotation-eligibility.js).
+// WHERE IT MAY RUN:
+//   Private Charter  only the local development database: never under NODE_ENV=production, and only when DATABASE_URL names humancare_dev on a
+//                    loopback host (the sweep also asks the database server itself, see the service)
+//   Commercial       the same development database (E2E-TEST records only), or EXPLICITLY configured production (common/safety/test-data-marker.js:
+//                    NODE_ENV, BITRIX_PRODUCTION_DATA_ENABLED and a non-development database together; NODE_ENV alone is refused)
 const { isQuotationSyncActive } = require('../bitrix/bitrix-config');
+const { commercialQuotationKeys } = require('./quotation-eligibility');
+const { isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
+const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { resolveProfile, PROFILE_ACTUAL } = require('../bitrix/bitrix-profiles');
 const { quotationFieldsForProfile } = require('../bitrix/quotation-outbox');
 
@@ -35,7 +41,9 @@ function databaseProblem(env) {
 /** The validated settings, or { problem } with a short code. Never contains a value. `switch_off` = not requested (the normal, quiet state). */
 function readSettings(env = process.env) {
   if (!isRequested(env)) return { problem: 'switch_off' };
-  if (env.NODE_ENV === 'production') return { problem: 'refused_in_production' };
+  const commercial = commercialQuotationKeys(env);
+  const production = env.NODE_ENV === 'production';
+  if (production && !(commercial.length && isProductionDataEnvironment(env))) return { problem: 'refused_in_production' };
   const from = env.QUOTATION_AUTO_PUBLISH_FROM;
   if (typeof from !== 'string' || !ISO_UTC.test(from) || Number.isNaN(Date.parse(from))) return { problem: 'cutoff_missing_or_invalid' };
   const adminText = env.QUOTATION_AUTO_PUBLISH_ADMIN_ID;
@@ -47,13 +55,15 @@ function readSettings(env = process.env) {
     settleSeconds = Number(text);
     if (settleSeconds < MIN_SETTLE_SECONDS || settleSeconds > MAX_SETTLE_SECONDS) return { problem: 'settle_invalid' };
   }
-  const dbProblem = databaseProblem(env);
+  const dbProblem = production ? null : databaseProblem(env);
   if (dbProblem) return { problem: dbProblem };
   const profile = resolveProfile(env);
   if (!profile || profile.name !== PROFILE_ACTUAL || String(profile.categoryId) !== '0') return { problem: 'profile_not_actual' };
   if (!quotationFieldsForProfile(profile)) return { problem: 'quotation_fields_not_configured' };
-  if (!isQuotationSyncActive(env)) return { problem: 'quotation_sync_inactive' };
-  return { settings: { from: new Date(from), adminId: Number(adminText), settleSeconds, profile } };
+  // Private Charter is never published automatically in production.
+  const serviceKeys = [...(!production && isQuotationSyncActive(env) ? [PRIVATE_CHARTER_KEY] : []), ...commercial];
+  if (!serviceKeys.length) return { problem: 'quotation_sync_inactive' };
+  return { settings: { from: new Date(from), adminId: Number(adminText), settleSeconds, profile, serviceKeys, developmentOnly: !production } };
 }
 
 module.exports = { readSettings, isRequested, REQUIRED_STAGE_ID, REQUIRED_DATABASE, MIN_SETTLE_SECONDS, MAX_SETTLE_SECONDS };

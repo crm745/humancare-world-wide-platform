@@ -1,4 +1,5 @@
 const { prisma } = require('../../db/prisma');
+const { isCommercialAirKey } = require('../../common/constants/request.constants');
 const { SAFE_DOCUMENT_SELECT } = require('../documents/document-response');
 // The patient's notice after a stage change lives in case-stage-notice.js (no Bitrix imports), so the push worker's reconciler can reuse it unchanged.
 const { ADMIN_STAGE_SOURCE, ADMIN_STAGE_ACTOR, caseDeps, failureCode, notifyPatient } = require('./case-stage-notice');
@@ -158,9 +159,15 @@ async function applyStageChange(caseId, stage, note, deps) {
   }
   const ctx = caseDeps(deps);
   const caseRecord = await getCaseById(caseId);
+  // Read apart from CASE_INCLUDE, which is what clients receive. A request's service never changes.
+  const owner = caseRecord.serviceRequest ? await prisma.case.findUnique({ where: { id: caseRecord.id }, select: { serviceRequest: { select: { serviceKey: true } } } }) : null;
+  const commercial = isCommercialAirKey(owner && owner.serviceRequest && owner.serviceRequest.serviceKey);
 
   // 1. The stage change: one transaction, thrown on any failure.
   const { updated, stageEvent } = await prisma.$transaction(async (tx) => {
+    // A Commercial Case: completing it needs full settlement, and one under Deal review is Superadmin only (both under the Case lock). Every other
+    // service, and a corporate Case (no service request), is not affected.
+    if (commercial) await require('../bitrix/deal-review').assertStageChangeAllowed(tx, { caseId: caseRecord.id, stage, actor: deps && deps.actor });
     const updatedCase = await tx.case.update({ where: { id: caseRecord.id }, data: { status: stage } });
     // The persisted stage event is the stable reference for the patient's notification.
     // A Case of a patient's service request is marked as an admin stage change: the explicit eligibility marker of the recovery job
@@ -174,6 +181,16 @@ async function applyStageChange(caseId, stage, note, deps) {
       await tx.serviceRequest.update({ where: { id: caseRecord.serviceRequest.id }, data: { status: requestStatus } });
     }
     return { updated: updatedCase, stageEvent: event };
+  }).catch(async (err) => {
+    // A refused completion of a Commercial Case is kept for review. The refusal stands even if that record cannot be written.
+    if (err && err.completionReview) {
+      try {
+        await require('../bitrix/deal-review').recordCompletionReview(prisma, err.completionReview);
+      } catch (recordError) {
+        ctx.log.error(`[ALERT] Case ${caseRecord.id}: completion refused, but its review could not be recorded (${failureCode(recordError)}).`);
+      }
+    }
+    throw err;
   });
 
   // 2. The patient's notice, after the commit. A corporate Case (no service request) has none.

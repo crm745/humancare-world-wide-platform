@@ -203,7 +203,10 @@ function inboxWorld({ env = ENV_ACTUAL, linkProfile = 'actual', deal = {}, caseS
       findUnique: jest.fn(async ({ where }) => state.notifications.find((n) => n.idempotencyKey === where.idempotencyKey) || null),
       create: jest.fn(async ({ data }) => { const row = { id: state.notifications.length + 1, ...data }; state.notifications.push(row); return { ...row }; }),
     },
-    auditLog: { create: jest.fn(async ({ data }) => { state.audit.push(data); }) },
+    auditLog: { create: jest.fn(async ({ data }) => { state.audit.push(data); }), findMany: jest.fn(async () => []) },
+    // the settled payment records WON needs
+    payment: { findMany: jest.fn(async () => []) },
+    invoice: { findMany: jest.fn(async () => [{ id: 1, amount: '100.000', payments: [{ kind: 'payment', status: 'completed', amount: '100.000' }] }]) },
   };
   const prisma = {
     $transaction: jest.fn(async (callback) => callback(tx)), bitrixDealLink: { findUnique: jest.fn(async () => link) },
@@ -265,6 +268,7 @@ describe('inbound stage processing: what is quarantined, never applied', () => {
     expect(world.tx.notification.create).not.toHaveBeenCalled();
   };
   test.each([['UC_CFXC9U'], ['LOSE'], ['UC_ZSJGIL']])('%s (not a workflow stage)', (stageId) => quarantined({ deal: { STAGE_ID: stageId } }, 'non_workflow_stage'));
+  test('the Commercial-only Invoice stage on a Private Charter Deal', () => quarantined({ deal: { STAGE_ID: 'UC_VVQPQB' } }, 'unknown_stage'));
   test('a test-pipeline stage id on an actual Deal', () => quarantined({ deal: { STAGE_ID: 'C38:WON' } }, 'unknown_stage'));
   test('a Deal of the test pipeline (category 38) behind an actual link', () => quarantined({ deal: { CATEGORY_ID: '38' } }, 'category_mismatch'));
   test("a Deal whose Case Reference field is not this Case's reference", () => quarantined({ deal: { UF_CRM_1795176618: 'HC-PC-999999' } }, 'reference_mismatch'));

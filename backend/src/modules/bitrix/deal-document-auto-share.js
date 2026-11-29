@@ -8,6 +8,10 @@
 // approved and has a Deal link; no share exists yet (an active, failed or REVOKED share is never replaced here: an Admin who revoked a document is obeyed, and a failed
 // share is retried by the worker or an Admin). Infected, pending, error and failed scans can never be "clean", so they can never be shared.
 //
+// COMMERCIAL (Stretcher / Wheelchair) is covered by the sweep only: a clean "Medical Report" of the Case, uploaded by the request's own patient, with no share yet,
+// whose Deal already exists on the actual pipeline, while BITRIX_COMMERCIAL_DOCUMENTS_ENABLED (with the master switch and the actual profile) is on. Every rule
+// is still checked by authorizeShare.
+//
 // WHEN IT RUNS (every call is idempotent, so the order of events does not matter):
 //   afterScanClean(documentId)       after a document's scan turned "clean" (request-review.service attemptScan): the Case and Deal link exist already
 //   afterRequestApproved(requestId)  after a request's approval committed (approveRequest): documents scanned before the Case existed
@@ -21,6 +25,13 @@
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { developmentDatabaseProblem } = require('../../common/safety/single-stage-runner');
+const { TEST_MARKER, isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
+const { COMMERCIAL_DEAL_FLAGS } = require('./bitrix-config');
+const { serviceCapabilityStatus } = require('./deal-services');
+const { MEDICAL_REPORT_TYPE } = require('./deal-document-safeguards');
+const { PROFILE_ACTUAL, ACTUAL_PROFILE } = require('./bitrix-profiles');
+
+const CLOSED_STATUSES = ['completed', 'cancelled'];
 
 const REQUIRED_DATABASE = 'humancare_dev';
 const SWEEP_LIMIT = 20;
@@ -75,7 +86,7 @@ const authorizeOf = (ctx) => ctx.authorize || require('./deal-document.service')
 // One document of a request, already past the gate. Never throws for a data-driven refusal.
 async function shareOne(ctx, adminId, { requestId, documentId }) {
   try {
-    const result = await authorizeOf(ctx)({ requestId, documentId, adminId, automation: true });
+    const result = await authorizeOf(ctx)({ requestId, documentId, adminId, automation: true, env: ctx.env });
     if (result.alreadyAuthorized) return { documentId, outcome: result.revoked ? 'revoked_by_admin' : 'already_shared', shareId: result.share && result.share.id };
     return { documentId, outcome: 'shared', shareId: result.share.id };
   } catch (err) {
@@ -123,7 +134,34 @@ async function autoShareRequest(requestId, overrides = {}) {
   }
 }
 
-/** The safety net: clean, current, non-rejected documents of approved Private Charter requests that have a Deal link and NO share at all. `requestIds` narrows it. */
+// Commercial medical reports with no share, narrowed to what could be authorized (so refusable rows do not fill the batch).
+async function commercialCandidates(ctx, { requestIds, limit }) {
+  const serviceKeys = Object.keys(COMMERCIAL_DEAL_FLAGS).filter((key) => serviceCapabilityStatus(key, 'documents_share', ctx.env).allowed);
+  if (!serviceKeys.length) return [];
+  const documents = await ctx.prisma.document.findMany({
+    where: {
+      type: MEDICAL_REPORT_TYPE, scanStatus: 'clean', sha256: { not: null }, uploadedByUserId: { not: null }, dealShares: { none: {} },
+      case: {
+        is: {
+          status: { notIn: CLOSED_STATUSES },
+          bitrixDealLink: { is: { profile: PROFILE_ACTUAL, categoryId: String(ACTUAL_PROFILE.categoryId), bitrixDealId: { not: null } } },
+          serviceRequest: {
+            is: {
+              serviceKey: { in: serviceKeys }, status: { notIn: CLOSED_STATUSES }, bitrixLeadId: null,
+              ...(isProductionDataEnvironment(ctx.env) ? {} : { patientName: { startsWith: TEST_MARKER } }),
+              ...(requestIds ? { id: { in: requestIds } } : {}),
+            },
+          },
+        },
+      },
+    },
+    orderBy: { id: 'asc' }, take: limit, select: { id: true, case: { select: { serviceRequestId: true } } },
+  });
+  return documents.map((document) => ({ id: document.id, serviceRequestId: document.case.serviceRequestId }));
+}
+
+/** The safety net: clean, current, non-rejected documents of approved Private Charter requests that have a Deal link and NO share at all, and the Commercial
+ *  medical reports above. `requestIds` narrows it. */
 async function sweep(overrides = {}) {
   const ctx = buildContext(overrides);
   try {
@@ -138,7 +176,8 @@ async function sweep(overrides = {}) {
       orderBy: { id: 'asc' }, take: overrides.limit || SWEEP_LIMIT, select: { id: true, serviceRequestId: true },
     });
     const results = [];
-    for (const document of documents) results.push(await shareOne(ctx, open.adminId, { requestId: document.serviceRequestId, documentId: document.id }));
+    const commercial = await commercialCandidates(ctx, { requestIds: overrides.requestIds, limit: overrides.limit || SWEEP_LIMIT });
+    for (const document of [...documents, ...commercial]) results.push(await shareOne(ctx, open.adminId, { requestId: document.serviceRequestId, documentId: document.id }));
     return { outcome: 'done', results };
   } catch (err) {
     ctx.log.error(`[document-auto-share] sweep: ${codeOf(err)}`);

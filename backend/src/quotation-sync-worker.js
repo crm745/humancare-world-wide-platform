@@ -12,6 +12,7 @@ const { main } = require('./common/safety/single-stage-runner');
 
 function loadStage() {
   const bitrixConfig = require('./modules/bitrix/bitrix-config');
+  const { quotationServiceKeys } = require('./modules/quotations/quotation-eligibility');
   const { resolveProfile } = require('./modules/bitrix/bitrix-profiles');
   const { quotationFieldsForProfile } = require('./modules/bitrix/quotation-outbox');
   const { runQuotationSync } = require('./modules/bitrix/quotation-sync.service');
@@ -19,7 +20,7 @@ function loadStage() {
     label: 'quotation-sync',
     configProblems(env) {
       try { bitrixConfig.assertBitrixConfiguration(env); } catch { return ['bitrix_configuration_invalid']; }
-      if (!bitrixConfig.isQuotationSyncActive(env)) return ['quotation_sync_inactive'];
+      if (!quotationServiceKeys(env).length) return ['quotation_sync_inactive'];
       const profile = resolveProfile(env);
       if (!profile) return ['profile_not_configured'];
       if (!quotationFieldsForProfile(profile)) return ['quotation_fields_not_configured'];

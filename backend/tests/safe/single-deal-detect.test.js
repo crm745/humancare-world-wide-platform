@@ -196,7 +196,7 @@ describe('the stage', () => {
     expect(out()).toContain('"charterStage":"quotation_ready"');
     expect(out()).toContain('"patientVisible":false');
   });
-  test('the Confirmed stage maps to payment_confirmed, changes no Case status and is not patient-visible', async () => {
+  test('Private Charter: the Confirmed stage maps to payment_confirmed, changes no Case status and is not patient-visible', async () => {
     state.deal = makeDeal({ STAGE_ID: 'UC_9E9NRI' });
     expect(await run([...ARGS.slice(0, -1), 'UC_9E9NRI'])).toBe(0);
     expect(out()).toContain('"charterStage":"payment_confirmed"');

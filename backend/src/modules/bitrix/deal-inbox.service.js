@@ -2,13 +2,26 @@
 // for how they arrive. NOTHING in a stored event is trusted: for each one the Deal is READ from Bitrix, and it is
 // applied only when every check below agrees.
 //
+// SERVICES: Private Charter, and Commercial Airlines (Stretcher and Wheelchair, one flow, actual pipeline only, switched by
+// BITRIX_COMMERCIAL_STAGE_SYNC_ENABLED). Corporate Cases have no Deal and are never touched.
+//
+// PRIVATE CHARTER applies each approved stage as it arrives, in both pipelines: no settlement check, no review, no forward-only rule, and its own stage
+// table (bitrix-profiles.js ACTUAL_STAGES, bitrix-deal-stages.js).
+//
+// COMMERCIAL ONLY (actual pipeline, COMMERCIAL_STAGES): stages only move FORWARD (skipping ahead is fine, going back is ignored); a Bitrix stage never
+// lowers a Case status an Admin set higher; "Confirmed", "Invoice" and WON are not proof of payment. WON completes the Case only when HumanCare's payment
+// records show full settlement; otherwise the Case stays open under review, without the patient being told it completed. LOST never closes or cancels it
+// but puts it under review. While a review is open (see deal-review.js) WON is never applied.
+//
 // Per event, in order:
 //   1. The exact Deal ID (text) must be linked to a Case through BitrixDealLink (the only mapping; never a name,
-//      phone number or anything personal). The Case must be an eligible Private Charter Case. A Deal that is not
-//      linked yet is retried for a while (our own create may still be saving its link), then quarantined.
-//   2. crm.deal.get: the Deal's ID, CATEGORY_ID (38) and Primary Deal Reference (UF_CRM_1794548440549) must equal
-//      the link's Deal ID, 38 and the Case's exact reference, or the event is quarantined.
-//   3. The Deal's STAGE_ID must be an approved Category 38 stage (bitrix-deal-stages.js). An unknown or obsolete
+//      phone number or anything personal). The Case must be eligible (Commercial: outside production only E2E-TEST records). A Deal that is not
+//      linked yet is retried for a while (our own create may still be saving its link), then quarantined; in the actual
+//      profile it is not offered and waits for the link.
+//   2. crm.deal.get: the Deal's ID, CATEGORY_ID and Case reference field must equal the link's Deal ID, the active
+//      profile's category and the Case's exact reference, and its Required Service must fit the service and travel type,
+//      or the event is quarantined.
+//   3. The Deal's STAGE_ID must be an approved stage of the profile (bitrix-profiles.js, bitrix-deal-stages.js). An unknown or obsolete
 //      stage, or a Deal Lost whose reason is not Patient Cancelled (5914), is quarantined, never guessed.
 //   4. One transaction, with the Case row locked (SELECT ... FOR UPDATE): decide (stale / already applied / no change /
 //      Case already closed / apply), write the fenced inbox result FIRST (0 rows = lease lost, everything rolls back),
@@ -25,12 +38,20 @@
 const os = require('os');
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isPrivateCharterDealWorkerActive, isQuotationSyncActive } = require('./bitrix-config');
+const { isQuotationSyncActive, isCommercialDealKey } = require('./bitrix-config');
+const { DEAL_SERVICES, inboundServiceKeys, serviceCapabilityStatus } = require('./deal-services');
+const { serviceValueProblem } = require('./deal-document-safeguards');
+const { commercialDealEligibilityProblem } = require('./deal-outbox.store');
+const { testMarkerProblem } = require('../../common/safety/test-data-marker');
+const { LOST_REVIEW, WON_REVIEW, ACTION_LOST_REQUIRED, ACTION_WON_REQUIRED, isReviewStatus } = require('./deal-review');
+const { caseSettlement } = require('../payments/case-settlement');
+const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { gatewayForPass } = require('./queue/dispatcher');
 const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
 const { assertDealEligible } = require('./deal-outbox');
 const { detectAndEnqueueQuotationSync } = require('./quotation-outbox');
-const { resolveProfile, activeProfileName } = require('./bitrix-profiles');
+const { quotationCaseProblem } = require('../quotations/quotation-eligibility');
+const { resolveProfile, activeProfileName, PROFILE_ACTUAL, ACTUAL_STAGE_LOST, commercialStageRank, commercialKeyRank } = require('./bitrix-profiles');
 const { linkProfileProblem, dealProblem, lookupProfileStage } = require('./bitrix-profile-runtime');
 const bitrixDealApi = require('./bitrix-deal.api');
 const defaultStore = require('./deal-inbox.store');
@@ -42,10 +63,15 @@ const { suppressionReason, SYNTHETIC_IDENTITY_PREFIX } = require('../notificatio
 
 const LEASE_SECONDS = 120;
 const MAX_ATTEMPTS = 8;
-const NOT_LINKED_RETRIES = 5; // a Deal we just created may not have its link saved yet
+const NOT_LINKED_RETRIES = 5; // test profile: a Deal we just created may not have its link saved yet
+const NOT_LINKED_DELAY_SECONDS = 15 * 60; // actual profile: an unlinked event is not offered; this only applies if it is processed directly
 const BATCH_SIZE = 10;
 const SAME_SECOND_DELAY_SECONDS = 30;
+const ACTUAL_STAGE_WON = 'WON';
 const CLOSED_STATUSES = new Set(['completed', 'cancelled']);
+// How far a Case status has got; in the actual pipeline a Bitrix stage never moves it back. (A cancelled Case is closed and never reaches this.)
+const STATUS_RANK = { submitted: 0, scheduled: 1, in_progress: 2, completed: 3 };
+const statusRank = (status) => (Object.prototype.hasOwnProperty.call(STATUS_RANK, status) ? STATUS_RANK[status] : -1);
 const retryDelay = (attempts) => Math.min(60 * attempts, 900);
 
 class LeaseLostError extends Error {
@@ -110,11 +136,11 @@ async function finish(ctx, claim, { status, code, delaySeconds = 0, audit = null
   }
 }
 
-async function quarantine(ctx, claim, code, caseRecord = null) {
+async function quarantine(ctx, claim, code, caseRecord = null, extra = {}) {
   ctx.log.error(`[ALERT] Bitrix24 inbound Deal event ${claim.id} (deal ${claim.dealId}) quarantined: ${code}`);
   return finish(ctx, claim, {
     status: 'ignored', code: `quarantined:${code}`,
-    audit: auditEntry('bitrix.deal.inbound_quarantined', claim, { code: `quarantine:${code}`, caseRecord }),
+    audit: auditEntry('bitrix.deal.inbound_quarantined', claim, { code: `quarantine:${code}`, caseRecord, extra }),
   });
 }
 
@@ -127,7 +153,7 @@ async function retryLater(ctx, claim, code, caseRecord = null) {
 }
 
 // ---- applying a stage --------------------------------------------------------------------------------------------
-async function applyStage(ctx, claim, caseRecord, deal, entry, modifiedAt) {
+async function applyStage(ctx, claim, caseRecord, deal, entry, modifiedAt, commercial) {
   const stageId = deal.STAGE_ID;
   const idemKey = `bitrix.deal.stage:${claim.dealId}:${stageId}:${modifiedAt.toISOString()}`;
   let outcome;
@@ -145,8 +171,15 @@ async function applyStage(ctx, claim, caseRecord, deal, entry, modifiedAt) {
     const already = await tx.caseStageEvent.findFirst({ where: { caseId: caseRecord.id, idempotencyKey: idemKey }, select: { id: true } });
     // (b) An older state than the last one applied: never move the Case backwards.
     const stale = link && link.externalModifiedAt && modifiedAt.getTime() < new Date(link.externalModifiedAt).getTime();
-    const sameState = previousStage === entry.key && (entry.status === null || entry.status === previousStatus);
+    const statusHeld = (status) => commercial && statusRank(status) <= statusRank(previousStatus);
+    const sameState = previousStage === entry.key && (entry.status === null || entry.status === previousStatus || statusHeld(entry.status));
     const closed = CLOSED_STATUSES.has(previousStatus);
+    // Backward: the incoming stage is before the furthest one this Case or its Deal link has already reached.
+    // A WON that was held (not applied) does not count as reached: the Case never got there.
+    const linkRank = link && link.stageId !== ACTUAL_STAGE_WON ? commercialStageRank(link.stageId) : -1;
+    const backward = commercial && commercialStageRank(stageId) < Math.max(commercialKeyRank(previousStage), linkRank);
+    const underReview = Boolean(commercial && link && isReviewStatus(link.syncStatus));
+    const syncStatus = underReview ? link.syncStatus : 'synced'; // only a Superadmin ends a review
 
     const ignore = async (code) => {
       requireFence(await closeInbox('ignored', `ignored:${code}`));
@@ -169,7 +202,7 @@ async function applyStage(ctx, claim, caseRecord, deal, entry, modifiedAt) {
     }
     if (sameState) {
       requireFence(await closeInbox('ignored', 'ignored:no_change'));
-      await tx.bitrixDealLink.update({ where: { caseId: caseRecord.id }, data: { stageId, externalModifiedAt: modifiedAt, lastSyncedAt: new Date(), syncStatus: 'synced', lastError: null } });
+      await tx.bitrixDealLink.update({ where: { caseId: caseRecord.id }, data: { stageId, externalModifiedAt: modifiedAt, lastSyncedAt: new Date(), syncStatus, lastError: null } });
       await appendAuditLog(tx, auditEntry('bitrix.deal.inbound_ignored', claim, { code: 'ignored:no_change', caseRecord, extra: { bitrixStageId: stageId } }));
       outcome = { result: 'ignored', code: 'no_change' };
       return undefined;
@@ -182,9 +215,40 @@ async function applyStage(ctx, claim, caseRecord, deal, entry, modifiedAt) {
       return undefined;
     }
 
+    if (backward) return ignore('backward_stage'); // the link keeps the furthest stage it applied
+    if (entry.status === 'completed' && underReview) {
+      // Nothing completes a Case while a review is open: a person decides.
+      const code = link.syncStatus === LOST_REVIEW ? 'completed_during_lost_review' : 'completed_during_won_review';
+      requireFence(await closeInbox('ignored', `quarantined:${code}`));
+      await appendAuditLog(tx, auditEntry('bitrix.deal.inbound_quarantined', claim, { code: `quarantine:${code}`, caseRecord, extra: { bitrixStageId: stageId } }));
+      outcome = { result: 'quarantined', code };
+      return undefined;
+    }
+    if (commercial && entry.status === 'completed') {
+      // Bitrix's WON is not proof of payment. Read under the Case lock, which every payment writer takes too.
+      const settlement = await caseSettlement(tx, caseRecord.id);
+      if (!settlement.settled) {
+        // The same held WON again (the Deal was edited after a Superadmin settled the review): nothing new to ask.
+        if (link && link.stageId === stageId) {
+          await ignore('no_change');
+          await tx.bitrixDealLink.update({ where: { caseId: caseRecord.id }, data: { externalModifiedAt: modifiedAt, lastSyncedAt: new Date() } });
+          return undefined;
+        }
+        requireFence(await closeInbox('processed', null));
+        await tx.bitrixDealLink.update({ where: { caseId: caseRecord.id }, data: { stageId, externalModifiedAt: modifiedAt, lastSyncedAt: new Date(), syncStatus: WON_REVIEW, lastError: null } });
+        await appendAuditLog(tx, {
+          caseId: caseRecord.id, entityType: 'case', entityId: String(caseRecord.id), action: ACTION_WON_REQUIRED, actorType: 'bitrix', source: 'bitrix_webhook', reasonCode: settlement.code,
+          afterData: { caseId: caseRecord.id, caseReference: caseRecord.referenceNumber, status: previousStatus, bitrixStageId: stageId, bitrixDealId: claim.dealId, inboxEventId: claim.id },
+          correlationId: `inbox:${claim.id}`, idempotencyKey: `won_review:${claim.dealId}:${modifiedAt.toISOString()}`,
+        });
+        outcome = { result: 'review', code: 'won_unsettled', alert: true };
+        return undefined;
+      }
+    }
+
     // (c) Apply. The inbox result is written first, so a lost lease rolls everything else back.
     requireFence(await closeInbox('processed', null));
-    const nextStatus = entry.status ?? previousStatus;
+    const nextStatus = entry.status === null || statusHeld(entry.status) ? previousStatus : entry.status;
     const nextVersion = Number(current.stage_version) + 1;
     const changed = await tx.case.updateMany({
       where: { id: caseRecord.id, stageVersion: Number(current.stage_version) },
@@ -197,10 +261,10 @@ async function applyStage(ctx, claim, caseRecord, deal, entry, modifiedAt) {
         reasonCode: `bitrix:${stageId}`, idempotencyKey: idemKey, externalModifiedAt: modifiedAt,
       },
     });
-    if (entry.status !== null) {
+    if (entry.status !== null && entry.status === nextStatus) {
       await tx.serviceRequest.update({ where: { id: caseRecord.serviceRequest.id }, data: { status: requestStatusFor(nextStatus) } });
     }
-    await tx.bitrixDealLink.update({ where: { caseId: caseRecord.id }, data: { stageId, externalModifiedAt: modifiedAt, lastSyncedAt: new Date(), syncStatus: 'synced', lastError: null } });
+    await tx.bitrixDealLink.update({ where: { caseId: caseRecord.id }, data: { stageId, externalModifiedAt: modifiedAt, lastSyncedAt: new Date(), syncStatus, lastError: null } });
     if (entry.patientVisible && entry.message) {
       // Through the central core, inside this transaction: a failure rolls the whole stage change back. The profile's
       // `message` only decides WHETHER to notify; the title and body are the catalogue's fixed text. The stage event just
@@ -230,6 +294,55 @@ async function applyStage(ctx, claim, caseRecord, deal, entry, modifiedAt) {
     outcome = { result: 'applied', stage: entry.key };
     return undefined;
   });
+  if (outcome.alert) ctx.log.error(`[ALERT] Bitrix24 Deal ${claim.dealId} of Case ${caseRecord.referenceNumber} is WON without full payment: the Case stays open for review.`);
+  return outcome;
+}
+
+// ---- Deal Lost (actual pipeline): the Case stays as it is and goes to an Admin -----------------------------------
+async function applyLost(ctx, claim, caseRecord, deal, modifiedAt) {
+  const stageId = deal.STAGE_ID;
+  let outcome;
+  await ctx.prisma.$transaction(async (tx) => {
+    const [current] = await tx.$queryRaw`SELECT id, status, charter_stage, stage_version FROM cases WHERE id = ${caseRecord.id} FOR UPDATE`;
+    if (!current) throw new ConcurrentChangeError();
+    const link = await tx.bitrixDealLink.findUnique({ where: { caseId: caseRecord.id } });
+    const lastModified = link && link.externalModifiedAt ? new Date(link.externalModifiedAt).getTime() : null;
+    const done = async (status, lastError, result, code, action) => {
+      if ((await ctx.store.writeResult(tx, claim, { status, lastError })) !== 1) throw new LeaseLostError();
+      if (action) await appendAuditLog(tx, auditEntry(action, claim, { code: lastError, caseRecord, extra: { bitrixStageId: stageId } }));
+      outcome = { result, code };
+    };
+    if (lastModified !== null && modifiedAt.getTime() < lastModified) return done('ignored', 'ignored:stale_event', 'ignored', 'stale_event', 'bitrix.deal.inbound_ignored');
+    if (lastModified === modifiedAt.getTime() && link.stageId && link.stageId !== stageId && claim.attempts < 2) {
+      if ((await ctx.store.writeResult(tx, claim, { status: 'received', lastError: 'same_second_conflict', delaySeconds: SAME_SECOND_DELAY_SECONDS })) !== 1) throw new LeaseLostError();
+      outcome = { result: 'deferred', code: 'same_second_conflict' };
+      return undefined;
+    }
+    if (CLOSED_STATUSES.has(current.status)) return done('ignored', 'quarantined:case_already_closed', 'quarantined', 'case_already_closed', 'bitrix.deal.inbound_quarantined');
+    // Already Lost on the last look (an edit of a lost Deal, or one an Admin has already settled): nothing new to ask.
+    const known = Boolean(link && link.stageId === stageId);
+    const underReview = Boolean(link && link.syncStatus === LOST_REVIEW);
+    const open = !known && !underReview;
+    await done(known ? 'ignored' : 'processed', known ? 'ignored:no_change' : null, known ? 'ignored' : 'review', known ? 'no_change' : 'deal_lost', known ? 'bitrix.deal.inbound_ignored' : null);
+    // Back to Lost while the review is still open: no second alert, but the move is kept in the history.
+    if (!known && underReview) await appendAuditLog(tx, auditEntry('bitrix.deal.lost_again_under_review', claim, { code: 'review:already_open', caseRecord, extra: { bitrixStageId: stageId } }));
+    await tx.bitrixDealLink.update({
+      where: { caseId: caseRecord.id },
+      // Any other open review (a refund, a held WON) is kept: only a Superadmin ends one.
+      data: { stageId, externalModifiedAt: modifiedAt, lastSyncedAt: new Date(), syncStatus: open || underReview ? LOST_REVIEW : link && isReviewStatus(link.syncStatus) ? link.syncStatus : 'synced', lastError: null },
+    });
+    if (open) {
+      await appendAuditLog(tx, {
+        caseId: caseRecord.id, entityType: 'case', entityId: String(caseRecord.id), action: ACTION_LOST_REQUIRED, actorType: 'bitrix', source: 'bitrix_webhook', reasonCode: 'deal_lost',
+        afterData: { caseId: caseRecord.id, caseReference: caseRecord.referenceNumber, status: current.status, bitrixStageId: stageId, bitrixDealId: claim.dealId, inboxEventId: claim.id },
+        correlationId: `inbox:${claim.id}`, idempotencyKey: `lost_review:${claim.dealId}:${modifiedAt.toISOString()}`,
+      });
+      outcome.alert = true;
+    }
+    return undefined;
+  });
+  // After the commit only, so the line is never written for something that rolled back.
+  if (outcome.alert) ctx.log.error(`[ALERT] Bitrix24 Deal ${claim.dealId} of Case ${caseRecord.referenceNumber} is Lost: review required; quotation acceptance and payment are blocked.`);
   return outcome;
 }
 
@@ -246,6 +359,8 @@ async function processInboxEvent(ctx, claim) {
     include: { case: { include: { serviceRequest: true } } },
   });
   if (!link) {
+    // Actual profile (the only one Commercial uses): never dropped, the event waits for the link however long that takes. Test profile: as before.
+    if (active.name === PROFILE_ACTUAL) return finish(ctx, claim, { status: 'received', code: 'waiting_for_link', delaySeconds: NOT_LINKED_DELAY_SECONDS });
     return claim.attempts < NOT_LINKED_RETRIES ? retryLater(ctx, claim, 'deal_not_linked_yet') : quarantine(ctx, claim, 'deal_not_linked');
   }
   // A Deal of the other profile is never touched: the event is left as it is (nothing is written, nothing is consumed).
@@ -255,25 +370,45 @@ async function processInboxEvent(ctx, claim) {
     return false;
   }
   const caseRecord = link.case;
-  try {
-    assertDealEligible(caseRecord, caseRecord && caseRecord.serviceRequest);
-  } catch {
-    return quarantine(ctx, claim, 'case_not_eligible', caseRecord);
+  const request = caseRecord && caseRecord.serviceRequest;
+  const serviceKey = request && request.serviceKey;
+  const commercial = isCommercialDealKey(serviceKey);
+  // A switched-off service's event is left as it is (the store does not offer it; this is the second line).
+  if ((commercial || serviceKey === PRIVATE_CHARTER_KEY) && !serviceCapabilityStatus(serviceKey, 'stage_sync', ctx.env).allowed) {
+    ctx.log.warn(`[deal-inbox] event ${claim.id}: not processed (stage_sync_off).`);
+    return false;
+  }
+  if (commercial) {
+    // A closed Case is judged later (it is never reopened); here only whose Case this is.
+    if (commercialDealEligibilityProblem(caseRecord, request, { allowClosed: true }) || caseRecord.referenceNumber !== request.referenceNumber) {
+      return quarantine(ctx, claim, 'case_not_eligible', caseRecord);
+    }
+    if (testMarkerProblem(request.patientName, ctx.env)) return quarantine(ctx, claim, 'test_marker_required', caseRecord);
+  } else {
+    try {
+      assertDealEligible(caseRecord, request);
+    } catch {
+      return quarantine(ctx, claim, 'case_not_eligible', caseRecord);
+    }
   }
 
-  const read = await ctx.api.getDeal(claim.dealId, { env: ctx.env });
+  const read = await ctx.api.getDeal(claim.dealId, { env: ctx.env, ...(commercial ? { serviceKey, capability: 'stage_sync' } : {}) });
   if (read.status === 'not_found') return quarantine(ctx, claim, 'deal_not_found', caseRecord);
   if (read.status !== 'ok') return retryLater(ctx, claim, 'bitrix_read_failed', caseRecord);
 
   const deal = read.deal;
-  const dealIssue = dealProblem(active, deal, claim.dealId, caseRecord.referenceNumber);
+  const dealIssue = dealProblem(active, deal, claim.dealId, caseRecord.referenceNumber) || (commercial ? serviceValueProblem(serviceKey, deal) : null);
   if (dealIssue) return quarantine(ctx, claim, dealIssue, caseRecord);
 
-  // Quotation synchronization (off unless BITRIX_QUOTATION_SYNC_ENABLED=true): the Deal was just verified as this Case's Deal, so
+  // Quotation synchronization (off unless the service's quotation switch is on): the Deal was just verified as this Case's Deal, so
   // the Quotation PDF / amount / currency it carries are compared with the stored head version and, if they differ, ONE idempotent
   // "bitrix.quotation.sync" event is queued. Independent of the stage (an unknown stage is quarantined below, the quotation is
   // still noticed). If recording the event fails the whole inbox event is retried: a lost trigger would not come back by itself.
-  if (isQuotationSyncActive(ctx.env)) {
+  // Each service by its own switch: Private Charter by isQuotationSyncActive; Commercial by BITRIX_COMMERCIAL_QUOTATION_ENABLED, and only an eligible Case.
+  const quotationsOn = commercial
+    ? serviceCapabilityStatus(serviceKey, 'quotation', ctx.env).allowed && !quotationCaseProblem({ ...caseRecord, bitrixDealLink: link }, request)
+    : isQuotationSyncActive(ctx.env);
+  if (quotationsOn) {
     try {
       await detectAndEnqueueQuotationSync(ctx.prisma, caseRecord, deal, active);
     } catch (err) {
@@ -282,19 +417,23 @@ async function processInboxEvent(ctx, claim) {
     }
   }
 
-  const stage = lookupProfileStage(active, deal.STAGE_ID, deal, { lostReasonField: ctx.lostReasonField });
-  if (!stage.ok) return quarantine(ctx, claim, stage.code, caseRecord);
+  const actual = active.name === PROFILE_ACTUAL;
+  const lost = commercial && actual && deal.STAGE_ID === ACTUAL_STAGE_LOST;
+  const stage = lost ? { ok: true } : lookupProfileStage(active, deal.STAGE_ID, deal, { lostReasonField: ctx.lostReasonField, serviceKey });
+  if (!stage.ok) return quarantine(ctx, claim, stage.code, caseRecord, commercial && typeof deal.STAGE_ID === 'string' ? { bitrixStageId: deal.STAGE_ID.slice(0, 64) } : {});
 
   const modifiedAt = new Date(deal.DATE_MODIFY);
   if (typeof deal.DATE_MODIFY !== 'string' || Number.isNaN(modifiedAt.getTime())) return quarantine(ctx, claim, 'modified_time_missing', caseRecord);
 
-  return applyStage(ctx, claim, caseRecord, deal, stage.entry, modifiedAt);
+  if (lost) return applyLost(ctx, claim, caseRecord, deal, modifiedAt);
+  return applyStage(ctx, claim, caseRecord, deal, stage.entry, modifiedAt, commercial);
 }
 
-// One pass. Does nothing at all unless both Bitrix switches and the review workflow are on.
+// One pass. Does nothing at all unless at least one service may synchronize stages (see inboundServiceKeys).
 async function runInboxWorker(overrides = {}) {
   const ctx = buildContext(overrides);
-  if (!isPrivateCharterDealWorkerActive(ctx.env)) return { active: false, claimed: 0 };
+  const enabled = inboundServiceKeys(ctx.env);
+  if (!enabled.length) return { active: false, claimed: 0 };
   // Every Bitrix call of this worker passes the shared gateway at the API layer; here it is only asked BEFORE anything is claimed, so an open circuit
   // pauses the pass without using up a single delivery attempt.
   ctx.gateway = ctx.gateway || gatewayForPass(overrides);
@@ -303,7 +442,14 @@ async function runInboxWorker(overrides = {}) {
 
   await ctx.store.recoverExpiredLeases(ctx.prisma, { maxAttempts: MAX_ATTEMPTS });
   let claimed = 0;
-  for (const id of await ctx.store.findDueIds(ctx.prisma, BATCH_SIZE, activeProfileName(ctx.env))) {
+  // Private Charter and Commercial each have their own batch, so one's backlog never takes the other's places.
+  const ids = new Set();
+  for (const group of [enabled.filter((key) => key === PRIVATE_CHARTER_KEY), enabled.filter(isCommercialDealKey)]) {
+    if (!group.length) continue;
+    const excluded = Object.keys(DEAL_SERVICES).filter((key) => !group.includes(key));
+    for (const id of await ctx.store.findDueIds(ctx.prisma, BATCH_SIZE, activeProfileName(ctx.env), excluded)) ids.add(id);
+  }
+  for (const id of ids) {
     const claim = await ctx.store.claim(ctx.prisma, { id, workerId: ctx.workerId, leaseSeconds: LEASE_SECONDS });
     if (!claim) continue;
     claimed += 1;
@@ -317,4 +463,4 @@ async function runInboxWorker(overrides = {}) {
   return { active: true, claimed };
 }
 
-module.exports = { runInboxWorker, processInboxEvent, LeaseLostError, ConcurrentChangeError, LEASE_SECONDS, MAX_ATTEMPTS, NOT_LINKED_RETRIES, BATCH_SIZE };
+module.exports = { runInboxWorker, processInboxEvent, LeaseLostError, ConcurrentChangeError, LEASE_SECONDS, MAX_ATTEMPTS, NOT_LINKED_RETRIES, NOT_LINKED_DELAY_SECONDS, BATCH_SIZE };

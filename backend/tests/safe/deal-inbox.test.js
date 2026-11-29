@@ -12,7 +12,7 @@ const realStore = require('../../src/modules/bitrix/deal-inbox.store');
 const { STAGES } = require('../../src/modules/bitrix/bitrix-deal-stages');
 const { suppressedEnqueuePush } = require('../../src/modules/notifications/push-delivery-enqueue');
 
-const { runInboxWorker, LEASE_SECONDS, MAX_ATTEMPTS, NOT_LINKED_RETRIES } = service;
+const { runInboxWorker, LEASE_SECONDS, MAX_ATTEMPTS, NOT_LINKED_RETRIES, NOT_LINKED_DELAY_SECONDS } = service;
 const ENV_ON = { BITRIX_DEAL_PROFILE: 'test', BITRIX_SYNC_ENABLED: 'true', BITRIX_PRIVATE_CHARTER_DEAL_ENABLED: 'true', PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true' };
 const REF = 'HC-PC-000123';
 const DEAL = '4711';
@@ -123,7 +123,10 @@ function makePrisma() {
         return select ? Object.fromEntries(Object.keys(select).filter((k) => select[k]).map((k) => [k, row[k]])) : { ...row };
       }),
     },
-    auditLog: { create: jest.fn(async ({ data }) => { w().audit.push(data); }) },
+    auditLog: { create: jest.fn(async ({ data }) => { w().audit.push(data); }), findMany: jest.fn(async () => []) },
+    payment: { findMany: jest.fn(async () => []) },
+    // the payment records C38:WON needs: settled unless a test says otherwise
+    invoice: { findMany: jest.fn(async () => [{ id: 1, amount: '100.000', payments: w().payments || [{ kind: 'payment', status: 'completed', amount: '100.000' }] }]) },
   };
   return {
     tx,
@@ -526,7 +529,7 @@ describe('quarantine', () => {
     expect(api.getDeal).not.toHaveBeenCalled();
   });
 
-  test('a Deal that is not linked to any Case: retried while our own link may still be saving, then quarantined; no Case is created', async () => {
+  test('test profile: a Deal that is not linked is retried while our own link may still be saving, then quarantined; no Case is created', async () => {
     world.present = false;
     for (let i = 1; i < NOT_LINKED_RETRIES; i += 1) {
       await run();
@@ -539,6 +542,17 @@ describe('quarantine', () => {
     expect(world.audit[0].caseId).toBeNull();
     expect(api.getDeal).not.toHaveBeenCalled();
     expect(world.stageEvents).toHaveLength(0);
+  });
+
+  test('actual profile: an unlinked event waits without limit, never quarantined or failed', async () => {
+    world.present = false;
+    for (let i = 0; i < MAX_ATTEMPTS * 3; i += 1) {
+      await run({ env: { ...ENV_ON, BITRIX_DEAL_PROFILE: 'actual' } });
+      expect(inbox[0]).toMatchObject({ status: 'received', lastError: 'waiting_for_link' });
+      clock += NOT_LINKED_DELAY_SECONDS + 1;
+    }
+    expect(world.audit).toEqual([]);
+    expect(api.getDeal).not.toHaveBeenCalled();
   });
 
   test('a quarantined event is final: it is never claimed again', async () => {
@@ -569,6 +583,21 @@ describe('Bitrix cannot be read', () => {
 });
 
 // ---- idempotency, ordering, concurrency ----------------------------------------------------------------------------
+describe('Private Charter C38:WON is not tied to payment records, as before', () => {
+  test.each([
+    ['nothing paid', []],
+    ['a part payment', [{ kind: 'payment', status: 'completed', amount: '40.000' }]],
+  ])('%s: the Case completes, the patient is told, and no review opens', async (_name, payments) => {
+    world.payments = payments;
+    api.getDeal.mockResolvedValue({ status: 'ok', deal: dealBody({ STAGE_ID: 'C38:WON', DATE_MODIFY: '2030-01-05T10:00:00+00:00' }) });
+    await run();
+    expect(world.case).toMatchObject({ status: 'completed', charter_stage: 'completed' });
+    expect(world.link.syncStatus).toBe('synced');
+    expect(world.notifications).toHaveLength(1);
+    expect(world.audit.map((a) => a.action)).not.toContain('bitrix.deal.won_review_required');
+  });
+});
+
 describe('duplicates, ordering and concurrency', () => {
   test('two deliveries of the same state: one stage event, one audit entry, one notification', async () => {
     inbox.push(newInbox({ id: 2 }));

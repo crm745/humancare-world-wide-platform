@@ -3,8 +3,19 @@
 // worker (deal-worker.service.js): outbox events, a lease and a fence on every result, evidence written BEFORE a call, and an
 // ambiguous outcome is reconciled by READING the Deal, never repeated blindly. Bitrix is never called inside a transaction.
 //
-// SWITCHES: idle (no recovery, no claim, no call) unless BITRIX_SYNC_ENABLED, BITRIX_PRIVATE_CHARTER_DEAL_ENABLED and
-// PRIVATE_CHARTER_REVIEW_WORKFLOW are all exactly "true" (the same rule as the Deal worker).
+// SWITCHES: idle (no recovery, no claim, no call) unless at least one service may act (deal-services.js):
+//   Private Charter  BITRIX_SYNC_ENABLED, BITRIX_PRIVATE_CHARTER_DEAL_ENABLED and PRIVATE_CHARTER_REVIEW_WORKFLOW all exactly "true";
+//   Commercial       BITRIX_SYNC_ENABLED "true" and the actual profile; attaching also needs BITRIX_COMMERCIAL_DOCUMENTS_ENABLED, removal does not.
+// Only the events of a service and direction that is switched on are offered; the others wait untouched.
+//
+// SAFEGUARDS, COMMERCIAL ONLY (deal-document-safeguards.js, test-data-marker.js), before any stored file is read or any Deal file is read or written:
+//   1. the document, patient, request, Case and Deal link belong together;  2. the service's capability is on (sharing, or removal);
+//   3. sharing only: eligibility, and outside production the E2E-TEST marker;  4. the Deal itself, read from Bitrix24, is this Case's Deal for this
+//   service (ID, category, Case reference, Required Service). A mismatch on a removal or a reconciliation goes to a person.
+// Private Charter shares by its own rules, as before: an approved request and a clean, unrejected, unchanged file.
+//
+// AN UNREADABLE DEAL IS NEVER AN EMPTY ONE (Commercial). While reconciling an uncertain upload, a Deal or file list that cannot be read keeps the share and its
+// event as they are (read again later; after the window a person decides). It never becomes a new upload.
 //
 // PRESERVING EXISTING FILES. Bitrix replaces the field's whole list on every update. So every update is built from a fresh READ of
 // the Deal's files: attach = all existing ids + the new file; remove = all existing ids except ours. Files added by Operations are
@@ -16,7 +27,10 @@
 // never "attached". The same rule holds when an uncertain attempt is reconciled. The only exception is a person's explicit confirmation
 // (ctx.confirmedFileIds: { [shareId]: fileId }, set by a guarded one-shot script after the file was identified in Bitrix24).
 //
-// DUPLICATES. One share per (Deal, document, generation) is unique in the database. The Deal's file ids are recorded BEFORE an
+// DUPLICATES. One share per (Deal, document, generation) is unique in the database. Commercial also: one file CONTENT has one live share per Deal
+// (deal-document.service.js), and BEFORE EVERY UPLOAD the Deal is compared with what was recorded before any earlier upload of the same content that was never confirmed: if a file nobody
+// owns has appeared since, or that content is already attached, nothing is sent. An upload Bitrix accepted but does not show yet is read again for the whole
+// reconciliation window and then fails; it is never re-sent automatically. The Deal's file ids are recorded BEFORE an
 // upload (file_ids_before); after a timeout the new file is found by comparing ids, so the same document is never uploaded twice
 // for one outcome. The share's token is also part of the remote file name so people can tell the files apart.
 //
@@ -25,8 +39,10 @@
 // is e-mailed (optional). An Admin can retry from the Admin API.
 const os = require('os');
 const crypto = require('crypto');
+const { Prisma } = require('@prisma/client');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isPrivateCharterDealWorkerActive } = require('./bitrix-config');
+const { isPrivateCharterDealWorkerActive, isCommercialDealKey, COMMERCIAL_DEAL_FLAGS } = require('./bitrix-config');
+const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { gatewayForPass } = require('./queue/dispatcher');
 const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
 const bitrixDealApi = require('./bitrix-deal.api');
@@ -36,6 +52,10 @@ const { makeNotifier } = require('./deal-document-notify');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { readVerifiedFile } = require('../request-review/request-review.files');
 const { EXTENSION } = require('../documents/file-type');
+const { keyFromStoredReference } = require('../../storage/keys');
+const { serviceCapabilityStatus } = require('./deal-services');
+const { shareSourceOf, documentOwnershipProblem, shareEligibilityProblem, dealVerificationProblem } = require('./deal-document-safeguards');
+const { testMarkerProblem } = require('../../common/safety/test-data-marker');
 
 const LEASE_SECONDS = 180; // well above three 15 s requests (read, update, read)
 const MIN_LEASE_LEFT_BEFORE_CALL_SECONDS = bitrixDealApi.REQUEST_TIMEOUT_MS / 1000 * 2 + 30;
@@ -52,6 +72,7 @@ const BUSY_DELAY_SECONDS = 15;
 const WAIT_FOR_DEAL_DELAY_SECONDS = 120;
 const WAIT_FOR_DEAL_MAX_MS = 24 * 60 * 60 * 1000;
 const REMOTE_NAME_MAX = 150;
+const ACCEPTED_NOT_VISIBLE = 'accepted_not_visible'; // Bitrix accepted the upload, but the file is not on the Deal yet
 
 class LeaseLostError extends Error {
   constructor() { super('The event lease was lost; nothing was written.'); this.name = 'LeaseLostError'; }
@@ -79,13 +100,17 @@ function remoteFileName(share, originalName) {
   return `${prefix}${base}${extension}`;
 }
 
+// The source document of a share: its audit identifier, and how log lines and alerts name it.
+const sourceIds = (share) => (share.sourceCaseDocumentId != null ? { sourceCaseDocumentId: share.sourceCaseDocumentId } : { requestDocumentId: share.requestDocumentId });
+const sourceLabel = (share) => (share.sourceCaseDocumentId != null ? `Case document ${share.sourceCaseDocumentId}` : `document ${share.requestDocumentId}`);
+
 // ---- recording results ----------------------------------------------------------------------------------------------------
 
 const auditEntry = (action, share, caseRecord, claim, code, extra = {}) => ({
   caseId: caseRecord ? caseRecord.id : null, entityType: 'bitrix_deal_document', entityId: String(share.id), action,
   actorType: 'system', source: 'system', reasonCode: code,
   afterData: {
-    ...(caseRecord ? { caseId: caseRecord.id, caseReference: caseRecord.referenceNumber } : {}), shareId: share.id, requestDocumentId: share.requestDocumentId, ...extra,
+    ...(caseRecord ? { caseId: caseRecord.id, caseReference: caseRecord.referenceNumber } : {}), shareId: share.id, ...sourceIds(share), ...extra,
   },
   correlationId: `outbox:${claim.id}`, idempotencyKey: `${action}:share:${share.id}:${claim.id}`,
 });
@@ -120,11 +145,11 @@ async function record(ctx, claim, { eventStatus, lastError = null, delaySeconds 
 // An alert for a person: written AFTER the result is committed (an e-mail failure can never undo or block it).
 async function escalate(ctx, share, caseRecord, kind, code) {
   const reference = caseRecord ? caseRecord.referenceNumber : `share ${share.id}`;
-  ctx.log.error(`[ALERT] Bitrix24 document ${kind} for ${reference} (share ${share.id}, document ${share.requestDocumentId}): ${code}`);
+  ctx.log.error(`[ALERT] Bitrix24 document ${kind} for ${reference} (share ${share.id}, ${sourceLabel(share)}): ${code}`);
   try {
     await ctx.notify({
       subject: `HumanCare: Bitrix24 document ${kind} (${reference})`,
-      text: `Share ${share.id} of document ${share.requestDocumentId} on Case ${reference}: ${kind} (${code}). Open the request in the Admin Portal for details.`,
+      text: `Share ${share.id} of ${sourceLabel(share)} on Case ${reference}: ${kind} (${code}). Open the request in the Admin Portal for details.`,
     });
   } catch { /* an alert channel problem never affects the work */ }
 }
@@ -215,19 +240,84 @@ const isRetryable = (err) => /QUERY_LIMIT_EXCEEDED|TOO_MANY_REQUESTS|OPERATION_T
 const idsAdded = (before, after) => { const known = new Set(before); return after.filter((id) => !known.has(id)); };
 const idsMissing = (before, after) => { const now = new Set(after); return before.filter((id) => !now.has(id)); };
 
+// ---- safeguards -------------------------------------------------------------------------------------------------------------------
+
+// How a Commercial Deal call names itself to the API client (its switch is checked there too). Private Charter calls carry nothing extra, as before.
+const accessOf = (caseRecord, capability) => {
+  const serviceKey = caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey;
+  return isCommercialDealKey(serviceKey) ? { serviceKey, capability } : {};
+};
+
+// The stored file of a share, whichever table it comes from, in the shape the verified reader takes.
+function sourceFileOf(share) {
+  const source = shareSourceOf(share);
+  if (!source || !source.document) return null;
+  const { kind, document } = source;
+  if (kind === 'request') return { kind, row: document, originalName: document.originalName, storageKey: document.storageKey, sizeBytes: document.sizeBytes, sha256: document.sha256 };
+  return { kind, row: document, originalName: document.name, storageKey: keyFromStoredReference(document.fileUrl), sizeBytes: document.fileSizeBytes, sha256: document.sha256 };
+}
+
+// Reads the Deal and decides whether it is this Case's Deal. -> { status: 'ok' } | 'not_found' | { status: 'mismatch' | 'unverified', code }
+async function verifyDeal(ctx, link, caseRecord, access) {
+  const read = await ctx.api.getDeal(link.bitrixDealId, { env: ctx.env, ...access });
+  if (read.status === 'not_found') return { status: 'not_found' };
+  if (read.status !== 'ok') return { status: 'unverified', code: read.reason || 'unknown' };
+  const problem = dealVerificationProblem({ caseRecord, link, deal: read.deal, env: ctx.env });
+  return problem ? { status: 'mismatch', code: problem } : { status: 'ok' };
+}
+
+// May this share upload now? Judged from the file list just read and every share of this Deal. -> null, or { review: code } | { fail: code }.
+//   an unconfirmed earlier upload of the same content (this share's, or another's) + a file no share owns that appeared since -> a person decides;
+//   the same content already attached by another share and still on the Deal -> nothing to send.
+async function earlierUploadProblem(ctx, share, ids) {
+  const shares = await ctx.prisma.bitrixDealDocument.findMany({
+    where: { dealLinkId: share.dealLinkId }, select: { id: true, sha256: true, status: true, bitrixFileId: true, fileIdsBefore: true },
+  });
+  const owned = new Set(shares.filter((s) => s.bitrixFileId != null).map((s) => String(s.bitrixFileId)));
+  const sameContent = shares.filter((s) => s.sha256 === share.sha256);
+  const unconfirmed = sameContent.filter((s) => s.bitrixFileId == null && Array.isArray(s.fileIdsBefore));
+  if (unconfirmed.some((s) => idsAdded(s.fileIdsBefore.map(String), ids).some((id) => !owned.has(id)))) return { review: 'earlier_upload_may_be_present' };
+  const present = new Set(ids);
+  if (sameContent.some((s) => s.id !== share.id && s.status === 'attached' && present.has(String(s.bitrixFileId)))) return { fail: 'duplicate_content_on_deal' };
+  return null;
+}
+
 // ---- ATTACH ---------------------------------------------------------------------------------------------------------------------
 
 async function attachFlow(ctx, claim, share, caseRecord) {
   const link = share.dealLink;
-  const document = share.requestDocument;
   const request = caseRecord.serviceRequest;
+  const guarded = !request || request.serviceKey !== PRIVATE_CHARTER_KEY; // only an exact Private Charter request shares by its own rules
   const dealId = link.bitrixDealId;
+  const file = sourceFileOf(share);
+  const document = file && file.row;
+  // Only while RECONCILING an uncertain upload: a fresh attempt never adopts a file it did not upload (it could be Operations').
+  const reconciling = claim.fromStatus === 'ambiguous' || claim.externalCallStartedAt != null;
+  // A safeguard that fails after a file may already have been sent is a person's decision; before any call it simply fails the share.
+  const stop = (code) => (guarded && reconciling ? manualReview(ctx, claim, share, caseRecord, 'attach', code) : failFinally(ctx, claim, share, caseRecord, 'attach', code));
+  // While waiting, an accepted upload keeps its mark: it decides what happens when the window ends.
+  const waiting = (code) => (share.lastError === ACCEPTED_NOT_VISIBLE ? ACCEPTED_NOT_VISIBLE : code);
+  // Something could not be READ while reconciling: nothing is concluded and nothing is sent. Read again later; after the window, a person.
+  const readAgain = (code) => (claim.secondsSinceCall != null && claim.secondsSinceCall < RECONCILE_WINDOW_SECONDS
+    ? reconcileLater(ctx, claim, share, waiting(`reconciling:${code}`), RECONCILE_INTERVAL_SECONDS)
+    : manualReview(ctx, claim, share, caseRecord, 'attach', code));
+
+  const ownership = guarded ? documentOwnershipProblem({ caseRecord, link, kind: file && file.kind, document }) : null;
+  if (ownership) return stop(`ownership:${ownership}`);
+  // Switched off: nothing is called, the event waits (and a reconciliation stays one).
+  if (guarded && !serviceCapabilityStatus(request.serviceKey, 'documents_share', ctx.env).allowed) {
+    return reconciling ? reconcileLater(ctx, claim, share, waiting('reconciling:sharing_disabled'), RECONCILE_INTERVAL_SECONDS) : reschedule(ctx, claim, 'sharing_disabled', WAIT_FOR_DEAL_DELAY_SECONDS);
+  }
+  const marker = guarded ? testMarkerProblem(request.patientName, ctx.env) : null;
+  if (marker) return stop(marker);
 
   // Eligibility is re-checked at send time: a document must still be exactly what was authorized.
-  if (!request || request.reviewStatus !== 'approved') return failFinally(ctx, claim, share, caseRecord, 'attach', 'request_not_approved');
+  if (!isCommercialDealKey(request.serviceKey) && request.reviewStatus !== 'approved') return stop('request_not_approved');
   // Clean scan and not rejected (Admin review is not required: a clean scan alone authorizes sharing). The code keeps its old name for the Admin API.
-  if (document.scanStatus !== 'clean' || document.reviewStatus === 'rejected') return failFinally(ctx, claim, share, caseRecord, 'attach', 'document_not_clean_and_approved');
-  if (!document.sha256 || document.sha256 !== share.sha256) return failFinally(ctx, claim, share, caseRecord, 'attach', 'checksum_changed');
+  if (document.scanStatus !== 'clean' || document.reviewStatus === 'rejected') return stop('document_not_clean_and_approved');
+  const eligibility = guarded ? shareEligibilityProblem({ caseRecord, link, document }) : null;
+  if (eligibility) return stop(`not_eligible:${eligibility}`);
+  if (!document.sha256 || document.sha256 !== share.sha256) return stop('checksum_changed');
   if (!dealId) {
     if (ctx.now() - new Date(share.authorizedAt).getTime() > WAIT_FOR_DEAL_MAX_MS) return failFinally(ctx, claim, share, caseRecord, 'attach', 'deal_not_available');
     return reschedule(ctx, claim, 'waiting_for_deal', WAIT_FOR_DEAL_DELAY_SECONDS); // no attempt is used while the Deal does not exist yet
@@ -235,27 +325,34 @@ async function attachFlow(ctx, claim, share, caseRecord) {
 
   if (!(await ctx.store.acquireFileLease(ctx.prisma, link.id, ctx.workerId, FILE_LEASE_SECONDS))) return reschedule(ctx, claim, 'deal_files_busy', BUSY_DELAY_SECONDS);
   try {
-    // Only while RECONCILING an uncertain upload: a fresh attempt never adopts a file it did not upload (it could be Operations').
-    const reconciling = claim.fromStatus === 'ambiguous' || claim.externalCallStartedAt != null;
+    // Commercial: the Deal is verified before the stored file is read and before anything on the Deal is looked at.
+    const access = accessOf(caseRecord, 'documents_share');
+    const verified = guarded ? await verifyDeal(ctx, link, caseRecord, access) : { status: 'ok' };
+    if (verified.status === 'not_found') return stop('deal_not_found');
+    if (verified.status === 'mismatch') return manualReview(ctx, claim, share, caseRecord, 'attach', `deal:${verified.code}`);
+    // A reconciliation never becomes a fresh upload just because the Deal could not be read.
+    if (verified.status === 'unverified') return reconciling ? readAgain('deal_unverified') : retryOrFail(ctx, claim, share, caseRecord, 'attach', `deal_unverified:${verified.code}`);
 
     // The stored file is read and verified FIRST, so the Deal's file list is read right before the update: Bitrix replaces the whole
     // list, and a file Operations adds between our read and our update would be lost, so that gap is kept to one round trip.
     let bytes = null;
     if (!reconciling) {
       try {
-        bytes = await ctx.readFile(document);
+        bytes = await ctx.readFile(file.kind === 'request' ? file.row : file); // a request document is read exactly as before
       } catch (err) {
         if (err && err.publicCode) return failFinally(ctx, claim, share, caseRecord, 'attach', `file:${err.publicCode}`);
         return retryOrFail(ctx, claim, share, caseRecord, 'attach', 'file_read_error');
       }
     }
 
-    const read = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link));
-    if (read.status === 'not_found') return failFinally(ctx, claim, share, caseRecord, 'attach', 'deal_not_found');
-    if (read.status !== 'ok') return retryOrFail(ctx, claim, share, caseRecord, 'attach', `read_failed:${read.reason || 'unknown'}`);
+    const read = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link, access));
+    if (read.status === 'not_found') return stop('deal_not_found');
+    if (read.status !== 'ok') return guarded && reconciling ? readAgain('files_unreadable') : retryOrFail(ctx, claim, share, caseRecord, 'attach', `read_failed:${read.reason || 'unknown'}`);
 
     // A timeout is being reconciled: look for exactly one NEW file since the ids recorded before the upload.
     if (reconciling) {
+      // Commercial: without the list recorded before the upload there is nothing to compare with, so "it did not arrive" can never be concluded.
+      if (guarded && !Array.isArray(share.fileIdsBefore)) return manualReview(ctx, claim, share, caseRecord, 'attach', 'no_recorded_file_list');
       if (Array.isArray(share.fileIdsBefore)) {
         const before = share.fileIdsBefore.map(String);
         const added = idsAdded(before, read.ids);
@@ -271,40 +368,56 @@ async function attachFlow(ctx, claim, share, caseRecord) {
         if (added.length > 1) return manualReview(ctx, claim, share, caseRecord, 'attach', 'several_new_files');
       }
       const waited = claim.secondsSinceCall == null ? RECONCILE_WINDOW_SECONDS : claim.secondsSinceCall;
-      if (waited < RECONCILE_WINDOW_SECONDS) return reconcileLater(ctx, claim, share, 'reconciling:not_visible_yet', RECONCILE_INTERVAL_SECONDS);
+      if (waited < RECONCILE_WINDOW_SECONDS) return reconcileLater(ctx, claim, share, waiting('reconciling:not_visible_yet'), RECONCILE_INTERVAL_SECONDS);
+      // Commercial: Bitrix said it took the file, so it is not sent again on its own. An Admin retry looks at the Deal first.
+      if (guarded && share.lastError === ACCEPTED_NOT_VISIBLE) return failFinally(ctx, claim, share, caseRecord, 'attach', 'file_not_visible_after_update');
       return retryOrFail(ctx, claim, share, caseRecord, 'attach', 'not_landed_after_waiting_period');
     }
 
+    const earlier = guarded ? await earlierUploadProblem(ctx, share, read.ids) : null;
+    if (earlier) return earlier.review ? manualReview(ctx, claim, share, caseRecord, 'attach', earlier.review) : failFinally(ctx, claim, share, caseRecord, 'attach', earlier.fail);
+
     // The first (and only) upload of this attempt.
-    const entries = [...read.ids.map((id) => ({ id })), { fileData: [remoteFileName(share, document.originalName), bytes.toString('base64')] }];
+    const entries = [...read.ids.map((id) => ({ id })), { fileData: [remoteFileName(share, file.originalName), bytes.toString('base64')] }];
 
     // Evidence first, committed BEFORE the call: the ids that are on the Deal now (so our new file can be recognised afterwards).
-    await ctx.prisma.bitrixDealDocument.update({ where: { id: share.id }, data: { fileIdsBefore: read.ids, status: 'attaching' } });
+    // Commercial, tryCount in the filter: a revocation that arrived since this event was read has raised it, and then nothing is uploaded or overwritten.
+    try {
+      await ctx.prisma.bitrixDealDocument.update({ where: { id: share.id, ...(guarded && { tryCount: share.tryCount }) }, data: { fileIdsBefore: read.ids, status: 'attaching' } });
+    } catch (err) {
+      if (guarded && err && err.code === 'P2025') return completeNoop(ctx, claim, 'superseded_event');
+      throw err;
+    }
     if (!(await ctx.store.markExternalCallStarted(ctx.prisma, claim, MIN_LEASE_LEFT_BEFORE_CALL_SECONDS))) {
       ctx.log.warn(`[deal-document] event ${claim.id}: lease too short or lost before the call; no call made.`);
       return false;
     }
     try {
-      await ctx.api.updateDealFiles(dealId, entries, fileOptions(ctx, link));
+      await ctx.api.updateDealFiles(dealId, entries, fileOptions(ctx, link, access));
     } catch (err) {
       const definitive = err instanceof bitrixDealApi.BitrixDealCallError && err.outcome === 'definitive';
       if (!definitive) return reconcileLater(ctx, claim, share, err instanceof bitrixDealApi.BitrixDealCallError ? err.message.slice(0, 200) : 'unexpected_error_during_call', RECONCILE_FIRST_DELAY_SECONDS);
+      // Commercial, refused: nothing was sent, so this attempt leaves no "an upload may exist" evidence behind.
+      if (guarded) await ctx.prisma.bitrixDealDocument.update({ where: { id: share.id }, data: { fileIdsBefore: Prisma.DbNull } });
       return isRetryable(err) ? retryOrFail(ctx, claim, share, caseRecord, 'attach', err.code) : failFinally(ctx, claim, share, caseRecord, 'attach', `bitrix:${err.code}`);
     }
 
     // Verify by reading the Deal again.
-    let after = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link));
+    let after = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link, access));
     if (after.status !== 'ok') return reconcileLater(ctx, claim, share, `verify_read_failed:${after.reason || after.status}`, RECONCILE_FIRST_DELAY_SECONDS);
     let added = idsAdded(read.ids, after.ids);
     if (added.length === 0) { // one more look before calling it a failure (the field may be slow to show the file)
-      after = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link));
+      after = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link, access));
       if (after.status !== 'ok') return reconcileLater(ctx, claim, share, `verify_read_failed:${after.reason || after.status}`, RECONCILE_FIRST_DELAY_SECONDS);
       added = idsAdded(read.ids, after.ids);
     }
     // Every file that was on the Deal before the update must still be there. If one is gone, a new id may be that file re-created, so
     // nothing is recorded as attached and no id is adopted: a person looks at the Deal.
     if (idsMissing(read.ids, after.ids).length > 0) return manualReview(ctx, claim, share, caseRecord, 'attach', 'existing_files_changed');
-    if (added.length === 0) return failFinally(ctx, claim, share, caseRecord, 'attach', 'file_not_visible_after_update');
+    if (added.length === 0) {
+      return guarded ? reconcileLater(ctx, claim, share, ACCEPTED_NOT_VISIBLE, RECONCILE_FIRST_DELAY_SECONDS)
+        : failFinally(ctx, claim, share, caseRecord, 'attach', 'file_not_visible_after_update');
+    }
     if (added.length > 1) return manualReview(ctx, claim, share, caseRecord, 'attach', 'several_new_files');
     return await markAttached(ctx, claim, share, caseRecord, added[0], false); // awaited: the result is written before the Deal lease is released
   } finally {
@@ -331,16 +444,16 @@ async function adopt(ctx, claim, share, caseRecord, fileId, { confirmedMissing =
 // The options of every Deal-file call. The Deal's own category decides which pipeline's Documents field is read and written: the test
 // pipeline keeps its existing field (no extra option, exactly as before); the actual pipeline's Medical Report field is passed
 // explicitly. A link whose category is neither is refused (the call throws, the event is retried or failed, nothing is sent).
-function fileOptions(ctx, link) {
+function fileOptions(ctx, link, access = {}) {
   // A link with no category is a Deal linked before profiles existed: always the test pipeline (never the actual one).
   const legacy = !link || link.categoryId == null;
   const profile = legacy ? TEST_PROFILE : profileForCategory(link.categoryId);
   if (!profile) throw new Error('unknown_bitrix_category');
-  if (profile.name === PROFILE_TEST) return { env: ctx.env };
+  if (profile.name === PROFILE_TEST) return { env: ctx.env, ...access };
   // The other pipeline names its field AND says whether it holds one file or several. Missing or invalid metadata refuses the call.
   const documents = documentsConfig(profile);
   if (!documents) throw new Error('documents_field_metadata_invalid');
-  return { env: ctx.env, ...documents };
+  return { env: ctx.env, ...documents, ...access };
 }
 
 // ---- REMOVE ---------------------------------------------------------------------------------------------------------------------
@@ -356,11 +469,27 @@ async function removeFlow(ctx, claim, share, caseRecord) {
   if (running > 0) return reschedule(ctx, claim, 'attach_in_progress', BUSY_DELAY_SECONDS);
 
   const everSent = share.bitrixFileId != null || Array.isArray(share.fileIdsBefore);
-  if (!everSent || !dealId) return markRevoked(ctx, claim, share, caseRecord, 'never_attached');
+  if (!everSent || !dealId) return markRevoked(ctx, claim, share, caseRecord, 'never_attached'); // nothing was ever sent: no Bitrix call at all
+
+  // Commercial: removal needs the same ownership as sharing, and the same Deal verification (verifyDeal, below). It does not repeat the scan, approval,
+  // open-Case or test-marker checks of an upload. For a guarded Commercial E2E record (commercial-e2e-identity.js) that verification also needs the server-side
+  // run id and the exact patient name on the stored record and on the Deal, because the update replaces the Deal's whole file list. Otherwise the removal goes
+  // to a person.
+  const guarded = !caseRecord.serviceRequest || caseRecord.serviceRequest.serviceKey !== PRIVATE_CHARTER_KEY;
+  const file = sourceFileOf(share);
+  const ownership = guarded ? documentOwnershipProblem({ caseRecord, link, kind: file && file.kind, document: file && file.row }) : null;
+  if (ownership) return manualReview(ctx, claim, share, caseRecord, 'remove', `ownership:${ownership}`);
+  if (guarded && !serviceCapabilityStatus(caseRecord.serviceRequest.serviceKey, 'documents_revoke', ctx.env).allowed) return reschedule(ctx, claim, 'revocation_disabled', WAIT_FOR_DEAL_DELAY_SECONDS);
+  const access = accessOf(caseRecord, 'documents_revoke');
 
   if (!(await ctx.store.acquireFileLease(ctx.prisma, link.id, ctx.workerId, FILE_LEASE_SECONDS))) return reschedule(ctx, claim, 'deal_files_busy', BUSY_DELAY_SECONDS);
   try {
-    const read = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link));
+    const verified = guarded ? await verifyDeal(ctx, link, caseRecord, access) : { status: 'ok' };
+    if (verified.status === 'not_found') return failFinally(ctx, claim, share, caseRecord, 'remove', 'deal_not_found');
+    if (verified.status === 'mismatch') return manualReview(ctx, claim, share, caseRecord, 'remove', `deal:${verified.code}`);
+    if (verified.status === 'unverified') return retryOrFail(ctx, claim, share, caseRecord, 'remove', `deal_unverified:${verified.code}`);
+
+    const read = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link, access));
     if (read.status === 'not_found') return failFinally(ctx, claim, share, caseRecord, 'remove', 'deal_not_found');
     if (read.status !== 'ok') return retryOrFail(ctx, claim, share, caseRecord, 'remove', `read_failed:${read.reason || 'unknown'}`);
 
@@ -370,26 +499,36 @@ async function removeFlow(ctx, claim, share, caseRecord) {
       // After an uncertain upload nobody can say for sure which new file is ours (it could be Operations'): nothing is removed
       // unless no new file exists at all; otherwise a person removes it in Bitrix24.
       const added = idsAdded((share.fileIdsBefore || []).map(String), read.ids);
-      if (added.length === 0) return markRevoked(ctx, claim, share, caseRecord, 'not_present');
+      if (added.length === 0) {
+        // Commercial: "not there" is not final while an upload of this share was sent recently: it may still arrive. Look again before saying it is gone.
+        const recentUpload = !guarded ? 0 : await ctx.prisma.integrationOutbox.count({
+          where: { eventType: ctx.store.ATTACH_EVENT, entityId: { startsWith: `${share.id}:attach:` }, externalCallStartedAt: { gt: new Date(ctx.now() - RECONCILE_WINDOW_SECONDS * 1000) } },
+        });
+        if (recentUpload > 0) return reconcileLater(ctx, claim, share, 'reconciling:upload_may_still_arrive', RECONCILE_INTERVAL_SECONDS);
+        return markRevoked(ctx, claim, share, caseRecord, 'not_present');
+      }
       return manualReview(ctx, claim, share, caseRecord, 'remove', 'file_not_identified');
     }
     if (!read.ids.includes(String(target))) return markRevoked(ctx, claim, share, caseRecord, 'already_absent');
 
     // Keep EVERY other file (Operations' own included). An empty list is sent only because the read proved ours was the only one.
     const keep = read.ids.filter((id) => id !== String(target));
+    // Commercial: this event already sent a removal whose outcome was unknown and the file is still there. The call evidence of an event is written only once,
+    // so the next removal is a new event.
+    if (guarded && claim.externalCallStartedAt != null) return retryOrFail(ctx, claim, share, caseRecord, 'remove', 'removal_not_confirmed');
     if (!(await ctx.store.markExternalCallStarted(ctx.prisma, claim, MIN_LEASE_LEFT_BEFORE_CALL_SECONDS))) {
       ctx.log.warn(`[deal-document] event ${claim.id}: lease too short or lost before the call; no call made.`);
       return false;
     }
     try {
-      await ctx.api.updateDealFiles(dealId, keep.map((id) => ({ id })), { ...fileOptions(ctx, link), allowEmpty: keep.length === 0 });
+      await ctx.api.updateDealFiles(dealId, keep.map((id) => ({ id })), { ...fileOptions(ctx, link, access), allowEmpty: keep.length === 0 });
     } catch (err) {
       const definitive = err instanceof bitrixDealApi.BitrixDealCallError && err.outcome === 'definitive';
       if (!definitive) return reconcileLater(ctx, claim, share, err instanceof bitrixDealApi.BitrixDealCallError ? err.message.slice(0, 200) : 'unexpected_error_during_call', RECONCILE_FIRST_DELAY_SECONDS);
       return isRetryable(err) ? retryOrFail(ctx, claim, share, caseRecord, 'remove', err.code) : failFinally(ctx, claim, share, caseRecord, 'remove', `bitrix:${err.code}`);
     }
 
-    const after = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link));
+    const after = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link, access));
     if (after.status !== 'ok') return reconcileLater(ctx, claim, share, `verify_read_failed:${after.reason || after.status}`, RECONCILE_FIRST_DELAY_SECONDS);
     if (after.ids.includes(String(target))) return retryOrFail(ctx, claim, share, caseRecord, 'remove', 'removal_not_confirmed');
     const lost = idsMissing(keep, after.ids);
@@ -410,7 +549,7 @@ async function processClaim(ctx, claim) {
   const share = Number.isInteger(shareId)
     ? await ctx.prisma.bitrixDealDocument.findUnique({
       where: { id: shareId },
-      include: { requestDocument: true, dealLink: { include: { case: { include: { serviceRequest: true } } } } },
+      include: { requestDocument: true, sourceCaseDocument: true, dealLink: { include: { case: { include: { serviceRequest: true } } } } },
     })
     : null;
   if (!share) return record(ctx, claim, { eventStatus: 'failed', lastError: 'share_missing' });
@@ -431,7 +570,12 @@ async function processClaim(ctx, claim) {
 // One pass. Returns how many events it claimed. Safe to call repeatedly; the job runner never overlaps two passes.
 async function runDealDocumentWorker(overrides = {}) {
   const ctx = buildContext(overrides);
-  if (!isPrivateCharterDealWorkerActive(ctx.env)) return { active: false, claimed: 0 };
+  const privateCharter = isPrivateCharterDealWorkerActive(ctx.env);
+  const commercialKeys = (capability) => Object.keys(COMMERCIAL_DEAL_FLAGS).filter((key) => serviceCapabilityStatus(key, capability, ctx.env).allowed);
+  const revokeKeys = commercialKeys('documents_revoke');
+  if (!privateCharter && !revokeKeys.length) return { active: false, claimed: 0 };
+  // Private Charter keeps its own query and batch, exactly as before; Commercial events are asked for apart and never take its places.
+  const selections = [...(privateCharter ? [[]] : []), ...(revokeKeys.length ? [[{ privateCharter: false, shareKeys: commercialKeys('documents_share'), revokeKeys }]] : [])];
   // Every Bitrix call of this worker passes the shared gateway at the API layer; here it is only asked BEFORE anything is claimed, so an open circuit
   // pauses the pass without using up a single delivery attempt.
   ctx.gateway = ctx.gateway || gatewayForPass(overrides);
@@ -441,7 +585,8 @@ async function runDealDocumentWorker(overrides = {}) {
   await ctx.store.recoverExpiredLeases(ctx.prisma, { maxClaims: MAX_CLAIMS_BEFORE_ANY_CALL, ...(ctx.scope && { caseIds: ctx.scope.caseIds }) });
   let claimed = 0;
   for (const fromStatus of ['pending', 'ambiguous']) {
-    const ids = await ctx.store.findCandidateIds(ctx.prisma, fromStatus, BATCH_SIZE, ctx.scope);
+    const ids = [];
+    for (const selection of selections) ids.push(...await ctx.store.findCandidateIds(ctx.prisma, fromStatus, BATCH_SIZE, ctx.scope, ...selection));
     for (const id of ids) {
       const claim = await ctx.store.claim(ctx.prisma, { id, fromStatus, workerId: ctx.workerId, leaseSeconds: LEASE_SECONDS });
       if (!claim) continue;

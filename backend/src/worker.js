@@ -16,6 +16,8 @@ require('dotenv').config();
     console.error(`[worker] Could not start: ${err.message}`);
     process.exit(1);
   }
+  // A bad Commercial Deal switch only disables that service: alerted, never fatal.
+  require('./modules/bitrix/deal-services').reportCommercialDealConfiguration();
 }
 
 const { prisma } = require('./db/prisma');

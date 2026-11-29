@@ -1029,8 +1029,13 @@ model BitrixDealDocument {
   id                  Int      @id @default(autoincrement())
   dealLinkId          Int      @map("deal_link_id")
   dealLink            BitrixDealLink @relation(fields: [dealLinkId], references: [id], onDelete: Restrict)
-  requestDocumentId   Int      @map("request_document_id")
-  requestDocument     RequestDocument @relation(fields: [requestDocumentId], references: [id], onDelete: Restrict)
+  // The file being shared has EXACTLY ONE source: a request document (Private Charter) or a Case document (sourceCaseDocumentId). The database enforces it
+  // with the CHECK bitrix_deal_documents_one_source_chk (migration 20261126100100), which Prisma cannot express or see.
+  requestDocumentId   Int?     @map("request_document_id")
+  requestDocument     RequestDocument? @relation(fields: [requestDocumentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sourceCaseDocumentId Int?    @map("source_case_document_id")
+  sourceCaseDocument  Document? @relation("DealShareSource", fields: [sourceCaseDocumentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  // NOT a source: for a request-document share, the Case copy of that document, kept as it always was.
   caseDocumentId      Int?     @map("case_document_id")
   generation          Int      @default(1)
   sha256              String   @db.Char(64)
@@ -1054,8 +1059,10 @@ model BitrixDealDocument {
 
   @@unique([dealLinkId, requestDocumentId, generation], map: "bitrix_deal_documents_link_doc_gen_key")
   @@unique([dealLinkId, bitrixFileId])
+  @@unique([dealLinkId, sourceCaseDocumentId, generation], map: "bitrix_deal_documents_link_casedoc_gen_key")
   @@index([status])
   @@index([requestDocumentId])
+  @@index([sourceCaseDocumentId])
   @@map("bitrix_deal_documents")
 }
 
@@ -1587,6 +1594,10 @@ model Document {
   scannedAt         DateTime? @map("scanned_at")
   scanAttempts      Int       @default(0) @map("scan_attempts")
   scanNextAttemptAt DateTime? @map("scan_next_attempt_at")
+  // The patient (users.id) who uploaded this file, recorded by the authenticated patient upload route. NULL = not established: every older row, and every
+  // upload by anyone else (a corporate user is not a users row). Never guessed or bulk-filled. No relation, like request_documents.uploaded_by_user_id.
+  uploadedByUserId  Int?      @map("uploaded_by_user_id")
+  dealShares        BitrixDealDocument[] @relation("DealShareSource")
 
   @@unique([caseId, clientUploadId], map: "uq_documents_case_client_upload")
   @@index([caseId])

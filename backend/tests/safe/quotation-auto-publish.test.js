@@ -30,6 +30,7 @@ beforeEach(() => {
   seq = 0;
   databaseName = 'humancare_dev';
   rig.world.link = { ...rig.world.link, profile: 'actual' };
+  rig.world.request = { ...rig.world.request, patientName: 'E2E-TEST Patient' }; // outside production only synthetic records are published automatically
   rig.world.admins.push({ id: 2, name: 'Ops Admin', status: 'active', role: 'admin', disabledAt: null, lockedUntil: null });
   kit.attachInvoices(rig.prisma, rig.world);
   // What the real database offers and the kit does not: the Admin lookup, the audit lookup, and the database name question.
@@ -79,6 +80,16 @@ async function seed(over = {}) {
 const outcomes = (result) => result.results.map((r) => r.outcome);
 const untouched = (id, before) => expect(row(id)).toEqual(before);
 
+describe('Private Charter needs no E2E-TEST marker (Commercial does: commercial-quotation.test.js)', () => {
+  test('a development record without the marker is published automatically, as before', async () => {
+    const quotation = await seed();
+    rig.world.request = { ...rig.world.request, patientName: 'Asha Rao' };
+    const result = await sweep();
+    expect(result.results).toEqual([{ id: quotation.id, outcome: 'published' }]);
+    expect(row(quotation.id).status).toBe('published');
+  });
+});
+
 describe('the happy path', () => {
   test('a clean, settled draft in the stage "Quoted" is confirmed, published and notified once, as the system', async () => {
     const q = await seed();
@@ -95,6 +106,10 @@ describe('the happy path', () => {
     expect(rows.map((a) => a.action)).toEqual(['quotation.confirmed', 'quotation.published']);
     for (const a of rows) expect(a).toMatchObject({ actorType: 'system', source: 'quotation_auto', actorId: '2', actorRole: 'admin' });
     expect(rows.map((a) => a.reasonCode)).toEqual(['auto_confirmed', 'auto_published']);
+    // Private Charter keeps its single Bitrix read and its audit rows: the Commercial re-check and evidence do not apply to it
+    expect(api.getDeal).toHaveBeenCalledTimes(1);
+    // (a person's Private Charter publication reads no Deal either: quotations-service.test.js runs without any Bitrix client)
+    for (const a of rows) for (const key of ['sha256', 'amount', 'serviceKey', 'bitrixStageId']) expect(a.afterData).not.toHaveProperty(key);
   });
   test('it never creates an invoice, a payment or a Bitrix write', async () => {
     await seed();
@@ -408,7 +423,7 @@ describe('wiring and what this feature must never do', () => {
     try { expect(await job.run()).toMatchObject({ active: false, code: 'switch_off' }); } finally { if (saved !== undefined) process.env.QUOTATION_AUTO_PUBLISH = saved; }
   });
   test('the sources never create an invoice or payment, charge anyone, or write to Bitrix', () => {
-    const code = ['src/modules/quotations/quotation-auto-publish.service.js', 'src/modules/quotations/quotation-auto-publish.config.js', 'src/jobs/quotation-auto-publish.job.js']
+    const code = ['src/modules/quotations/quotation-auto-publish.service.js', 'src/modules/quotations/quotation-auto-publish.config.js', 'src/modules/quotations/quotation-deal-check.js', 'src/jobs/quotation-auto-publish.job.js']
       .map((rel) => read(rel).split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l)).join('\n')).join('\n');
     for (const forbidden of [/ensureInvoice/, /invoice\.create/, /createPaymentOrder/, /payment\.create/, /razorpay/i, /createDeal/, /updateDeal/, /crm\.deal\.(add|update)/, /dotenv/, /writeFile|appendFile|require\('fs'\)/]) expect(code).not.toMatch(forbidden);
     expect(code).toMatch(/getDeal/); // the one Bitrix call, a read

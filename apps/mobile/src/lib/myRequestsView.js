@@ -7,7 +7,7 @@
 import SERVICES from '../data/services.json';
 import { SERVICE_TILES } from '../data/mock';
 import { isMortalRequest, serviceKeyFromTitle, storedServiceName } from './requestShape';
-import { TRACKING_STEPS, cityName, trackingPosition } from './requestTracking';
+import { TRACKING_STEPS, cityName, isCommercialAirRequest, stepsFor, trackingPosition } from './requestTracking';
 import { ACTUAL_STAGE_KEYS, TRACKING_FLOW_FIVE_STAGE } from './tracking/privateCharterTracking';
 import { isNewTeleRequest } from './teleConsultation';
 import { corporateText } from './corporateMedical';
@@ -57,8 +57,11 @@ export const shortPlace = (place) => cityName(place);
 //   { kind: 'cancelled', filled: 0 }                  "Cancelled", all segments grey
 // `tracking` ({ trackingFlow, trackingStage } of the list item) switches a Private Charter request in the five-stage journey to its own five
 // stage names (Request Received ... Completed); every other request keeps the generic step names above.
+// A Commercial Airlines item has its own steps (lib/requestTracking.js) and says how many with `total`; no other result carries it (STEP_COUNT applies).
 export function progressOf(rawStatus, tracking = null) {
-  if (rawStatus === 'cancelled') return { kind: 'cancelled', filled: 0, color: SEGMENT_TODO };
+  const steps = stepsFor(tracking);
+  const count = isCommercialAirRequest(tracking) ? { total: steps.length } : {};
+  if (rawStatus === 'cancelled') return { kind: 'cancelled', filled: 0, color: SEGMENT_TODO, ...count };
   const stage = tracking && tracking.trackingFlow === TRACKING_FLOW_FIVE_STAGE ? ACTUAL_STAGE_KEYS.indexOf(tracking.trackingStage) : -1;
   if (tracking && tracking.trackingFlow === TRACKING_FLOW_FIVE_STAGE) {
     // The stage the backend reports; an unknown or missing one reads as the first stage, never as another request's wording.
@@ -66,9 +69,9 @@ export function progressOf(rawStatus, tracking = null) {
     if (index === ACTUAL_STAGE_KEYS.length - 1 || rawStatus === 'completed') return { kind: 'completed', filled: STEP_COUNT, color: SEGMENT_COMPLETED };
     return { kind: 'step', step: index + 1, filled: index + 1, color: SEGMENT_DONE, stageKey: `acs_${ACTUAL_STAGE_KEYS[index]}` };
   }
-  if (rawStatus === 'completed') return { kind: 'completed', filled: STEP_COUNT, color: SEGMENT_COMPLETED };
-  const { index } = trackingPosition({ status: rawStatus });
-  return { kind: 'step', step: index + 1, filled: index + 1, color: SEGMENT_DONE, stageKey: TRACKING_STEPS[index].title };
+  if (rawStatus === 'completed') return { kind: 'completed', filled: steps.length, color: SEGMENT_COMPLETED, ...count };
+  const { index } = trackingPosition({ status: rawStatus, serviceKey: tracking?.serviceKey, quotationAccepted: tracking?.quotationAccepted });
+  return { kind: 'step', step: index + 1, filled: index + 1, color: SEGMENT_DONE, stageKey: steps[index].title, ...count };
 }
 
 // Everything a card needs. `item` is a list item from toListItem (lib/requestShape.js); `t` is the app's translate function.
@@ -96,7 +99,8 @@ export function cardView(item, t) {
   const person = personName ? { label: t('lbl_deceased_name'), name: personName } : company;
 
   // For a screen reader: everything, with the full place names.
-  const stepPhrase = progress.kind === 'cancelled' ? '' : t('mr_a11y_step', { n: progress.kind === 'completed' ? STEP_COUNT : progress.step, total: STEP_COUNT });
+  const total = progress.total || STEP_COUNT;
+  const stepPhrase = progress.kind === 'cancelled' ? '' : t('mr_a11y_step', { n: progress.kind === 'completed' ? total : progress.step, total });
   let route = '';
   if (fullFrom && fullTo) route = t('mr_a11y_route', { from: fullFrom, to: fullTo });
   else route = fullFrom || fullTo;

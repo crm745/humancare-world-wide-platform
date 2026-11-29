@@ -33,8 +33,8 @@ function matches(row, where = {}) {
   return true;
 }
 
-function makeDb({ invoices = [inv()], payments = [], failOn = null, onPaymentLock = null } = {}) {
-  const state = { invoices: new Map(invoices.map((i) => [i.id, i])), payments: clone(payments), audits: [], locks: [], reads: [] };
+function makeDb({ invoices = [inv()], payments = [], links = [], failOn = null, onPaymentLock = null, serviceKey = 'privatecharter' } = {}) {
+  const state = { links: clone(links), invoices: new Map(invoices.map((i) => [i.id, i])), payments: clone(payments), audits: [], locks: [], reads: [] };
   let txId = 0;
   let inTx = 0;
   const api = (s) => ({
@@ -45,6 +45,7 @@ function makeDb({ invoices = [inv()], payments = [], failOn = null, onPaymentLoc
       const sql = strings.join('?').replace(/\s+/g, ' ').trim();
       if (!/FOR UPDATE$/.test(sql)) throw new Error(`a raw read without FOR UPDATE: ${sql}`);
       const table = /FROM (\w+)/.exec(sql)[1];
+      if (/FROM bitrix_deal_links/.test(sql)) return s.reviewStatus ? [{ syncStatus: s.reviewStatus }] : [];
       if (/^SELECT id FROM/.test(sql)) {
         s.locks.push({ table, id: values[0], tx: inTx });
         if (table === 'payments' && onPaymentLock) onPaymentLock(s, values[0]); // a concurrent change that lands just before the lock is granted
@@ -58,7 +59,7 @@ function makeDb({ invoices = [inv()], payments = [], failOn = null, onPaymentLoc
       if (/refund_of_payment_id/.test(sql)) return clone(s.payments.filter((p) => p.kind === 'refund' && p.refundOfPaymentId === values[0] && p.status === 'completed'));
       throw new Error(`unexpected raw read: ${sql}`);
     }),
-    invoice: { findUnique: jest.fn(async ({ where }) => clone(s.invoices.get(where.id)) || null) },
+    invoice: { findUnique: jest.fn(async ({ where }) => { const row = clone(s.invoices.get(where.id)); return row ? { ...row, case: { serviceRequest: { serviceKey } } } : null; }) },
     payment: {
       findUnique: jest.fn(async ({ where }) => {
         if (failOn === 'read') throw new Error('db down');
@@ -75,6 +76,13 @@ function makeDb({ invoices = [inv()], payments = [], failOn = null, onPaymentLoc
         return { count: rows.length };
       }),
     },
+    bitrixDealLink: {
+      updateMany: jest.fn(async ({ where, data }) => {
+        const rows = s.links.filter((l) => l.caseId === where.caseId && !where.syncStatus.notIn.includes(l.syncStatus));
+        rows.forEach((row) => Object.assign(row, data));
+        return { count: rows.length };
+      }),
+    },
     auditLog: {
       create: jest.fn(async ({ data }) => {
         if (failOn === 'audit') throw new Error('audit failed');
@@ -88,7 +96,7 @@ function makeDb({ invoices = [inv()], payments = [], failOn = null, onPaymentLoc
     ...api(state),
     txCount: 0,
     async $transaction(fn) {
-      const snapshot = clone({ payments: state.payments, audits: state.audits, locks: state.locks, reads: state.reads });
+      const snapshot = clone({ links: state.links, payments: state.payments, audits: state.audits, locks: state.locks, reads: state.reads });
       db.txCount += 1; txId += 1; inTx = txId;
       try { return await fn(api(state)); } catch (err) { Object.assign(state, clone(snapshot)); throw err; } finally { inTx = 0; }
     },
@@ -156,6 +164,11 @@ describe('completing a pending payment: invoice-first locking and guarded update
     expect(db.state.locks).toEqual([{ table: 'invoices', id: 1, tx: 1 }, { table: 'payments', id: 100, tx: 1 }]);
     expect(rowOf(db, 100)).toMatchObject({ status: 'completed', externalReference: 'pay_P1', transactedAt: T });
     expect(actions(db)).toEqual(['payment.completed:webhook_capture']);
+  });
+  test('Commercial: the Case is locked before the invoice', async () => {
+    const db = makeDb({ payments: [pay()], serviceKey: 'commercialair_stretcher' });
+    await store.completePaymentFromCapture(db, capture());
+    expect(db.state.locks.map((l) => `${l.table}:${l.id}`)).toEqual(['cases:10', 'invoices:1', 'payments:100']);
   });
   test('the decision uses the RE-READ row: a payment completed by someone else just before the lock is granted is a duplicate, not completed again', async () => {
     const db = makeDb({
@@ -282,6 +295,49 @@ describe('overpayment on completion', () => {
   test('an exact full payment is not an overpayment', async () => {
     const db = makeDb({ payments: [pay()] });
     expect((await store.completePaymentFromCapture(db, capture())).overpaid).toBeUndefined();
+  });
+});
+
+const COMMERCIAL = 'commercialair_stretcher';
+describe('a refund puts a Commercial Case under review', () => {
+  const link = (syncStatus = 'synced') => [{ caseId: 10, syncStatus }];
+  const statusOf = (db) => db.state.links[0].syncStatus;
+
+  test('a completed refund opens it; delivering it again changes nothing', async () => {
+    const db = makeDb({ serviceKey: COMMERCIAL, payments: [done(), refundRow()], links: link() });
+    await store.completeRefund(db, refundEv());
+    expect(statusOf(db)).toBe('refund_review');
+    expect(await store.completeRefund(db, refundEv())).toMatchObject({ outcome: 'already_completed' });
+    expect(statusOf(db)).toBe('refund_review');
+  });
+
+  test.each([
+    ['a refund with no local row (made in the gateway)', [done()], refundEv()],
+    ['an amount that does not match', [done(), refundRow()], refundEv({ amountMinor: 49999 })],
+    ['a failure reported after it completed', [done(), refundRow({ status: 'completed', transactedAt: T })], refundEv({ eventType: 'refund.failed' })],
+  ])('%s opens it', async (_name, payments, event) => {
+    const db = makeDb({ serviceKey: COMMERCIAL, payments, links: link() });
+    const apply = event.eventType === 'refund.failed' ? store.failRefund : store.completeRefund;
+    expect(await apply(db, event)).toMatchObject({ flagged: true });
+    expect(statusOf(db)).toBe('refund_review');
+  });
+
+  test('a cleanly failed refund opens none', async () => {
+    const db = makeDb({ serviceKey: COMMERCIAL, payments: [done(), refundRow()], links: link() });
+    await store.failRefund(db, refundEv({ eventType: 'refund.failed' }));
+    expect(statusOf(db)).toBe('synced');
+  });
+
+  test('a Private Charter refund opens no review, as before', async () => {
+    const db = makeDb({ payments: [done(), refundRow()], links: link() });
+    expect(await store.completeRefund(db, refundEv())).toMatchObject({ outcome: 'completed' });
+    expect(statusOf(db)).toBe('synced');
+  });
+
+  test.each([['lost_review'], ['won_review']])('an open %s is left as it is', async (status) => {
+    const db = makeDb({ serviceKey: COMMERCIAL, payments: [done(), refundRow()], links: link(status) });
+    await store.completeRefund(db, refundEv());
+    expect(statusOf(db)).toBe(status);
   });
 });
 
@@ -525,7 +581,7 @@ describe('static checks of the source', () => {
   });
   test('every raw statement is a SELECT ... FOR UPDATE current read (a plain read after the locks would see the transaction snapshot)', () => {
     const statements = [...source.matchAll(/\$queryRaw`([^`]*)`/g)].map((m) => m[1].replace(/\s+/g, ' ').trim());
-    expect(statements.length).toBe(4); // payment, invoice, completed rows of an invoice, completed refunds of a payment
+    expect(statements.length).toBe(5); // payment, invoice, completed rows of an invoice, completed refunds of a payment
     for (const sql of statements) expect(sql).toMatch(/^SELECT .* FOR UPDATE$/);
   });
   test('the decision reads after the locks are current reads, never the transaction snapshot', async () => {

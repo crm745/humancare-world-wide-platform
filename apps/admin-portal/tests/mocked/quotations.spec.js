@@ -295,3 +295,21 @@ test.describe('the PDF', () => {
     await expect(page.getByText(/no longer matches its checksum/)).toBeVisible();
   });
 });
+
+test.describe('a Commercial Case', () => {
+  // The section has no service rule of its own: the server decides. A Commercial Case carries its request's REQ- reference.
+  const commercialCase = { ...caseRow, referenceNumber: 'REQ-1809', serviceType: 'Commercial Airlines (Stretcher)' };
+
+  test('shows its quotation with the same actions', async ({ page, context }) => {
+    await installMockApi(context, {
+      authed: true, name: 'Asha Admin', cases: [commercialCase], caseDetails: { 3: commercialCase }, details: requestDetails,
+      quotations: { 3: Object.assign([version()], { caseReference: 'REQ-1809' }) },
+    });
+    await page.goto('/cases/3');
+    await expect(page.getByRole('heading', { level: 1, name: 'REQ-1809' })).toBeVisible();
+    const c = card(page);
+    await expect(c).toContainText(/1,000\.00/);
+    await expect(c.getByRole('button', { name: 'Confirm amount and currency' })).toBeEnabled();
+    await expect(c.getByRole('button', { name: 'View PDF' })).toBeEnabled();
+  });
+});

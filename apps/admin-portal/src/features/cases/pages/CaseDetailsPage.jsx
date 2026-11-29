@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Download, FileQuestion, FileText, RefreshCw } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
@@ -11,14 +12,17 @@ import { documentActions } from '../../requests/documentActions.mjs';
 import { formatDateTime } from '../../requests/format';
 import { capitalise, careLevelLabel, cityLabels, criticalLevelLabel, formatBytes, oxygenLabel, travelTypeLabel } from '../../requests/requestDetails.mjs';
 import { useDocumentActions } from '../../requests/useDocumentActions';
+import { saveBlob } from '../../requests/saveBlob';
 import { useRequestDetails } from '../../requests/useRequestDetails';
-import { caseSource, caseStatusLabel, caseStatusTone, caseUrgencyLabel, documentView, linkedRequest, sortStageEvents, sourceDocumentFor, validCaseId } from '../caseView.mjs';
+import { downloadCaseDocument } from '../api';
+import { caseSource, caseStatusLabel, caseStatusTone, caseUrgencyLabel, commercialOxygenLabel, commercialSource, documentView, linkedRequest, sortStageEvents, sourceDocumentFor, validCaseId } from '../caseView.mjs';
 import QuotationSection from '../../quotations/components/QuotationSection';
 import { useCaseDetails } from '../useCaseDetails';
+import CaseActions from '../components/CaseActions';
 
-// One operational Case (GET /admin/cases/:id), read-only. Case documents can be downloaded only through the
-// request they came from, with the same rules as on the request page (clean and current); the Case API has
-// no download of its own.
+// One operational Case (GET /admin/cases/:id). The only change offered here is Cancel / Complete (CaseActions). Case documents are downloaded through the
+// request they came from, with the same rules as on the request page (clean and current). Commercial Stretcher / Wheelchair requests are not in that workflow:
+// their Case carries `commercialSource` and has its own download, and the request API is not called.
 export default function CaseDetailsPage() {
   const { id } = useParams();
   const validId = validCaseId(id);
@@ -26,9 +30,28 @@ export default function CaseDetailsPage() {
   usePageTitle(caseRecord ? caseRecord.referenceNumber : 'Case');
 
   const request = linkedRequest(caseRecord);
+  const commercial = commercialSource(caseRecord);
   // The source request carries the scan and review state of each document; without it nothing is offered.
-  const source = useRequestDetails(request ? String(request.id) : null);
+  const source = useRequestDetails(request && !commercial ? String(request.id) : null);
   const docs = useDocumentActions(request?.id ?? null, { onChanged: source.reload });
+  const [caseDownload, setCaseDownload] = useState({ id: null, error: null });
+  const caseDownloading = useRef(false);
+
+  const downloadFromCase = async (d) => {
+    if (caseDownloading.current) return;
+    caseDownloading.current = true;
+    setCaseDownload({ id: d.id, error: null });
+    try {
+      const { blob, filename } = await downloadCaseDocument(caseRecord.id, d);
+      saveBlob(blob, filename);
+      setCaseDownload({ id: null, error: null });
+    } catch (err) {
+      setCaseDownload({ id: null, error: `"${d.name}" could not be downloaded. ${err.message}` });
+      if (err.status === 404 || err.status === 409) reload(); // the document is no longer what the page showed
+    } finally {
+      caseDownloading.current = false;
+    }
+  };
 
   const backLink = (
     <Link to="/cases" className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-100">
@@ -64,7 +87,17 @@ export default function CaseDetailsPage() {
   const c = caseRecord;
   const events = sortStageEvents(c.stageEvents);
   const documents = (c.documents ?? []).map(documentView);
-  const requestDocuments = source.request?.requestDocuments ?? [];
+  // For a Commercial Case nothing is ever taken from the request API.
+  const sourceRequest = commercial ?? source.request;
+  const requestDocuments = commercial ? [] : source.request?.requestDocuments ?? [];
+  // A Commercial request has no review page to link to.
+  const reference = request && (commercial
+    ? <span className="font-semibold text-ink">{request.referenceNumber}</span>
+    : (
+      <Link to={`/requests/${request.id}`} className="font-semibold text-brand-700 hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-100">
+        {request.referenceNumber}
+      </Link>
+    ));
 
   return (
     <div className="space-y-6">
@@ -84,9 +117,7 @@ export default function CaseDetailsPage() {
             {request && (
               <p className="mt-2 text-sm text-slate-600">
                 From request{' '}
-                <Link to={`/requests/${request.id}`} className="font-semibold text-brand-700 hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-100">
-                  {request.referenceNumber}
-                </Link>
+                {reference}
               </p>
             )}
           </div>
@@ -99,24 +130,25 @@ export default function CaseDetailsPage() {
       </header>
 
       {docs.notice && <Alert tone={docs.notice.tone}>{docs.notice.text}</Alert>}
+      {caseDownload.error && <Alert tone="error">{caseDownload.error}</Alert>}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          {/* Private Charter Cases only: the section hides itself when the server says this Case has no quotations. */}
+          {/* Private Charter and Commercial Cases: the section hides itself when the server says this Case has no quotations. */}
           {request && <QuotationSection caseId={c.id} caseReference={c.referenceNumber} />}
 
           <DetailSection title="Service">
             <FieldList>
               <Field label="Service type" value={c.serviceType} />
               <Field label="Urgency" value={caseUrgencyLabel(c.urgency)} optional />
-              <Field label={cityLabels(source.request?.serviceKey).origin} value={c.origin} />
-              <Field label={cityLabels(source.request?.serviceKey).destination} value={c.destination} />
+              <Field label={cityLabels(sourceRequest?.serviceKey).origin} value={c.origin} />
+              <Field label={cityLabels(sourceRequest?.serviceKey).destination} value={c.destination} />
               <Field label="Country" value={c.country} optional />
               <Field label="Care level" value={careLevelLabel(c.careLevel)} optional />
               {/* Private Charter (revised form): read from the source request; absent on older requests and other services. */}
-              <Field label="Travel type" value={travelTypeLabel(source.request?.travelType)} optional />
-              <Field label="Critical level" value={criticalLevelLabel(source.request?.criticalLevel)} optional />
-              <Field label="Oxygen required" value={source.request ? oxygenLabel(source.request) : null} optional />
+              <Field label="Travel type" value={travelTypeLabel(sourceRequest?.travelType)} optional />
+              <Field label="Critical level" value={criticalLevelLabel(sourceRequest?.criticalLevel)} optional />
+              <Field label="Oxygen required" value={commercial ? commercialOxygenLabel(commercial) : source.request ? oxygenLabel(source.request) : null} optional />
               <Field label="Policy reference" value={c.policyReference} optional />
               <Field label="Description" value={c.description} wide optional />
               <Field label="Additional information" value={c.additionalInfo} wide optional />
@@ -131,8 +163,10 @@ export default function CaseDetailsPage() {
               <ul className="space-y-3" aria-label="Case documents">
                 {documents.map((d) => {
                   const original = sourceDocumentFor(d, requestDocuments);
-                  const canDownload = original ? documentActions(original, source.request).download : false;
-                  const downloading = docs.downloadingId === original?.id;
+                  const canDownload = commercial ? d.downloadable === true : original ? documentActions(original, source.request).download : false;
+                  const downloading = commercial ? caseDownload.id === d.id : docs.downloadingId === original?.id;
+                  const busy = commercial ? caseDownload.id != null : docs.downloadingId != null;
+                  const download = () => (commercial ? downloadFromCase(d) : docs.download(original));
                   return (
                     <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-4">
                       <div className="flex min-w-0 items-start gap-3">
@@ -145,7 +179,7 @@ export default function CaseDetailsPage() {
                         </div>
                       </div>
                       {canDownload && (
-                        <Button variant="secondary" size="sm" aria-label={`Download ${d.name}`} loading={downloading} disabled={docs.downloadingId != null} onClick={() => docs.download(original)}>
+                        <Button variant="secondary" size="sm" aria-label={`Download ${d.name}`} loading={downloading} disabled={busy} onClick={download}>
                           {!downloading && <Download className="h-4 w-4" />}
                           Download
                         </Button>
@@ -156,7 +190,7 @@ export default function CaseDetailsPage() {
               </ul>
             )}
             {documents.length > 0 && !request && <p className="mt-3 text-xs text-slate-500">Documents of Cases submitted by a corporate cannot be downloaded from the Admin Portal.</p>}
-            {request && source.error && !source.request && <p className="mt-3 text-xs text-slate-500">Download is unavailable because the source request could not be loaded.</p>}
+            {request && !commercial && source.error && !source.request && <p className="mt-3 text-xs text-slate-500">Download is unavailable because the source request could not be loaded.</p>}
           </DetailSection>
 
           <DetailSection title="Stage timeline">
@@ -185,6 +219,8 @@ export default function CaseDetailsPage() {
             {c.updatedAt && <p className="mt-2 text-xs text-slate-500">Last updated {formatDateTime(c.updatedAt)}</p>}
           </DetailSection>
 
+          <CaseActions key={c.id} caseRecord={c} serviceKey={sourceRequest?.serviceKey} onChanged={reload} />
+
           <DetailSection title="Patient information">
             <FieldList>
               <Field label="Patient name" value={c.patientName} wide />
@@ -196,9 +232,7 @@ export default function CaseDetailsPage() {
 
           <DetailSection title="Linked request">
             {request ? (
-              <Link to={`/requests/${request.id}`} className="font-semibold text-brand-700 hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-brand-100">
-                {request.referenceNumber}
-              </Link>
+              reference
             ) : (
               <p className="text-sm text-slate-500">This Case was not opened from a patient request.</p>
             )}

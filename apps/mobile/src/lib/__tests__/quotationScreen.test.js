@@ -3,6 +3,7 @@
 // renderer, so the screen is checked the way the other screens are: what it renders, what it sends and what it refuses to do.)
 const fs = require('fs');
 const path = require('path');
+const { hasQuotationFeature } = require('../quotationView');
 
 const read = (relative) => fs.readFileSync(path.join(__dirname, relative), 'utf8');
 const section = read('../../components/request/QuotationSection.js');
@@ -127,9 +128,11 @@ describe('the card', () => {
 });
 
 describe('Request Details', () => {
-  test('shows the quotation for Private Charter requests only, next to the invoices, and still refreshes on focus', () => {
+  test('shows the quotation for Private Charter and Commercial requests only, next to the invoices, and still refreshes on focus', () => {
     expect(details).toContain("import QuotationSection from '../components/request/QuotationSection';");
-    expect(details).toContain("{request.serviceKey === 'privatecharter' && <QuotationSection request={request} onChanged={reload} />}");
+    expect(details).toContain('{hasQuotationFeature(request.serviceKey) ? <QuotationSection request={request} onChanged={reload} className="" /> : null}');
+    for (const key of ['privatecharter', 'commercialair_stretcher', 'commercialair_wheelchair']) expect(hasQuotationFeature(key)).toBe(true);
+    for (const key of ['commercialair', 'air', 'ground', 'homecare', 'corporate', undefined]) expect(hasQuotationFeature(key)).toBe(false);
     expect(details.indexOf('<QuotationSection')).toBeLessThan(details.indexOf('<InvoicesSection'));
     expect(details).toContain('useFocusEffect');
   });

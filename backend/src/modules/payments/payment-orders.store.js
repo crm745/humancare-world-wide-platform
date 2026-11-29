@@ -1,12 +1,22 @@
 // The database half of Razorpay order creation. Every function takes `db`: the Prisma client or, for anything that must be atomic, a
 // transaction. Nothing here calls Razorpay. The locking order is INVOICE FIRST, then the payment row (the M7 discipline): the quotation
 // row is only READ (never locked), so this code can never be one side of a deadlock with a future quotation replacement, which locks
-// the quotation and then the invoice.
+// the quotation and then the invoice. COMMERCIAL ONLY: the Case row is locked before the invoice (see lockInvoice).
 const { appendAuditLog } = require('../../common/audit/business-audit');
+const { isCommercialAirKey } = require('../../common/constants/request.constants');
 
-// SELECT ... FOR UPDATE on the invoice row, held until the transaction ends.
-async function lockInvoice(tx, invoiceId) {
+// SELECT ... FOR UPDATE on the invoice row, held until the transaction ends. For a Commercial invoice `commercialCaseId` is given (commercialCaseOf) and the
+// Case row is locked first: it is the lock the Deal review takes (bitrix/deal-inbox.service.js, deal-review.js), so a payment and a review never interleave.
+async function lockInvoice(tx, invoiceId, commercialCaseId = null) {
+  if (commercialCaseId != null) await tx.$queryRaw`SELECT id FROM cases WHERE id = ${commercialCaseId} FOR UPDATE`;
   await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${invoiceId} FOR UPDATE`;
+}
+
+// The Case id of a COMMERCIAL invoice, or null for every other service. A plain read; a request's service never changes.
+async function commercialCaseOf(db, invoiceId) {
+  const invoice = await loadInvoice(db, invoiceId);
+  const request = invoice && invoice.case && invoice.case.serviceRequest;
+  return request && isCommercialAirKey(request.serviceKey) ? invoice.caseId : null;
 }
 
 async function lockPayment(tx, paymentId) {
@@ -20,7 +30,13 @@ function loadInvoice(db, invoiceId) {
     select: {
       id: true, caseId: true, source: true, status: true, amount: true, currency: true, dueDate: true, quotationId: true, allowPartialPayment: true, invoiceNumber: true, issueDate: true,
       quotation: { select: { id: true, status: true, supersededAt: true, versionNumber: true } },
-      case: { select: { id: true, status: true, closedAt: true, serviceRequest: { select: { userId: true, serviceKey: true } } } },
+      case: {
+        select: {
+          id: true, status: true, closedAt: true, referenceNumber: true, serviceRequestId: true,
+          bitrixDealLink: { select: { syncStatus: true, profile: true, categoryId: true, bitrixDealId: true } },
+          serviceRequest: { select: { id: true, userId: true, serviceKey: true, referenceNumber: true, bitrixLeadId: true, patientName: true } },
+        },
+      },
     },
   });
 }
@@ -82,6 +98,6 @@ function audit(db, { caseId, paymentId, action, actorType, actorId, reasonCode, 
 }
 
 module.exports = {
-  lockInvoice, lockPayment, loadInvoice, listPayments, loadPayment, insertPendingPayment, attachOrderId, closePending,
+  lockInvoice, commercialCaseOf, lockPayment, loadInvoice, listPayments, loadPayment, insertPendingPayment, attachOrderId, closePending,
   findWithoutOrder, findStaleWithOrder, audit,
 };

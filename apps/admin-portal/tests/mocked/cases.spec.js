@@ -242,3 +242,78 @@ test.describe('responsive layout', () => {
     });
   }
 });
+
+test.describe('a Commercial Case', () => {
+  const commercial = (serviceKey, source = {}) => ({
+    3: detail({
+      referenceNumber: 'REQ-1809', serviceType: 'Commercial Airlines',
+      commercialSource: { serviceKey, equipOxygen: true, equipOxygenLpm: 2.5, ...source },
+      documents: [
+        { id: 5, caseId: 3, type: 'Medical Report', name: 'report.pdf', fileSizeBytes: 2048, uploadedAt: '2026-11-02T09:00:00.000Z', downloadable: true },
+        { id: 6, caseId: 3, type: 'Medical Report', name: 'virus.pdf', fileSizeBytes: 1024, uploadedAt: '2026-11-02T09:00:00.000Z', downloadable: false },
+      ],
+    }),
+  });
+  // The request review API answers 404 for these requests (see mockApi), exactly as the server does.
+  const requests = (serviceKey) => ({ 809: { ...requestDetails[809], serviceKey, reviewStatus: null } });
+  const openCommercial = (page, context, serviceKey, source, initial = {}) =>
+    open(page, context, '/cases/3', { caseDetails: commercial(serviceKey, source), details: requests(serviceKey), ...initial });
+  const requestCalls = (api) => api.calls.filter((c) => c.path.startsWith('/admin/requests'));
+
+  for (const serviceKey of ['commercialair_stretcher', 'commercialair_wheelchair']) {
+    test(`${serviceKey}: oxygen, actions and a plain-text reference, without asking the request API`, async ({ page, context }) => {
+      const api = await openCommercial(page, context, serviceKey);
+      const main = page.getByRole('main');
+      await expect(main).toContainText('Yes, 2.5 LPM');
+      await expect(main.getByRole('button', { name: 'Mark completed' })).toBeVisible();
+      await expect(main.getByRole('button', { name: 'Cancel Case' })).toBeVisible();
+      await expect(main.getByText('REQ-1809').first()).toBeVisible();
+      await expect(main.locator('a[href^="/requests/"]')).toHaveCount(0);
+      await expect(main).not.toContainText('source request could not be loaded');
+      expect(requestCalls(api)).toEqual([]);
+    });
+
+    test(`${serviceKey}: the report downloads from the Case; a document that is not downloadable has no button`, async ({ page, context }) => {
+      const api = await openCommercial(page, context, serviceKey);
+      await expect(page.getByRole('button', { name: 'Download virus.pdf' })).toHaveCount(0);
+      const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download report.pdf' }).click()]);
+      expect(download.suggestedFilename()).toBe('report.pdf');
+      expect(api.calls.some((c) => c.method === 'GET' && c.path === '/admin/cases/3/documents/5/file')).toBe(true);
+      expect(requestCalls(api)).toEqual([]);
+    });
+  }
+
+  test('a refused download is explained and the Case is loaded again', async ({ page, context }) => {
+    const api = await openCommercial(page, context, 'commercialair_stretcher', {}, { fileResponses: { 5: { status: 409, body: { error: 'The stored file no longer matches what was scanned, so it will not be opened.', code: 'file_changed' } } } });
+    const loads = () => api.calls.filter((c) => c.method === 'GET' && c.path === '/admin/cases/3').length;
+    await expect(page.getByRole('button', { name: 'Download report.pdf' })).toBeVisible();
+    const before = loads();
+    await page.getByRole('button', { name: 'Download report.pdf' }).click();
+    await expect(page.getByRole('alert')).toContainText('"report.pdf" could not be downloaded. The stored file no longer matches');
+    await expect.poll(loads).toBeGreaterThan(before);
+  });
+});
+
+test.describe('Case actions and the completion warning', () => {
+  const dialog = async (page) => {
+    await page.getByRole('main').getByRole('button', { name: 'Mark completed' }).click();
+    return page.getByRole('dialog');
+  };
+
+  test('a Private Charter Case offers neither Mark completed nor Cancel Case', async ({ page, context }) => {
+    const api = await open(page, context, '/cases/3', { details: { 809: { ...requestDetails[809], serviceKey: 'privatecharter' } } });
+    const main = page.getByRole('main');
+    // the source request has been loaded (its download is offered), so the service is known
+    await expect(main.getByRole('button', { name: 'Download report.pdf' })).toBeVisible();
+    await expect(main.getByRole('button', { name: 'Mark completed' })).toHaveCount(0);
+    await expect(main.getByRole('button', { name: 'Cancel Case' })).toHaveCount(0);
+    await expect(main).not.toContainText('Case actions');
+    expect(api.calls.filter((c) => c.method === 'PATCH')).toEqual([]);
+  });
+
+  test('a Commercial Case is told that completion needs full payment', async ({ page, context }) => {
+    const commercial = { 3: detail({ referenceNumber: 'REQ-1809', serviceType: 'Commercial Airlines', commercialSource: { serviceKey: 'commercialair_stretcher' }, documents: [] }) };
+    await open(page, context, '/cases/3', { caseDetails: commercial, details: {} });
+    await expect(await dialog(page)).toContainText('completed only when HumanCare records show full payment');
+  });
+});

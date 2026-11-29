@@ -7,7 +7,8 @@
 //     "test", never as "actual". A link of the other profile is refused, not processed.
 //   * A Deal read from Bitrix must carry the profile's category and the exact Case reference in the profile's reference field; a Deal of
 //     another category (so another pipeline's Deal) never matches.
-const { PROFILES, TEST_PROFILE, PROFILE_TEST, PROFILE_ACTUAL, lookupActualStage, referenceFieldOf } = require('./bitrix-profiles');
+const { PROFILES, TEST_PROFILE, PROFILE_TEST, PROFILE_ACTUAL, lookupActualStage, COMMERCIAL_STAGES, referenceFieldOf } = require('./bitrix-profiles');
+const { isCommercialDealKey } = require('./bitrix-config');
 const { buildDealFields, DealMappingError } = require('./bitrix-deal');
 const { buildActualPrivateCharterFields } = require('./bitrix-deal-actual');
 const { lookupStage, LOST_REASON_FIELD } = require('./bitrix-deal-stages');
@@ -46,7 +47,8 @@ function dealProblem(profile, deal, dealId, reference) {
 
 // The stage of a Deal as HumanCare understands it, for the profile: { ok: true, entry } | { ok: false, code }.
 function lookupProfileStage(profile, stageId, deal, options = {}) {
-  if (profile.name === PROFILE_ACTUAL) return lookupActualStage(stageId);
+  // Commercial has its own stage table (bitrix-profiles.js). A caller that names no service is Private Charter, as before.
+  if (profile.name === PROFILE_ACTUAL) return isCommercialDealKey(options.serviceKey) ? lookupActualStage(stageId, COMMERCIAL_STAGES) : lookupActualStage(stageId);
   return lookupStage(stageId, deal, { lostReasonField: options.lostReasonField === undefined ? LOST_REASON_FIELD : options.lostReasonField });
 }
 

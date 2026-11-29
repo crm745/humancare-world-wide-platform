@@ -6,6 +6,8 @@
 // an unhandled error. The step's own clean-up (Firebase's own sign-in is dropped straight after the token is read) still runs, because the limit wraps the whole step, it does not cancel it.
 export const PHONE_SEND_TIMEOUT_MS = 25000; // within the 20-30 s the app allows a phone step
 export const PHONE_CONFIRM_TIMEOUT_MS = 25000;
+// Web only: how long the person has for a reCAPTCHA challenge, BEFORE the send is timed. A solved token lasts about two minutes; this allows for a slow solve.
+export const PHONE_CAPTCHA_TIMEOUT_MS = 180000;
 export const PHONE_TIMEOUT_CODE = 'phone_timeout';
 
 export const SEND_TIMEOUT_KEY = 'otp_send_timeout';
@@ -34,6 +36,10 @@ export function withPhoneTimeout(promise, { ms, messageKey, message, onLate, set
 
 export const withSendTimeout = (promise, options = {}) => withPhoneTimeout(promise, {
   ms: PHONE_SEND_TIMEOUT_MS, messageKey: SEND_TIMEOUT_KEY, message: 'The code could not be sent in time. Tap "Resend OTP" to try again.', ...options,
+});
+// A challenge nobody finishes ends here with the same "try again" message as a send that did not complete.
+export const withCaptchaTimeout = (promise, options = {}) => withPhoneTimeout(promise, {
+  ms: PHONE_CAPTCHA_TIMEOUT_MS, messageKey: SEND_TIMEOUT_KEY, message: 'The code could not be sent in time. Tap "Resend OTP" to try again.', ...options,
 });
 export const withConfirmTimeout = (promise, options = {}) => withPhoneTimeout(promise, {
   ms: PHONE_CONFIRM_TIMEOUT_MS, messageKey: CONFIRM_TIMEOUT_KEY, message: "We couldn't check the code in time. Check your connection and try again.", ...options,

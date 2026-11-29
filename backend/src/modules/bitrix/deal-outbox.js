@@ -10,12 +10,14 @@
 //     refused by the database instead of doubled).
 // The payload holds ids only, never patient details, medical content or a secret.
 //
-// Who may use it: Private Charter Cases only. The database cannot tell kinds of Case apart, so this refuses
-// (throwing, which rolls the caller's transaction back) unless the Case belongs to a Private Charter
+// Who may use it: Private Charter Cases (below), and Commercial Stretcher / Wheelchair Cases through
+// enqueueCommercialDealCreation only. The database cannot tell kinds of Case apart, so each refuses
+// (throwing, which rolls the caller's transaction back). The Private Charter functions refuse unless the Case belongs to a Private Charter
 // ServiceRequest that is in the review workflow (reviewStatus not NULL, so the historical NULL requests are
 // never enqueued) and that has no Bitrix Lead. Corporate Cases (serviceRequestId NULL) are always refused.
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
-const { stampProfile, activeProfileName } = require('./bitrix-profiles');
+const { stampProfile, activeProfileName, PROFILE_ACTUAL } = require('./bitrix-profiles');
+const { isCommercialDealKey } = require('./bitrix-config');
 
 // The link's profile stamp: the profile configured now, or nothing (a link with no stamp reads as the test pipeline, never the actual one).
 const profileStamp = () => { const name = activeProfileName(); return name ? { profile: name } : {}; };
@@ -70,6 +72,35 @@ async function enqueueDealCreation(tx, caseRecord, request) {
   return { link, event };
 }
 
+// Commercial Stretcher and Wheelchair have no review step: this runs in the transaction that saves the request and
+// its Case, whatever the Bitrix switches say (the event stays pending until a worker may send it). Both records are
+// ALWAYS stamped "actual", the only pipeline these services are mapped for (deal-services.js), never the configured
+// BITRIX_DEAL_PROFILE: so a request saved while that is unset or "test" is not stranded, and is never sent to test.
+async function enqueueCommercialDealCreation(tx, caseRecord, request) {
+  const problem = (() => {
+    if (!caseRecord || !request) return 'a Case and its ServiceRequest are required';
+    if (caseRecord.serviceRequestId == null || caseRecord.serviceRequestId !== request.id) return 'the Case does not belong to this request (Corporate Cases never get a Deal)';
+    if (!isCommercialDealKey(request.serviceKey)) return 'only Commercial Stretcher and Wheelchair requests are enqueued here';
+    if (request.bitrixLeadId != null) return 'the request already has a Bitrix Lead';
+    return null;
+  })();
+  if (problem) throw new Error(`Bitrix Deal creation not recorded: ${problem}.`);
+  const link = await tx.bitrixDealLink.create({ data: { caseId: caseRecord.id, syncStatus: 'pending', profile: PROFILE_ACTUAL } });
+  const event = await tx.integrationOutbox.create({
+    data: {
+      eventType: DEAL_CREATE_EVENT,
+      entityType: DEAL_ENTITY_TYPE,
+      entityId: String(caseRecord.id),
+      caseId: caseRecord.id,
+      idempotencyKey: dealCreateIdempotencyKey(caseRecord.id),
+      payload: { caseId: caseRecord.id, serviceRequestId: request.id, profile: PROFILE_ACTUAL },
+      status: 'pending',
+      nextAttemptAt: new Date(),
+    },
+  });
+  return { link, event };
+}
+
 // Idempotent version used by the Admin approval, inside the approval's transaction. It writes only what is MISSING:
 // the Deal link (unique per Case) and the "bitrix.deal.create" event (unique key per Case). A Case that already has
 // its link and event (an older one, or a repeated call) gets nothing new, and a Case whose link already holds a Deal
@@ -103,4 +134,4 @@ async function ensureDealCreation(tx, caseRecord, request) {
   return { link, event, linkCreated, eventCreated };
 }
 
-module.exports = { enqueueDealCreation, ensureDealCreation, assertDealCreationAllowed, assertDealEligible, dealCreateIdempotencyKey, dealRecoveryIdempotencyKey, DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE };
+module.exports = { enqueueDealCreation, enqueueCommercialDealCreation, ensureDealCreation, assertDealCreationAllowed, assertDealEligible, dealCreateIdempotencyKey, dealRecoveryIdempotencyKey, DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE };

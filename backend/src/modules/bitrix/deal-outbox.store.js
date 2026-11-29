@@ -11,6 +11,8 @@
 // event and must write nothing else.
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, dealRecoveryIdempotencyKey } = require('./deal-outbox');
+const { isCommercialDealKey } = require('./bitrix-config');
+const { TEST_MARKER } = require('../../common/safety/test-data-marker');
 
 // A manual-review marker, in last_error (the status vocabulary is fixed by M6, so "ambiguous" stays the status).
 const MANUAL_REVIEW_PREFIX = 'manual_review_required';
@@ -19,6 +21,23 @@ const MAX_ERROR_LENGTH = 500;
 // approval path is exercised), but that identity must NEVER be dispatched to a live Bitrix24 portal: the candidate queries below never offer such an
 // event, in any status, for any profile, whatever it is stamped with. It is a literal here on purpose: this module must not depend on the synthetic engine.
 const SYNTHETIC_IDENTITY_PREFIX = 'ZZ-SYNTHETIC';
+
+// Why a Commercial Deal event must not be CREATED in Bitrix24, as a short code, or null when it may be. Age is never a reason: a pending event stays
+// eligible however old it is. Test records follow the rule above (matched without regard to case, as the database's LIKE does).
+// findCandidateIds applies the same rules in SQL; the worker and the recovery repeat them with this on the loaded rows.
+// `allowClosed` is for work that cannot create a Deal (looking up an ambiguous creation, adopting an existing Deal): a closed Case or request is then
+// not a reason. Every other rule still applies.
+const CLOSED_STATUSES = Object.freeze(['completed', 'cancelled']);
+function commercialDealEligibilityProblem(caseRecord, request, { allowClosed = false } = {}) {
+  if (!caseRecord || !request) return 'case_or_request_missing';
+  if (caseRecord.serviceRequestId == null || caseRecord.serviceRequestId !== request.id) return 'not_a_request_case';
+  if (!isCommercialDealKey(request.serviceKey)) return 'not_commercial';
+  if (request.bitrixLeadId != null) return 'has_bitrix_lead';
+  if (!allowClosed && CLOSED_STATUSES.includes(caseRecord.status)) return 'case_closed';
+  if (!allowClosed && CLOSED_STATUSES.includes(request.status)) return 'request_closed';
+  if (String(request.patientName || '').toUpperCase().startsWith(SYNTHETIC_IDENTITY_PREFIX)) return 'test_record';
+  return null;
+}
 
 const toNumber = (value) => (value == null ? null : Number(value));
 
@@ -81,7 +100,81 @@ const SCOPED_CANDIDATES_SQL = `
     ORDER BY o.id
     LIMIT ?`;
 
-async function findCandidateIds(db, status, limit, scope, profile = null) {
+// Commercial Stretcher / Wheelchair candidates, one service at a time. There is no review step, so no review_status rule. A test record is never offered,
+// nothing is excluded by age, and a closed Case or request is offered only for an 'ambiguous' event (a lookup of a Deal that may exist, never a
+// creation). What is not offered is not touched: it stays as it is. Unless `productionData` (common/safety/test-data-marker.js), a creation is offered only
+// for an E2E-TEST record, so that other records do not fill the batch; the worker checks the exact marker again before the call.
+// And unless `productionData`, only the record of the CURRENT E2E run is offered, whatever the status: `runName` is the exact patient name made from the
+// server-side run id (commercial-e2e-identity.js), null without one (then nothing is offered: `= NULL` matches no row). BINARY: exact, not case-insensitive.
+async function findCommercialCandidateIds(db, status, limit, profile, serviceKey, productionData, runName) {
+  const rows = await db.$queryRaw`
+    SELECT o.id AS id
+    FROM integration_outbox o
+    JOIN cases c ON c.id = o.case_id
+    JOIN service_requests sr ON sr.id = c.service_request_id
+    WHERE o.event_type = ${DEAL_CREATE_EVENT}
+      AND o.entity_type = ${DEAL_ENTITY_TYPE}
+      AND o.status = ${status}
+      AND o.next_attempt_at <= UTC_TIMESTAMP(3)
+      AND (o.locked_until IS NULL OR o.locked_until <= UTC_TIMESTAMP(3))
+      AND sr.service_key = ${serviceKey}
+      AND (o.status = 'ambiguous' OR (c.status NOT IN ('completed', 'cancelled') AND sr.status NOT IN ('completed', 'cancelled')))
+      AND sr.bitrix_lead_id IS NULL
+      AND (o.last_error IS NULL OR o.last_error NOT LIKE ${`${MANUAL_REVIEW_PREFIX}%`})
+      AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(o.payload, '$.profile')), 'test') = ${profile}
+      AND sr.patient_name NOT LIKE ${`${SYNTHETIC_IDENTITY_PREFIX}%`}
+      AND (o.status = 'ambiguous' OR ${productionData ? 1 : 0} = 1 OR sr.patient_name LIKE ${`${TEST_MARKER}%`})
+      AND (${productionData ? 1 : 0} = 1 OR BINARY sr.patient_name = ${runName})
+    ORDER BY o.id
+    LIMIT ${limit}`;
+  return rows.map((row) => Number(row.id));
+}
+
+// The same statement as findCommercialCandidateIds plus the Case AND event filters (a test compares the two so they cannot drift apart). A scoped
+// Commercial pass is the single-event dispatch: it always names both.
+const COMMERCIAL_SCOPED_CANDIDATES_SQL = `
+    SELECT o.id AS id
+    FROM integration_outbox o
+    JOIN cases c ON c.id = o.case_id
+    JOIN service_requests sr ON sr.id = c.service_request_id
+    WHERE o.event_type = ?
+      AND o.entity_type = ?
+      AND o.status = ?
+      AND o.next_attempt_at <= UTC_TIMESTAMP(3)
+      AND (o.locked_until IS NULL OR o.locked_until <= UTC_TIMESTAMP(3))
+      AND sr.service_key = ?
+      AND (o.status = 'ambiguous' OR (c.status NOT IN ('completed', 'cancelled') AND sr.status NOT IN ('completed', 'cancelled')))
+      AND sr.bitrix_lead_id IS NULL
+      AND (o.last_error IS NULL OR o.last_error NOT LIKE ?)
+      AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(o.payload, '$.profile')), 'test') = ?
+      AND sr.patient_name NOT LIKE ?
+      AND (o.status = 'ambiguous' OR ? = 1 OR sr.patient_name LIKE ?)
+      AND (? = 1 OR BINARY sr.patient_name = ?)
+      AND o.case_id IN (%CASES%)
+      AND o.id IN (%EVENTS%)
+    ORDER BY o.id
+    LIMIT ?`;
+
+async function findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName) {
+  const caseIds = normalizeCaseIds(scope.caseIds);
+  const eventIds = normalizeEventIds(scope.eventIds, caseIds);
+  if (!caseIds || !eventIds) return []; // never a whole service, and never a whole Case
+  const rows = await db.$queryRawUnsafe(
+    COMMERCIAL_SCOPED_CANDIDATES_SQL.replace('%CASES%', marks(caseIds)).replace('%EVENTS%', marks(eventIds)),
+    DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, status, serviceKey, `${MANUAL_REVIEW_PREFIX}%`, profile, `${SYNTHETIC_IDENTITY_PREFIX}%`, productionData ? 1 : 0, `${TEST_MARKER}%`, productionData ? 1 : 0, runName, ...caseIds, ...eventIds, limit,
+  );
+  return rows.map((row) => Number(row.id));
+}
+
+// `serviceKey` names the ONE Deal service whose events are wanted (default Private Charter). A key with no Deal service gets nothing.
+// `productionData` and `runName` matter to Commercial only; they default to false and null (marker required, and no run: nothing is offered).
+async function findCandidateIds(db, status, limit, scope, profile = null, serviceKey = PRIVATE_CHARTER_KEY, productionData = false, runName = null) {
+  if (serviceKey !== PRIVATE_CHARTER_KEY) {
+    if (!isCommercialDealKey(serviceKey)) return [];
+    return scope
+      ? findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName)
+      : findCommercialCandidateIds(db, status, limit, profile, serviceKey, productionData, runName);
+  }
   const caseIds = normalizeCaseIds(scope && scope.caseIds);
   const eventIds = normalizeEventIds(scope && scope.eventIds, caseIds);
   if (caseIds) {
@@ -257,6 +350,6 @@ async function recoverExpiredLeases(db, { maxClaims, caseIds, eventIds }) {
 }
 
 module.exports = {
-  normalizeCaseIds, normalizeEventIds, MAX_SCOPE_CASES, SCOPED_CANDIDATES_SQL, SYNTHETIC_IDENTITY_PREFIX,
-  findCandidateIds, claim, markExternalCallStarted, writeResult, writeRetry, recoverExpiredLeases, cleanError, MANUAL_REVIEW_PREFIX,
+  normalizeCaseIds, normalizeEventIds, MAX_SCOPE_CASES, SCOPED_CANDIDATES_SQL, COMMERCIAL_SCOPED_CANDIDATES_SQL, SYNTHETIC_IDENTITY_PREFIX,
+  commercialDealEligibilityProblem, findCandidateIds, claim, markExternalCallStarted, writeResult, writeRetry, recoverExpiredLeases, cleanError, MANUAL_REVIEW_PREFIX,
 };

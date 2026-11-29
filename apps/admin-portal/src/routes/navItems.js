@@ -11,6 +11,7 @@ import {
   LifeBuoy,
   ShieldCheck,
   KeyRound,
+  ShieldAlert,
 } from 'lucide-react';
 
 // `access` mirrors the backend: 'any' (every admin), 'corporateReview' (superadmin or an
@@ -24,6 +25,8 @@ export const NAV_ITEMS = [
   { label: 'Incomplete Submissions', path: '/requests', icon: FileSearch, group: 'Operations', access: 'any', exclude: ['/requests/drafts'] },
   { label: 'Drafts', path: '/requests/drafts', icon: FilePen, group: 'Operations', access: 'any' },
   { label: 'Cases', path: '/cases', icon: Briefcase, group: 'Operations', access: 'any' },
+  // Any Admin may look; resolving and dismissing are Superadmin only on the server.
+  { label: 'Reviews', path: '/reviews', icon: ShieldAlert, group: 'Operations', access: 'any' },
   { label: 'Billing', path: '/billing', icon: Receipt, group: 'Finance & Support', access: 'any' },
   { label: 'Services', path: '/services', icon: Stethoscope, group: 'Finance & Support', access: 'any' },
   { label: 'Patients', path: '/patients', icon: Users, group: 'Network', access: 'any' },

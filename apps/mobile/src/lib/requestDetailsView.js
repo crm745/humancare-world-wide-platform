@@ -12,7 +12,7 @@ import SERVICES from '../data/services.json';
 import { getDateLocale, formatDate, formatDayMonth, formatTime } from './dateFormat';
 import { displayNameOf } from './countryNames';
 import { careLevelText, storedServiceName, toUiStatus } from './requestShape';
-import { TRACKING_STEPS, trackingPosition } from './requestTracking';
+import { TRACKING_STEPS, stepsFor, trackingPosition } from './requestTracking';
 import { documentHistory, reviewBanner, reviewState } from './requestDocuments';
 import { formatSize } from './documentHistoryView';
 import { badgeFor, serviceKeyOf, serviceTitleKey } from './myRequestsView';
@@ -208,7 +208,8 @@ export function statusCard(request) {
   if (isCaseActive(request)) {
     const { index } = trackingPosition(request);
     const last = latest(events(request));
-    return { kind: 'active', step: index + 1, total: STEP_COUNT, stageKey: TRACKING_STEPS[index].title, updated: last ? dayAndTime(last.occurredAt) : '' };
+    const steps = stepsFor(request);
+    return { kind: 'active', step: index + 1, total: steps.length, stageKey: steps[index].title, updated: last ? dayAndTime(last.occurredAt) : '' };
   }
   const banner = reviewBanner(request);
   if (banner && banner.key !== 'approved') return { kind: 'review', banner };

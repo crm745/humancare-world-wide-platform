@@ -519,8 +519,13 @@ describe('what the Admin sees', () => {
 });
 
 describe('what this module must never do', () => {
-  test('no Bitrix call, no invoice or payment creation, no S3', () => {
-    const source = require('fs').readFileSync(require('path').join(__dirname, '../../src/modules/quotations/quotations.service.js'), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l)).join('\n');
+  test('no direct Bitrix access, no invoice or payment creation, no S3', () => {
+    const code = (name) => require('fs').readFileSync(require('path').join(__dirname, '../../src/modules/quotations', name), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l)).join('\n');
+    const source = code('quotations.service.js');
+    // Its only route to Bitrix is the read-only Deal check (before a person publishes a Commercial quotation), which can write nothing.
+    expect(code('quotation-deal-check.js').match(/api[.\w]*\.\w+\(/g)).toEqual(['api.getDeal(']);
+    // The Commercial protection only reads: whether a quotation was accepted and whether an invoice exists.
+    expect(code('commercial-quotation-protection.js').match(/db\.\w+\.\w+\(/g)).toEqual(['db.caseQuotation.findFirst(', 'db.invoice.findFirst(']);
     expect(source).not.toMatch(/bitrix-deal\.api|crm\.|createDeal|updateDealFiles|fetch\(/);
     expect(source).not.toMatch(/\.(invoice|payment)\b/);
     expect(source).not.toMatch(/aws|S3Client/i);

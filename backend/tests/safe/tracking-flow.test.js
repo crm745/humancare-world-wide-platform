@@ -173,7 +173,7 @@ describe('request list rows', () => {
     jest.doMock('../../src/db/prisma', () => ({ prisma: { serviceRequest: { findMany } } }));
     const { listRequestsForUser } = require('../../src/modules/requests/requests.service');
     await listRequestsForUser(1, {});
-    expect(findMany.mock.calls[0][0].include).toEqual({ case: { select: { status: true, bitrixDealLink: { select: { profile: true } }, stageEvents: { select: { stage: true } } } } });
+    expect(findMany.mock.calls[0][0].include).toEqual({ case: { select: { status: true, bitrixDealLink: { select: { profile: true } }, stageEvents: { select: { stage: true } }, quotations: { where: { status: 'accepted', supersededAt: null }, select: { status: true, supersededAt: true } } } } });
     jest.dontMock('../../src/db/prisma');
   });
 });

@@ -2,6 +2,7 @@ import SERVICES from '../data/services.json';
 import { formatDate } from './dateFormat';
 import { isNewHomeRequest } from './homeHealthcare';
 import { isNewCorporateRequest } from './corporateMedical';
+import { isCommercialAirRequest } from './requestTracking';
 
 // Backend uses 'in_progress'; the UI (Pill, filters, i18n keys) uses 'progress'.
 const STATUS_TO_UI = { submitted: 'submitted', in_progress: 'progress', completed: 'completed', cancelled: 'cancelled' };
@@ -52,6 +53,8 @@ export function toListItem(request) {
     // Private Charter only: how the backend says the request is tracked ("five_stage" | null) and, for five_stage, the stage it is at.
     trackingFlow: request.trackingFlow === 'five_stage' ? 'five_stage' : null,
     trackingStage: typeof request.trackingStage === 'string' ? request.trackingStage : null,
+    // Commercial Airlines only: whether the patient accepted the current quotation (its progress, lib/requestTracking.js). Every other service's item is exactly as before.
+    ...(isCommercialAirRequest(request) ? { quotationAccepted: request.quotationAccepted === true } : {}),
     // Mortal Remains only: the card names the deceased person (the request's patient name). Every other service's item is exactly as before.
     ...(isMortalRequest(request) ? { patientName: request.patientName || '' } : {}),
     // Home Healthcare only: whether this is a NEW-format request (key homecare and a complete v1 description), so its card draws no route. Every other

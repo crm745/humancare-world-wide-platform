@@ -18,7 +18,9 @@
 //   * NOTHING else happens: no invoice, no payment, no Bitrix call. (Creating the invoice from an accepted quotation is a later step.)
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const { appendAuditLog } = require('../../common/audit/business-audit');
-const { assertDealEligible } = require('../bitrix/deal-outbox');
+const { quotationCaseProblem } = require('./quotation-eligibility');
+const { isCommercialDealKey } = require('../bitrix/bitrix-config');
+const { isUnderDealReview, isReviewStatus } = require('../../common/constants/deal-review.constants');
 const { createQuotationStorage } = require('../bitrix/quotation-storage');
 
 const REASON_MIN = 3;
@@ -58,18 +60,21 @@ function reasonOf(value) {
   return text;
 }
 
+// What the eligibility and review rules need of the Deal link.
+const LINK = { select: { syncStatus: true, profile: true, categoryId: true, bitrixDealId: true } };
+
 // The patient's own Case for a request, or a 404 that says nothing about whether it exists (another patient's request looks the same).
 async function ownCaseForRequest(db, userId, requestId) {
-  const caseRecord = await db.case.findFirst({ where: { serviceRequestId: idOf(requestId), serviceRequest: { userId } }, include: { serviceRequest: true } });
+  const caseRecord = await db.case.findFirst({ where: { serviceRequestId: idOf(requestId), serviceRequest: { userId } }, include: { serviceRequest: true, bitrixDealLink: LINK } });
   if (!caseRecord) throw notFound();
-  try { assertDealEligible(caseRecord, caseRecord.serviceRequest); } catch { throw notFound(); }
+  if (quotationCaseProblem(caseRecord, caseRecord.serviceRequest)) throw notFound();
   return caseRecord;
 }
 
 async function ownCaseOf(db, userId, quotation) {
-  const caseRecord = await db.case.findFirst({ where: { id: quotation.caseId, serviceRequest: { userId } }, include: { serviceRequest: true } });
+  const caseRecord = await db.case.findFirst({ where: { id: quotation.caseId, serviceRequest: { userId } }, include: { serviceRequest: true, bitrixDealLink: LINK } });
   if (!caseRecord) throw notFound();
-  try { assertDealEligible(caseRecord, caseRecord.serviceRequest); } catch { throw notFound(); }
+  if (quotationCaseProblem(caseRecord, caseRecord.serviceRequest)) throw notFound();
   return caseRecord;
 }
 
@@ -85,7 +90,7 @@ function patientView(q, caseRecord, now) {
     amount: decimalText(q.amount), currency: q.currency ?? null,
     validUntil: iso(q.validUntil), publishedAt: iso(q.publishedAt), decidedAt: iso(q.decidedAt), rejectionReason: q.status === 'rejected' ? q.rejectionReason ?? null : null,
     expired, fileAvailable: q.scanStatus === 'clean', sizeBytes: q.sizeBytes,
-    canDecide: q.status === 'published' && !expired && !CLOSED_CASE_STATUSES.has(caseRecord.status),
+    canDecide: q.status === 'published' && !expired && !CLOSED_CASE_STATUSES.has(caseRecord.status) && !(isCommercialDealKey(caseRecord.serviceRequest.serviceKey) && isUnderDealReview(caseRecord)),
   };
 }
 
@@ -127,6 +132,12 @@ async function decide({ userId, quotationId, decision, reason }, deps) {
     if (q.status === 'superseded' || q.supersededAt) throw conflict('quotation_superseded', 'A newer quotation has replaced this one. Please review the new quotation.');
     if (isExpired(q, ctx.now())) throw conflict('quotation_expired', 'This quotation has expired and can no longer be accepted or rejected.');
     if (CLOSED_CASE_STATUSES.has(caseRecord.status)) throw conflict('case_closed', 'This request is closed.');
+    // Commercial only: rejecting stays possible; only acceptance waits for the review of the Case's Deal.
+    if (decision === 'accepted' && isCommercialDealKey(caseRecord.serviceRequest.serviceKey)) {
+      // A locking read after the Case lock above: the plain reads of this transaction may be older than a review that was just opened.
+      const [link] = (await tx.$queryRaw`SELECT sync_status AS syncStatus FROM bitrix_deal_links WHERE case_id = ${caseRecord.id} FOR UPDATE`) || [];
+      if (isUnderDealReview(caseRecord) || isReviewStatus(link && link.syncStatus)) throw conflict('case_under_review', 'This request is being reviewed by our team. Please contact support.');
+    }
     if (q.scanStatus !== 'clean' || q.amount == null || q.currency == null || q.validationError) throw conflict('quotation_unavailable', 'This quotation is not available right now.');
 
     const data = decision === 'accepted'

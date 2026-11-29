@@ -337,6 +337,30 @@ describe('review workflow documents (request_documents)', () => {
 });
 
 describe('original-flow documents (documents, attached to a Case)', () => {
+  test('the signed-in patient is recorded as the uploader; a replay of the same id adds nothing', async () => {
+    const first = await upload({ requestId: 2, clientUploadId: ID_A });
+    expect(state.docs[0].uploadedByUserId).toBe(7);
+    expect(first.body.document).not.toHaveProperty('uploadedByUserId'); // never sent to a client
+    await upload({ requestId: 2, clientUploadId: ID_A, file: makeFile() });
+    expect(state.docs).toHaveLength(1);
+  });
+
+  test('another patient cannot upload to the request, so no uploader is recorded', async () => {
+    const out = await upload({ userId: 9, requestId: 2 });
+    expect(statusOf(out)).toBe(404);
+    expect(state.docs).toHaveLength(0);
+  });
+
+  test('a corporate upload records no uploader', async () => {
+    const out = {};
+    const res = { status(code) { out.status = code; return this; }, json(payload) { out.body = payload; return this; } };
+    await uploadCaseDocument({ file: makeFile(), user: { id: 50, corporateId: 5 }, params: { id: 20 }, body: { type: 'Medical Report' } }, res, (err) => { out.err = err; });
+    expect(out.status).toBe(201);
+    expect(state.docs).toHaveLength(1);
+    expect(state.docs[0]).not.toHaveProperty('uploadedByUserId');
+    expect(out.body.document).not.toHaveProperty('uploadedByUserId');
+  });
+
   test('the first upload saves one document and sends the Bitrix medical report once', async () => {
     const out = await upload({ requestId: 2, clientUploadId: ID_A });
     expect(out.status).toBe(201);
