@@ -1,8 +1,6 @@
 const {
   loginAdmin,
   listAdmins,
-  createAdmin,
-  deleteAdmin,
   listCorporates,
   createCorporate,
   createCorporateUser,
@@ -30,9 +28,10 @@ const {
 const { passwordProblem } = require('../auth/auth.service');
 const { recordAuditEvent, ACTOR } = require('../../common/audit/audit-log');
 const { updateCaseStage, getCaseById, VALID_CASE_STATUSES } = require('../cases/cases.service');
+const { adminCaseView, resolveAdminCaseDownload } = require('../cases/commercial-case-documents');
 const { prisma } = require('../../db/prisma');
-const path = require('path');
-const { UPLOAD_DIR } = require('../../middleware/upload.middleware');
+const { keyFromStoredReference } = require('../../storage/keys');
+const { sendStoredFile } = require('../../storage/respond');
 
 async function login(req, res, next) {
   try {
@@ -67,42 +66,20 @@ async function me(req, res, next) {
     });
     if (!record) return res.status(401).json({ error: 'Invalid token' });
     const corporateReview = record.role === 'superadmin' || record.corporateReview === true;
-    res.json({ ok: true, admin: { ...req.user, adminRole: record.role, corporateReview } });
+    // An explicit allowlist, not the whole of req.user: the session id is never sent to the client.
+    res.json({
+      ok: true,
+      admin: { id: req.user.id, role: req.user.role, corporateId: req.user.corporateId, adminRole: record.role, corporateReview },
+    });
   } catch (err) {
     next(err);
   }
-}
-
-async function logout(req, res) {
-  res.clearCookie('hc_admin_token');
-  res.json({ message: 'Logged out.' });
 }
 
 async function getAdmins(req, res, next) {
   try {
     const admins = await listAdmins();
     res.json({ admins });
-  } catch (err) {
-    next(err);
-  }
-}
-
-async function postAdmin(req, res, next) {
-  try {
-    const { name, email, password, role } = req.body;
-    if (!name || !email || !password) return res.status(400).json({ error: 'name, email and password are required' });
-    if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
-    const admin = await createAdmin({ name, email, password, role });
-    res.status(201).json({ admin });
-  } catch (err) {
-    next(err);
-  }
-}
-
-async function deleteAdminAccount(req, res, next) {
-  try {
-    await deleteAdmin(req.params.id, req.user.id);
-    res.status(204).send();
   } catch (err) {
     next(err);
   }
@@ -191,7 +168,7 @@ async function downloadRegistrationDocument(req, res, next) {
   try {
     const doc = await getRegistrationDocument(req.params.id, req.params.key, req.admin);
     auditAdmin(req, 'registration_document_downloaded', Number(req.params.id), { key: req.params.key });
-    res.download(path.join(UPLOAD_DIR, path.basename(doc.fileUrl)), doc.fileName);
+    await sendStoredFile(res, { key: keyFromStoredReference(doc.fileUrl), filename: doc.fileName });
   } catch (err) {
     next(err);
   }
@@ -251,7 +228,22 @@ async function getCases(req, res, next) {
 async function getCase(req, res, next) {
   try {
     const caseRecord = await getCaseById(req.params.id);
-    res.json({ case: caseRecord });
+    // A Commercial Stretcher / Wheelchair Case also carries its request's few display fields and which documents may be downloaded.
+    res.json({ case: await adminCaseView(caseRecord) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// A medical report of a Commercial Case (modules/cases/commercial-case-documents.js decides and audits). Always an attachment, never cached or sniffed.
+async function downloadCaseDocument(req, res, next) {
+  try {
+    const { buffer, name } = await resolveAdminCaseDownload({ caseId: req.params.id, documentId: req.params.docId, adminId: req.user.id, adminRole: req.user.adminRole });
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'no-store');
+    res.attachment(name);
+    res.type('application/octet-stream');
+    res.send(buffer);
   } catch (err) {
     next(err);
   }
@@ -302,7 +294,8 @@ async function patchCaseStage(req, res, next) {
   try {
     const { stage, note } = req.body;
     if (!stage) return res.status(400).json({ error: `stage is required. Use one of: ${VALID_CASE_STATUSES.join(', ')}` });
-    const caseRecord = await updateCaseStage(req.params.id, stage, note);
+    // The actor matters only for a Case under Deal review, which only a Superadmin may change (modules/bitrix/deal-review.js).
+    const caseRecord = await updateCaseStage(req.params.id, stage, note, { actor: { id: req.user && req.user.id, role: req.user && req.user.adminRole } });
     res.json({ case: caseRecord });
   } catch (err) {
     next(err);
@@ -353,10 +346,7 @@ async function patchTicketStatus(req, res, next) {
 module.exports = {
   login,
   me,
-  logout,
   getAdmins,
-  postAdmin,
-  deleteAdminAccount,
   getPendingRegistrations,
   getRegistration,
   postApproveRegistration,
@@ -370,6 +360,7 @@ module.exports = {
   postCorporateUser,
   getCases,
   getCase,
+  downloadCaseDocument,
   patchCaseAssign,
   getBilling,
   patchCaseBilling,

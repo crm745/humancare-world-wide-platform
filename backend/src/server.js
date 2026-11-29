@@ -2,12 +2,55 @@ require('dotenv').config();
 const { app } = require('./app');
 const { prisma } = require('./db/prisma');
 
+// With Firebase phone verification on, a missing or broken service-account key would only show
+// up when the first user asks for an OTP. Check it now and stop with a clear message instead.
+const { isFirebasePhoneEnabled, assertFirebaseConfigured } = require('./integrations/firebase/firebase');
+if (isFirebasePhoneEnabled()) {
+  try {
+    assertFirebaseConfigured();
+    console.log('Firebase phone verification: service-account credentials loaded.');
+  } catch (err) {
+    console.error(`Firebase phone verification is enabled (PHONE_OTP_PROVIDER=firebase) but not set up: ${err.message}`);
+    process.exit(1);
+  }
+}
+
+// Private Charter Deal integration needs the master Bitrix switch and the request review workflow. An impossible
+// combination stops the process here, with every problem named, instead of leaving Private Charter with neither
+// Leads nor Deals.
+const { assertBitrixConfiguration } = require('./modules/bitrix/bitrix-config');
+try {
+  assertBitrixConfiguration();
+} catch (err) {
+  console.error(err.message);
+  process.exit(1);
+}
+// A bad Commercial Deal switch only disables that service: alerted, never fatal.
+require('./modules/bitrix/deal-services').reportCommercialDealConfiguration();
+
+// Per-device sessions need the regenerated Prisma client: production refuses to start without it; development warns and keeps issuing legacy tokens.
+try {
+  require('./modules/auth/session.service').assertSessionsReady(process.env);
+} catch (err) {
+  console.error(err.message);
+  process.exit(1);
+}
+
 // This process only serves HTTP. Scheduled jobs (Bitrix retry, security-log cleanup) run in
 // the separate worker — see worker.js and src/jobs.
 const port = process.env.PORT ? Number(process.env.PORT) : 4000;
-const server = app.listen(port, () => {
+// A host is given only for the Commercial E2E profile (127.0.0.1, common/net/listen-host.js); every other start listens exactly as before.
+const host = require('./common/net/listen-host').resolveListenHost(process.env);
+const onListening = () => {
   console.log(`HumanCare backend listening on http://localhost:${port}`);
-});
+};
+const server = host ? app.listen(port, host, onListening) : app.listen(port, onListening);
+// Exported so the Commercial E2E entry can read the address actually bound.
+module.exports = { server };
+
+// The city data for Private Charter must be refreshed every 90 days (refused after 180): this logs a
+// reminder at start-up when it is due. It never blocks or stops the server.
+require('./modules/geo/geo.service').checkDatasetAge({ force: true }).catch(() => {});
 
 server.on('error', (err) => {
   console.error(`HumanCare backend could not listen on port ${port}:`, err.message);

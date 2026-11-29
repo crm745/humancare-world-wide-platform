@@ -1,6 +1,8 @@
+import { supportedLanguages } from './languages';
 // Mock data mirroring interactive-prototype/app.html. Replace with API calls
 // (see docs/ROADMAP.md §3) once the mobile app is wired to the backend.
 import { COUNTRY_NAME_BY_ISO } from './countries';
+import { normalizeServiceKey } from '../lib/privateCharter';
 
 // Home / Select Service grid. Private Charter and Commercial Escort used to be
 // combined under one "Air Ambulance" tile that opened a sub-menu picking between the
@@ -14,6 +16,28 @@ export const SERVICE_TILES = [
   { key: 'homecare', img: 'IMG_HOMECARE', title: 'svc_homecare', sub: 'svc_homecare_sub' },
   { key: 'tele', img: 'IMG_TELE', title: 'svc_tele', sub: 'svc_tele_sub' },
   { key: 'corporate', img: 'IMG_CORPORATE', title: 'svc_corporate', sub: 'svc_corporate_sub' },
+  // Marine Medical Safety and Medical Value Travel: the standard patient request form, like Hospitalization.
+  { key: 'marine', img: 'IMG_MARINES', title: 'svc_marine', sub: 'svc_marine_sub' },
+  { key: 'medvalue', img: 'IMG_HOSPITAL', title: 'svc_medvalue', sub: 'svc_medvalue_sub' },
+];
+
+// Home and All Services show the same eight top-level services, in the order management approved. Nothing is defined
+// twice: the existing tiles are picked from SERVICE_TILES by key.
+//   - Air Ambulance is one tile that opens a choice (AIR_OPTIONS: the Private Charter and Commercial Airlines services,
+//     each with its own existing flow), instead of two tiles of its own.
+//   - A tile with `placeholder: true` would only be shown (no press, no route, no request). None is a placeholder now:
+//     every tile opens its service page and request flow, Marine Medical Safety and Medical Value Travel included.
+const tile = (key) => SERVICE_TILES.find((s) => s.key === key);
+export const AIR_OPTIONS = [tile('privatecharter'), tile('commercialair')];
+export const HOME_SERVICES = [
+  { key: 'air', route: '/air-ambulance', title: 'svc_air', sub: 'svc_air_sub' },
+  tile('tele'),
+  tile('homecare'),
+  tile('ground'),
+  tile('mortal'),
+  tile('corporate'),
+  tile('marine'),
+  tile('medvalue'),
 ];
 
 // Commercial Airlines is booked either way; each is its own service in Bitrix
@@ -32,14 +56,14 @@ export const DECEASED_RELATIONS = ['Father', 'Mother', 'Brother', 'Sister', 'Spo
 // What a request is submitted as: the name people see, and the key the backend maps to
 // Bitrix's "Required Service" (backend src/modules/bitrix/bitrix-lead.js).
 export function requestService(draft, services) {
-  const title = (services[draft.service] || services.air).title;
-  if (needsAirlineMode(draft.service) && draft.airlineMode) {
-    return { title: `${title} — ${AIRLINE_MODE_LABELS[draft.airlineMode]}`, key: `${draft.service}_${draft.airlineMode}` };
+  // The generic "air" service is Private Charter: it is sent under that key and name.
+  const service = normalizeServiceKey(draft.service);
+  const title = (services[service] || services.air).title;
+  if (needsAirlineMode(service) && draft.airlineMode) {
+    return { title: `${title} — ${AIRLINE_MODE_LABELS[draft.airlineMode]}`, key: `${service}_${draft.airlineMode}` };
   }
-  if (isMortal(draft.service) && draft.mortalTransfer) {
-    return { title: `${title} — ${MORTAL_TRANSFER_LABELS[draft.mortalTransfer]}`, key: `${draft.service}_${draft.mortalTransfer}` };
-  }
-  return { title, key: draft.service };
+  // Mortal Remains is one service: the key "mortal" and the fixed name. Its Transfer Scope and Transport Mode are sent as their own fields.
+  return { title, key: service };
 }
 
 // Label keys for each service filter value.
@@ -52,6 +76,8 @@ export const SERVICE_LABELS = {
   homecare: 'filter_svc_homecare',
   tele: 'svc_tele',
   corporate: 'filter_svc_corporate',
+  marine: 'svc_marine',
+  medvalue: 'svc_medvalue',
 };
 
 export const NOTIFICATIONS = [
@@ -64,26 +90,18 @@ export const NOTIFICATIONS = [
 export const REGIONAL_NUMBERS = [
   { label: 'country_india', display: '+91 9699999065', tel: '+919699999065' },
   { label: 'country_uae_global', display: '+971 585787878', tel: '+971585787878' },
-  { label: 'country_oman', display: '+968 92402959', tel: '+96892402959' },
+  { label: 'country_oman', display: '+968 98882797', tel: '+96898882797' },
   { label: 'country_bangladesh', display: '+880 1314968067', tel: '+8801314968067' },
   { label: 'country_uk', display: '+44 7557070702', tel: '+447557070702' },
 ];
 
-export const FAQS = [
-  { q: 'faq_q1', a: 'For critical cases, our team can have an aircraft airborne within 2–4 hours of confirmed clearance.' },
-  { q: 'faq_q2', a: 'We work directly with most major TPAs and insurers on a Guarantee of Payment basis.' },
-  { q: 'faq_q3', a: 'Open My Requests, tap a request, then View Live Tracking — no separate app needed.' },
-  { q: 'faq_q4', a: 'We have offices across 8 regions — India, UAE, Oman, Turkey, Canada, Kenya, Bangladesh and Singapore — plus a global network of 3,500+ partner hospitals.' },
-];
+// The Help & Support FAQs: ONLY what Humancare World Wide publishes on its own website (https://humancareworldwide.com/). Five are approved, in this order: hospital assistance, travel for treatment, Home Healthcare,
+// Mortal Remains and Corporate Medical Solutions. Each question and answer is a dictionary key (data/i18n.json faq_q<n> / faq_a<n>), so all six languages read the same list. Nothing here states a price,
+// an insurance cover, a response time, a guarantee or a policy the website does not publish.
+export const FAQS = Array.from({ length: 5 }, (_, i) => ({ q: `faq_q${i + 1}`, a: `faq_a${i + 1}` }));
 
-export const LANGUAGES = [
-  { code: 'EN', name: 'English', label: 'English (EN)' },
-  { code: 'HI', name: 'हिंदी (Hindi)', label: 'हिंदी (HI)' },
-  { code: 'MR', name: 'मराठी (Marathi)', label: 'मराठी (MR)' },
-  { code: 'GU', name: 'ગુજરાતી (Gujarati)', label: 'ગુજરાતી (GU)' },
-  { code: 'TE', name: 'తెలుగు (Telugu)', label: 'తెలుగు (TE)' },
-  { code: 'AR', name: 'العربية (Arabic)', label: 'العربية (AR)' },
-];
+// The language list is the registry's (data/languages.js); this keeps the { code, name, label } shape the sheet reads.
+export const LANGUAGES = supportedLanguages();
 
 // Full set of ITU-T E.164 international calling codes, so the country selector isn't
 // limited to a handful of markets. India/UAE/UK/US lead the list since they're our
@@ -121,7 +139,7 @@ export const COUNTRY_CODES = [
 // placeholder. A calling code can be shared by several countries (+1 is also Canada
 // and the Caribbean, +44 is also the Isle of Man, etc.) — this picks the one the code
 // is most commonly associated with, same convention every phone-number picker uses.
-const CALLING_CODE_COUNTRY = {
+export const CALLING_CODE_COUNTRY = {
   '+91': 'IN', '+971': 'AE', '+44': 'GB', '+1': 'US',
   '+7': 'RU', '+20': 'EG', '+27': 'ZA', '+30': 'GR', '+31': 'NL', '+32': 'BE', '+33': 'FR', '+34': 'ES', '+36': 'HU', '+39': 'IT', '+40': 'RO', '+41': 'CH', '+43': 'AT',
   '+45': 'DK', '+46': 'SE', '+47': 'NO', '+48': 'PL', '+49': 'DE', '+51': 'PE', '+52': 'MX', '+53': 'CU', '+54': 'AR', '+55': 'BR', '+56': 'CL', '+57': 'CO', '+58': 'VE',
@@ -171,6 +189,20 @@ export const EMERGENCY_TEL = '+919699999065';
 export const EMERGENCY_DISPLAY = '+91 96999 99065';
 export const OPS_EMAIL = 'ops@humancareworldwide.com';
 
-// "How did you hear about us?" options. Picking SOURCE_OTHER asks the user to type the answer.
-export const SOURCE_OTHER = 'Other';
-export const SOURCES = ['Google Search', 'Referral', 'Insurance Provider', 'Social Media', SOURCE_OTHER];
+
+// New Request form, medical page. Same values the backend accepts (backend
+// src/common/constants/request.constants.js); the labels come from i18n (`mobility_*`, `urgency_*`).
+export const MOBILITY_OPTIONS = ['bedridden', 'wheelchair', 'walking'];
+export const URGENCY_OPTIONS = ['critical_6h', 'urgent_24h', 'planned'];
+// [draft field, API field, i18n label key]
+export const EQUIPMENT_OPTIONS = [
+  ['equipOxygen', 'equipOxygen', 'equip_oxygen'],
+  ['equipCardiac', 'equipCardiacMonitor', 'equip_cardiac_monitor'],
+  ['equipVentilator', 'equipVentilator', 'equip_ventilator'],
+];
+// Reports attached to one request (the backend takes them one upload at a time).
+export const MAX_REPORT_FILES = 10;
+export const MAX_REPORT_BYTES = 10 * 1024 * 1024;
+
+// Create Account form: gender, as the API stores it. Labels are i18n `gender_<value>`.
+export const GENDER_OPTIONS = ['male', 'female', 'other', 'prefer_not_to_say'];

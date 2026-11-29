@@ -5,6 +5,7 @@
 // never break the login it describes, so failures are reported and swallowed.
 const { prisma } = require('../../db/prisma');
 const { maskContact } = require('../../common/utils/phone');
+const { sharedAuditEventWhere } = require('../../common/constants/admin-audit.constants');
 
 const EVENTS = {
   REGISTER_STARTED: 'register_started',
@@ -18,11 +19,16 @@ const EVENTS = {
   PASSWORD_RESET_REQUESTED: 'password_reset_requested',
   PASSWORD_RESET_COMPLETED: 'password_reset_completed',
   PASSWORD_SET: 'password_set', // first password for an account that had none
-  CONTACT_CHANGE_FAILED: 'contact_change_failed', // wrong current password
+  CONTACT_CHANGE_FAILED: 'contact_change_failed', // a contact change refused (the new mobile/email is already in use)
   MOBILE_CHANGED: 'mobile_changed',
   EMAIL_CHANGED: 'email_changed',
   SOCIAL_LOGIN_SUCCEEDED: 'social_login_succeeded',
   SOCIAL_LOGIN_REFUSED: 'social_login_refused',
+  // Account retirement (POST /auth/me/delete/*). Never holds a password or code.
+  ACCOUNT_DELETE_STARTED: 'account_delete_started', // re-authentication passed, a code was sent
+  ACCOUNT_DELETE_FAILED: 'account_delete_failed', // wrong password at the first step
+  ACCOUNT_DELETE_BLOCKED: 'account_delete_blocked', // refused: requests are still in progress (Operations can see these in the log)
+  ACCOUNT_DELETED: 'account_deleted', // the account was retired
 };
 
 async function recordSecurityEvent(req, event, { userId = null, identifier = null, detail = null } = {}) {
@@ -46,6 +52,8 @@ async function recordSecurityEvent(req, event, { userId = null, identifier = nul
 // than SECURITY_LOG_RETENTION_DAYS (default 365) are deleted by a daily job in
 // server.js. Don't set it below 180: CERT-In's 2022 directions ask for logs to be kept
 // at least that long. Confirm the exact period with legal.
+// Admin Lock audit events are NOT purged here: they have their own fixed retention
+// (modules/admin/auth/admin-audit-retention.js) that this setting cannot change.
 const DEFAULT_RETENTION_DAYS = 365;
 
 function retentionDays() {
@@ -55,7 +63,10 @@ function retentionDays() {
 
 async function purgeOldSecurityEvents() {
   const cutoff = new Date(Date.now() - retentionDays() * 24 * 60 * 60 * 1000);
-  const { count } = await prisma.securityEvent.deleteMany({ where: { createdAt: { lt: cutoff } } });
+  // Everything except Admin Lock events (admin/operator actors and "admin." system events).
+  const { count } = await prisma.securityEvent.deleteMany({
+    where: { AND: [{ createdAt: { lt: cutoff } }, sharedAuditEventWhere()] },
+  });
   return count;
 }
 

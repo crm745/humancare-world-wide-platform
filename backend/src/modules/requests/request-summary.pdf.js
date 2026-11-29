@@ -1,57 +1,26 @@
-const PDFDocument = require('pdfkit');
+// The request summary PDF ("Download PDF" on the patient's Request Details screen): GET /requests/me/:id/summary.
+//
+// The content is decided in pdf/summary-model.js (pure, English only, only fields the patient may see) and drawn in pdf/summary-render.js (logo, title, meta panel, sections, documents,
+// timeline, page numbers; Noto fonts for every script a patient may type). This file only joins the two and answers the request.
+//
+// ALWAYS ENGLISH: the PDF does not depend on the app's language. What the patient typed is printed as typed; every label, status and date is English.
+// The document is built completely BEFORE anything is sent, so a failure is an ordinary error answer (never a half-sent file), and it is sent with its length.
+const { buildSummaryModel, formatDateOnly } = require('./pdf/summary-model');
+const { renderSummaryPdf } = require('./pdf/summary-render');
 
-function row(doc, label, value) {
-  if (value === null || value === undefined || value === '') return;
-  doc.fontSize(11).fillColor('#5B6B84').text(label, { continued: true });
-  doc.fillColor('#0D2340').text(`  ${value}`);
-}
-//the function for requesting summary pdf
-function streamRequestSummaryPdf(res, request) {
-  const doc = new PDFDocument({ margin: 50 });
+// A file name that is safe in a header and on every file system.
+const safeFileName = (reference) => `${String(reference || 'request').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 60) || 'request'}-summary.pdf`;
+
+// Builds the PDF for `request` (the patient's own request row, as getRequestForUser returns it) and sends it on `res`. Resolves when it has been sent.
+async function streamRequestSummaryPdf(res, request) {
+  const model = buildSummaryModel(request);
+  const pdf = await renderSummaryPdf(model);
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="${request.referenceNumber}-summary.pdf"`);
-  doc.pipe(res);
-
-  doc.fontSize(18).fillColor('#1A73E8').text('HumanCare World Wide');
-  doc.fontSize(10).fillColor('#5B6B84').text('Global Medical Assistance Company');
-  doc.moveDown(1.5);
-
-  doc.fontSize(14).fillColor('#0D2340').text(`Request Summary — ${request.referenceNumber}`);
-  doc.fontSize(9).fillColor('#97A4B8').text(`Generated ${new Date().toLocaleString()}`);
-  doc.moveDown(1);
-
-  // Mortal Remains: the name on the request is the deceased's.
-  const mortal = /^mortal(_|$)/.test(request.serviceKey || '');
-  const day = (value) => (value ? new Date(value).toDateString() : null);
-  row(doc, mortal ? 'Deceased Name:' : 'Patient Name:', request.patientName);
-  row(doc, 'Age / Gender:', [request.patientAge, request.patientGender].filter(Boolean).join(' / '));
-  row(doc, 'Relation to the deceased:', request.deceasedRelation);
-  row(doc, 'Place of death:', request.placeOfDeath);
-  row(doc, 'Date of death:', day(request.dateOfDeath));
-  row(doc, 'Service:', request.serviceType);
-  row(doc, 'From:', request.origin);
-  row(doc, 'To:', request.destination);
-  row(doc, mortal ? 'Preferred transfer date:' : 'Date Of Service:', day(request.preferredDate));
-  row(doc, 'Status:', request.status);
-  row(doc, 'Submitted:', new Date(request.createdAt).toLocaleString());
-  if (request.description) row(doc, 'Description:', request.description);
-  if (request.specialRequirements) row(doc, 'Special Requirements:', request.specialRequirements);
-
-  const stageEvents = request.case && request.case.stageEvents;
-  if (stageEvents && stageEvents.length) {
-    doc.moveDown(1);
-    doc.fontSize(12).fillColor('#0D2340').text('Timeline');
-    doc.moveDown(0.3);
-    stageEvents.forEach((ev) => {
-      doc.fontSize(10).fillColor('#5B6B84').text(`${new Date(ev.occurredAt).toLocaleString()}  —  `, { continued: true });
-      doc.fillColor('#0D2340').text(`${ev.stage}${ev.note ? '  (' + ev.note + ')' : ''}`);
-    });
-  }
-
-  doc.moveDown(2);
-  doc.fontSize(8).fillColor('#97A4B8').text('"Your Care, Our Responsibility" — humancareworldwide.com');
-
-  doc.end();
+  res.setHeader('Content-Disposition', `attachment; filename="${safeFileName(request.referenceNumber)}"`);
+  res.setHeader('Content-Length', String(pdf.length));
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.end(pdf);
 }
 
-module.exports = { streamRequestSummaryPdf };
+module.exports = { streamRequestSummaryPdf, formatDateOnly, safeFileName };

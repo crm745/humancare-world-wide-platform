@@ -1,0 +1,35 @@
+import { http } from '@/services/http';
+import { fileNameFromDisposition, safeFileName } from '../requests/documentActions.mjs';
+
+/**
+ * GET /admin/cases. The API returns every Case (patient-request Cases and corporate Cases) as { cases }.
+ * It accepts only `status` (submitted | scheduled | in_progress | completed | cancelled); it has no
+ * search, paging or request reference, so the page searches and pages the list itself.
+ */
+export async function listCases({ status, signal } = {}) {
+  const params = {};
+  if (status) params.status = status;
+  const { data } = await http.get('/admin/cases', { params, signal });
+  return Array.isArray(data.cases) ? data.cases : [];
+}
+
+/** PATCH /admin/cases/:id/stage. The server decides whether it is allowed. No note is sent: stage notes are shown to the patient. */
+export async function changeCaseStage(id, stage) {
+  const { data } = await http.patch(`/admin/cases/${encodeURIComponent(id)}/stage`, { stage });
+  return data.case;
+}
+
+/**
+ * GET /admin/cases/:id/documents/:docId/file as a Blob: Commercial Stretcher / Wheelchair Cases only. The server decides whether the file may be opened.
+ */
+export async function downloadCaseDocument(caseId, doc) {
+  const res = await http.get(`/admin/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(doc.id)}/file`, { responseType: 'blob', timeout: 120000 });
+  const filename = fileNameFromDisposition(res.headers?.['content-disposition']) ?? safeFileName(doc.name);
+  return { blob: res.data, filename };
+}
+
+/** GET /admin/cases/:id (the numeric id or the CASE-... reference). Resolves with the Case. 404 when unknown. */
+export async function getCase(id, { signal } = {}) {
+  const { data } = await http.get(`/admin/cases/${encodeURIComponent(id)}`, { signal });
+  return data.case;
+}

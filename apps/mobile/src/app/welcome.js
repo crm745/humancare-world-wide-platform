@@ -1,20 +1,30 @@
-import { Image, View } from 'react-native';
+import { useState } from 'react';
+import { View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
-import { WELCOME_BG } from '../data/images';
-import { useApp } from '../state/AppContext';
-import { Screen } from '../components/layout';
-import { Button } from '../components/ui';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GettingStartedIntro } from '../components/GettingStartedIntro';
 
-// "Get Started" always opens Create Account (then straight to Home after the SMS code).
-// People who already have an account use "Already have an account? Login" there.
+const MAX_COLUMN = 480;
+
+// "Get Started" opens Login. New people use "Sign up" on the Login screen to reach Create Account.
+const finish = () => router.push('/login');
+
+// Getting Started: one page (GettingStartedIntro) with its own Get Started button. The earlier first page ("All your care in one place",
+// with Skip, dots and Next) is gone, so there is no pager any more. The page is laid out left to right even in Arabic, as before.
 export default function Welcome() {
-  const { t } = useApp();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const pageW = Math.min(width, MAX_COLUMN);
+  const [pageH, setPageH] = useState(0);
+
   return (
-    <Screen bg="bg-white" className="px-[26px]">
-      <View className="min-h-0 flex-1 items-center justify-center pt-[22px]">
-        <Image source={WELCOME_BG} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
+    <View style={{ flex: 1, backgroundColor: '#FFFFFF', paddingTop: insets.top, direction: 'ltr' }}>
+      <View
+        style={{ flex: 1, width: '100%', maxWidth: MAX_COLUMN, alignSelf: 'center' }}
+        onLayout={(e) => setPageH(Math.round(e.nativeEvent.layout.height))}
+      >
+        <GettingStartedIntro width={pageW} height={pageH} onNext={finish} />
       </View>
-      <Button large title={t('welcome_btn')} onPress={() => router.push('/register')} className="mb-11" />
-    </Screen>
+    </View>
   );
 }

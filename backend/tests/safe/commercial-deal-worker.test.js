@@ -1,0 +1,594 @@
+/* global describe, test, expect, jest, beforeEach */
+// The Deal worker with three Deal services (Private Charter, Commercial Stretcher, Commercial Wheelchair): which events are served, fairness between
+// the services, and reconciliation of ambiguous creations. No database, no network. The REAL candidate query function is used against a stand-in that
+// applies a filter only when its condition is in the statement, so removing a condition fails a test here.
+jest.mock('../../src/db/prisma', () => ({ prisma: {} }));
+jest.mock('../../src/modules/bitrix/bitrix.service', () => ({ createLead: jest.fn(), sendMedicalReportToBitrix: jest.fn() }));
+
+const worker = require('../../src/modules/bitrix/deal-worker.service');
+const realStore = require('../../src/modules/bitrix/deal-outbox.store');
+const { createLead } = require('../../src/modules/bitrix/bitrix.service');
+const { BitrixDealCallError } = require('../../src/modules/bitrix/bitrix-deal.api');
+const { createDispatcher } = require('../../src/modules/bitrix/queue/dispatcher');
+const { ACTUAL_PROFILE } = require('../../src/modules/bitrix/bitrix-profiles');
+
+const { runDealWorker, BATCH_SIZE, MAX_CONSECUTIVE_LOOKUP_FAILURES, RECONCILIATION_WINDOW_SECONDS } = worker;
+
+const PC = 'privatecharter';
+const S = 'commercialair_stretcher';
+const W = 'commercialair_wheelchair';
+const S_FLAG = 'BITRIX_COMMERCIAL_STRETCHER_DEAL_ENABLED';
+const W_FLAG = 'BITRIX_COMMERCIAL_WHEELCHAIR_DEAL_ENABLED';
+// Unless a test says otherwise this is explicitly configured production with real patient names: the NORMAL (non-E2E) behaviour, many events at once. The E2E rules
+// (one run, one record) are in commercial-e2e-identity.test.js.
+const NORMAL_PRODUCTION = { NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@db.invalid:3306/humancare_prod' };
+const BASE = { BITRIX_SYNC_ENABLED: 'true', BITRIX_DEAL_PROFILE: 'actual', ...NORMAL_PRODUCTION };
+const PC_ON = { BITRIX_PRIVATE_CHARTER_DEAL_ENABLED: 'true', PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true' };
+const ALL_ON = { ...BASE, ...PC_ON, [S_FLAG]: 'true', [W_FLAG]: 'true' };
+const REQUIRED_SERVICE = 'UF_CRM_6A2FB92FE1881';
+const REFERENCE_FIELD = 'UF_CRM_1795176618';
+
+// ---- in-memory world -------------------------------------------------------------------------------------------------------------------------
+let events; let cases; let log; let prisma; let store; let api; let queries;
+
+const refOf = (id) => `HC-${id}`;
+// One event with its Case, request and link. Event id = Case id = request id.
+function add(id, serviceKey, over = {}) {
+  const { status = 'pending', caseStatus = 'submitted', requestStatus = 'submitted', patientName = 'Asha Rao', callStartedAt = null, profile = 'actual', createdAt = new Date('2029-01-01'), request = {} } = over;
+  events.push({ id, caseId: id, status, attempts: 0, lastError: null, callStartedAt, profile });
+  const serviceRequest = {
+    id, serviceKey, status: requestStatus, patientName, patientContact: '+919812345678', preferredDate: new Date('2030-03-05T00:00:00Z'), bitrixLeadId: null, createdAt,
+    ...(serviceKey === PC && { reviewStatus: 'approved', patientAge: 54, patientGender: 'female', travelType: 'patient_transfer', origin: 'Mumbai', destination: 'Delhi', criticalLevel: 'icu', oxygenRequired: false, country: 'IN' }),
+    ...request,
+  };
+  cases.set(id, { id, referenceNumber: refOf(id), serviceRequestId: id, status: caseStatus, serviceRequest, link: { caseId: id, bitrixDealId: null, profile: 'actual', syncStatus: 'pending' } });
+}
+const eventOf = (id) => events.find((e) => e.id === id);
+
+// Applies the candidate statement the way the database would, condition by condition.
+async function queryRaw(strings, ...values) {
+  const sql = strings.join('?').replace(/\s+/g, ' ');
+  queries.push({ sql, values });
+  const [, , status] = values;
+  const serviceKey = values[3];
+  const limit = values[values.length - 1];
+  const marker = sql.includes('? = 1 OR sr.patient_name LIKE ?'); // the Commercial statement only
+  const oneRun = sql.includes('? = 1 OR BINARY sr.patient_name = ?'); // the Commercial statement's run-name condition
+  const profile = values[values.length - (marker ? 7 : 3)];
+  const closed = ['completed', 'cancelled'];
+  return events.filter((e) => {
+    const kase = cases.get(e.caseId);
+    const request = kase.serviceRequest;
+    if (e.status !== status || request.serviceKey !== serviceKey || (e.profile || 'test') !== profile) return false;
+    const exempt = sql.includes("o.status = 'ambiguous' OR (") && status === 'ambiguous';
+    if (!exempt && sql.includes("c.status NOT IN ('completed', 'cancelled')") && closed.includes(kase.status)) return false;
+    if (!exempt && sql.includes("sr.status NOT IN ('completed', 'cancelled')") && closed.includes(request.status)) return false;
+    if (sql.includes('sr.patient_name NOT LIKE ?') && request.patientName.startsWith('ZZ-SYNTHETIC')) return false;
+    if (marker && status !== 'ambiguous' && values[values.length - 5] !== 1 && !request.patientName.startsWith('E2E-TEST')) return false;
+    if (oneRun && values[values.length - 3] !== 1 && request.patientName !== values[values.length - 2]) return false; // exact, as BINARY compares
+    if (sql.includes("sr.review_status = 'approved'") && status === 'pending' && request.reviewStatus !== 'approved') return false;
+    return !String(e.lastError || '').startsWith(realStore.MANUAL_REVIEW_PREFIX);
+  }).slice(0, limit).map((e) => ({ id: BigInt(e.id) }));
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  events = []; cases = new Map(); queries = [];
+  log = { warn: jest.fn(), error: jest.fn(), log: jest.fn() };
+  const tx = {
+    bitrixDealLink: { update: jest.fn(async ({ where, data }) => { Object.assign(cases.get(where.caseId).link, data); }) },
+    auditLog: { create: jest.fn(async () => undefined) },
+  };
+  prisma = {
+    $queryRaw: jest.fn(queryRaw),
+    $transaction: jest.fn(async (cb) => cb(tx)),
+    case: { findUnique: jest.fn(async ({ where }) => { const c = cases.get(where.id); return c ? { ...c, bitrixDealLink: c.link } : null; }) },
+    serviceRequest: { count: jest.fn(async ({ where }) => [...cases.values()].filter((c) => c.serviceRequest.patientName === where.patientName).length) },
+  };
+  store = {
+    MANUAL_REVIEW_PREFIX: realStore.MANUAL_REVIEW_PREFIX,
+    recoverExpiredLeases: jest.fn(async () => undefined),
+    findCandidateIds: jest.fn(realStore.findCandidateIds),
+    claim: jest.fn(async (_db, { id, fromStatus, workerId }) => {
+      const e = eventOf(id);
+      if (e.status !== fromStatus) return null;
+      e.status = 'processing'; e.attempts += 1;
+      return { id, fromStatus, workerId, attempts: e.attempts, caseId: e.caseId, externalCallStartedAt: e.callStartedAt, secondsSinceCall: e.callStartedAt == null ? null : e.secondsSinceCall ?? 10, payload: { caseId: e.caseId, profile: e.profile } };
+    }),
+    markExternalCallStarted: jest.fn(async (_db, c) => { eventOf(c.id).callStartedAt = 1; return true; }),
+    writeResult: jest.fn(async (_db, c, { status, lastError = null }) => { Object.assign(eventOf(c.id), { status, lastError }); return 1; }),
+    writeRetry: jest.fn(async (_db, c, { lastError }) => { Object.assign(eventOf(c.id), { status: 'pending', lastError, callStartedAt: null }); return 1; }),
+  };
+  let dealId = 500;
+  api = {
+    createDeal: jest.fn(async () => ({ dealId: String((dealId += 1)) })),
+    findDealsByReference: jest.fn(async () => ({ status: 'none', dealIds: [] })),
+    getDeal: jest.fn(async (dealId) => ({ status: 'ok', deal: { ID: String(dealId) } })), // read before a real production patient's Deal is adopted
+  };
+});
+
+const run = (env = ALL_ON, extra = {}) => runDealWorker({ prisma, store, api, env, log, workerId: 'w', reportFailures: async () => 0, gateway: createDispatcher(), ...extra });
+const sentReferences = () => api.createDeal.mock.calls.map(([fields]) => fields[REFERENCE_FIELD]);
+const claimedIds = () => store.claim.mock.calls.map(([, c]) => c.id);
+const oneOfEach = () => { add(1, PC); add(2, S); add(3, W); };
+
+// ---- eligibility -----------------------------------------------------------------------------------------------------------------------------
+describe('which services are served', () => {
+  test.each([
+    ['all three on', ALL_ON, [1, 2, 3]],
+    ['Stretcher flag off', { ...ALL_ON, [S_FLAG]: 'false' }, [1, 3]],
+    ['Wheelchair flag off', { ...ALL_ON, [W_FLAG]: '' }, [1, 2]],
+    ['only Stretcher on', { ...BASE, [S_FLAG]: 'true' }, [2]],
+    ['only Wheelchair on', { ...BASE, [W_FLAG]: 'true' }, [3]],
+    ['only Private Charter on', { ...BASE, ...PC_ON }, [1]],
+    ['an invalid Stretcher value disables Stretcher only', { ...ALL_ON, [S_FLAG]: 'TRUE' }, [1, 3]],
+    ['an invalid Wheelchair value disables Wheelchair only', { ...ALL_ON, [W_FLAG]: 'yes' }, [1, 2]],
+  ])('%s', async (_name, env, expected) => {
+    oneOfEach();
+    expect(await run(env)).toEqual({ active: true, claimed: expected.length });
+    expect(claimedIds()).toEqual(expected);
+    expect(sentReferences()).toEqual(expected.map(refOf));
+    for (const id of [1, 2, 3].filter((n) => !expected.includes(n))) {
+      expect(eventOf(id)).toMatchObject({ status: 'pending', attempts: 0, lastError: null, callStartedAt: null });
+    }
+  });
+
+  test.each([
+    ['the master switch off', { ...ALL_ON, BITRIX_SYNC_ENABLED: 'false' }],
+    ['every service flag off', BASE],
+  ])('%s: nothing is selected, claimed or sent', async (_name, env) => {
+    oneOfEach();
+    expect(await run(env)).toEqual({ active: false, claimed: 0 });
+    expect(store.findCandidateIds).not.toHaveBeenCalled();
+    expect(store.recoverExpiredLeases).not.toHaveBeenCalled();
+    expect(api.createDeal).not.toHaveBeenCalled();
+    expect(events.map((e) => e.status)).toEqual(['pending', 'pending', 'pending']);
+  });
+
+  test.each([['test'], [''], ['unknown']])('the runtime profile "%s": no Commercial event is selected, claimed or sent', async (profile) => {
+    add(2, S); add(3, W);
+    expect(await run({ ...ALL_ON, BITRIX_DEAL_PROFILE: profile })).toMatchObject({ claimed: 0 });
+    expect(queries.some((q) => q.values.includes(S) || q.values.includes(W))).toBe(false);
+    expect(api.createDeal).not.toHaveBeenCalled();
+    expect(events.map((e) => e.status)).toEqual(['pending', 'pending']);
+  });
+
+  test('a disabled service becomes eligible later and is then sent once', async () => {
+    add(2, S);
+    await run({ ...ALL_ON, [S_FLAG]: 'false' });
+    await run();
+    await run();
+    expect(sentReferences()).toEqual([refOf(2)]);
+    expect(eventOf(2).status).toBe('completed');
+  });
+
+  test('a scoped pass (test tooling) serves Private Charter only', async () => {
+    store.findCandidateIds = jest.fn(async () => []);
+    await run(ALL_ON, { scope: { caseIds: [2] } });
+    expect(store.findCandidateIds.mock.calls.map((c) => c[5])).toEqual([PC, PC]);
+    expect(await run({ ...BASE, [S_FLAG]: 'true' }, { scope: { caseIds: [2] } })).toEqual({ active: false, claimed: 0 });
+  });
+
+  test('a Commercial Deal is built with the Commercial mapping, in Category 0 / NEW, and no Lead is made', async () => {
+    add(2, S); add(3, W);
+    await run();
+    const [stretcher, wheelchair] = api.createDeal.mock.calls.map(([fields]) => fields);
+    expect(stretcher).toMatchObject({ CATEGORY_ID: 0, STAGE_ID: 'NEW', TITLE: refOf(2), [REFERENCE_FIELD]: refOf(2), [REQUIRED_SERVICE]: [2848] });
+    expect(wheelchair).toMatchObject({ CATEGORY_ID: 0, STAGE_ID: 'NEW', [REFERENCE_FIELD]: refOf(3), [REQUIRED_SERVICE]: [2850] });
+    expect(cases.get(2).link).toMatchObject({ categoryId: '0', profile: 'actual', stageId: 'NEW', syncStatus: 'synced' });
+    expect(createLead).not.toHaveBeenCalled();
+  });
+});
+
+// ---- the backlog -----------------------------------------------------------------------------------------------------------------------------
+describe('the Commercial backlog', () => {
+  test('an old pending request is still offered, and the statement has no date condition', async () => {
+    add(2, S, { createdAt: new Date('2019-01-01') });
+    await run();
+    expect(sentReferences()).toEqual([refOf(2)]);
+    expect(queries.find((q) => q.values.includes(S)).sql).not.toMatch(/created_at/);
+  });
+
+  const CLOSED = [
+    ['a completed Case', { caseStatus: 'completed' }],
+    ['a cancelled Case', { caseStatus: 'cancelled' }],
+    ['a completed request', { requestStatus: 'completed' }],
+    ['a cancelled request', { requestStatus: 'cancelled' }],
+  ];
+
+  test.each(CLOSED)('%s: a pending event is never claimed or sent', async (_name, over) => {
+    add(2, S, over);
+    add(3, W, over);
+    expect(await run()).toEqual({ active: true, claimed: 0 });
+    expect(api.createDeal).not.toHaveBeenCalled();
+    expect([eventOf(2).status, eventOf(3).status]).toEqual(['pending', 'pending']);
+  });
+
+  test.each(CLOSED)('%s: an ambiguous event is still looked up, and one exact match is adopted without touching the Case', async (_name, over) => {
+    add(2, S, { ...over, status: 'ambiguous', callStartedAt: 1 });
+    add(3, W, { ...over, status: 'ambiguous', callStartedAt: 1 });
+    const before = [2, 3].map((id) => [cases.get(id).status, cases.get(id).serviceRequest.status]);
+    api.findDealsByReference.mockImplementation(async (reference) => ({ status: 'single', dealIds: [`90${reference.slice(3)}`], stageId: 'NEW' }));
+    await run();
+    expect([eventOf(2).status, eventOf(3).status]).toEqual(['completed', 'completed']);
+    expect([cases.get(2).link.bitrixDealId, cases.get(3).link.bitrixDealId]).toEqual(['902', '903']);
+    expect([2, 3].map((id) => [cases.get(id).status, cases.get(id).serviceRequest.status])).toEqual(before);
+    expect(api.createDeal).not.toHaveBeenCalled();
+  });
+
+  test.each(CLOSED)('%s: an ambiguous event with no match after 24 hours, or several matches, goes to manual review', async (_name, over) => {
+    add(2, S, { ...over, status: 'ambiguous', callStartedAt: 1 });
+    add(3, W, { ...over, status: 'ambiguous', callStartedAt: 1 });
+    eventOf(2).secondsSinceCall = RECONCILIATION_WINDOW_SECONDS;
+    api.findDealsByReference.mockImplementation(async (reference) => (reference === refOf(2) ? { status: 'none', dealIds: [] } : { status: 'multiple', dealIds: ['1', '2'] }));
+    await run();
+    expect(eventOf(2).lastError).toBe('manual_review_required:no_match_after_waiting_period');
+    expect(eventOf(3).lastError).toBe('manual_review_required:multiple_matching_deals');
+    expect(api.createDeal).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['a test record', { patientName: 'ZZ-SYNTHETIC Patient' }],
+    ['a closed test record', { patientName: 'ZZ-SYNTHETIC Patient', caseStatus: 'cancelled' }],
+    ['an event stamped for the test pipeline', { profile: 'test' }],
+  ])('%s is never claimed, in either status', async (_name, over) => {
+    add(2, S, over);
+    add(3, W, { ...over, status: 'ambiguous', callStartedAt: 1 });
+    expect(await run()).toEqual({ active: true, claimed: 0 });
+    expect(api.createDeal).not.toHaveBeenCalled();
+    expect(api.findDealsByReference).not.toHaveBeenCalled();
+    expect([eventOf(2).status, eventOf(3).status]).toEqual(['pending', 'ambiguous']);
+  });
+
+  test.each([['commercialair'], ['commercialair_other'], ['ground'], [null], ['__proto__']])('the service key %p gets no query and no event', async (serviceKey) => {
+    const db = { $queryRaw: jest.fn(), $queryRawUnsafe: jest.fn() };
+    expect(await realStore.findCandidateIds(db, 'pending', 5, undefined, 'actual', serviceKey)).toEqual([]);
+    expect(db.$queryRaw).not.toHaveBeenCalled();
+    expect(db.$queryRawUnsafe).not.toHaveBeenCalled();
+  });
+
+  test('the Commercial statement: same lease, due, manual-review, profile, Lead and test-record conditions; no review step', async () => {
+    const db = { $queryRaw: jest.fn(queryRaw) };
+    await realStore.findCandidateIds(db, 'pending', 5, undefined, 'actual', W);
+    const { sql, values } = queries[0];
+    for (const part of ['o.next_attempt_at <= UTC_TIMESTAMP(3)', 'o.locked_until IS NULL', 'sr.bitrix_lead_id IS NULL', 'o.last_error NOT LIKE ?', "'$.profile')), 'test') = ?", 'sr.patient_name NOT LIKE ?']) {
+      expect(sql).toContain(part);
+    }
+    expect(sql).not.toContain('review_status');
+    expect(values).toEqual(['bitrix.deal.create', 'case', 'pending', W, 'manual_review_required%', 'actual', 'ZZ-SYNTHETIC%', 0, 'E2E-TEST%', 0, null, 5]);
+  });
+
+  test.each([
+    ['given a Lead after it was selected', (c) => { c.serviceRequest.bitrixLeadId = 4; }],
+    ['marked as a test and closed after an ambiguous selection', (c) => { c.serviceRequest.patientName = 'ZZ-SYNTHETIC X'; c.status = 'cancelled'; }, 'ambiguous'],
+    ['closed after it was selected', (c) => { c.status = 'cancelled'; }],
+    ['marked as a test record after it was selected', (c) => { c.serviceRequest.patientName = 'ZZ-SYNTHETIC X'; }],
+    ['changed to the other Commercial service', (c) => { c.serviceRequest.serviceKey = W; }],
+  ])('a Case %s is not sent, looked up, failed or completed', async (_name, change, status = 'pending') => {
+    add(2, S, { status, callStartedAt: status === 'ambiguous' ? 1 : null });
+    const original = store.claim.getMockImplementation();
+    store.claim.mockImplementation(async (db, options) => { const claim = await original(db, options); change(cases.get(2)); return claim; });
+    await run();
+    expect(api.createDeal).not.toHaveBeenCalled();
+    expect(api.findDealsByReference).not.toHaveBeenCalled();
+    expect(store.markExternalCallStarted).not.toHaveBeenCalled();
+    expect(store.writeResult).not.toHaveBeenCalled();
+  });
+});
+
+// ---- the REAL Deal API client, with a stand-in network: the switch checked is the one of the service that is calling ---------------------------
+describe('the real Deal API client', () => {
+  const realApi = jest.requireActual('../../src/modules/bitrix/bitrix-deal.api');
+  const WEBHOOK = { BITRIX24_WEBHOOK_URL: 'https://portal.invalid/rest/1/not-a-token/' };
+  const flagOf = { [S]: S_FLAG, [W]: W_FLAG };
+  let sent;
+  const network = (result) => async (url, options) => {
+    const method = url.split('/').pop();
+    sent.push(method);
+    return { status: 200, ok: true, text: async () => JSON.stringify({ result: result(method, JSON.parse(options.body)) }) };
+  };
+  const withNetwork = (fetchImpl) => ({
+    createDeal: (fields, options) => realApi.createDeal(fields, { ...options, fetchImpl }),
+    findDealsByReference: (reference, options) => realApi.findDealsByReference(reference, { ...options, fetchImpl }),
+    getDeal: (dealId, options) => realApi.getDeal(dealId, { ...options, fetchImpl }),
+  });
+  const found = (method, body) => {
+    if (method === 'crm.deal.add.json') return 777;
+    if (method === 'crm.deal.get.json') return { ID: '9001' };
+    return [{ ID: '9001', CATEGORY_ID: '0', STAGE_ID: 'NEW', [REFERENCE_FIELD]: body.filter[`=${REFERENCE_FIELD}`] }];
+  };
+  beforeEach(() => { sent = []; });
+
+  test.each([[S], [W]])('%s: creation works with the Private Charter flag OFF and its own flag ON', async (key) => {
+    add(2, key);
+    api = withNetwork(network(found));
+    await run({ ...BASE, ...WEBHOOK, [flagOf[key]]: 'true' });
+    expect(sent).toEqual(['crm.deal.add.json']);
+    expect(eventOf(2)).toMatchObject({ status: 'completed', lastError: null });
+    expect(cases.get(2).link.bitrixDealId).toBe('777');
+  });
+
+  test.each([[S], [W]])('%s: the lookup of an ambiguous event works with the Private Charter flag OFF', async (key) => {
+    add(2, key, { status: 'ambiguous', callStartedAt: 1 });
+    api = withNetwork(network(found));
+    await run({ ...BASE, ...WEBHOOK, [flagOf[key]]: 'true' });
+    expect(sent).toEqual(['crm.deal.list.json', 'crm.deal.get.json']); // configured production reads the Deal before adopting it
+    expect(eventOf(2).status).toBe('completed');
+    expect(cases.get(2).link.bitrixDealId).toBe('9001');
+  });
+
+  const options = (env, serviceKey) => ({ env: { ...WEBHOOK, ...env }, fetchImpl: network(() => 5), ...(serviceKey !== undefined && { serviceKey }) });
+  const PC_FLAG_ONLY = { BITRIX_SYNC_ENABLED: 'true', BITRIX_PRIVATE_CHARTER_DEAL_ENABLED: 'true' };
+
+  test.each([
+    ['the other service\'s flag only', { ...BASE, [W_FLAG]: 'true' }, S],
+    ['the Private Charter flag only', { ...BASE, ...PC_ON }, S],
+    ['an invalid flag value', { ...BASE, [S_FLAG]: 'TRUE' }, S],
+    ['the master switch off', { ...ALL_ON, BITRIX_SYNC_ENABLED: 'false' }, S],
+    ['the test profile', { ...ALL_ON, BITRIX_DEAL_PROFILE: 'test' }, W],
+    ['no profile', { ...ALL_ON, BITRIX_DEAL_PROFILE: '' }, W],
+    ['an unknown service key', ALL_ON, 'commercialair'],
+    ['only Commercial flags, for Private Charter named', { ...BASE, [S_FLAG]: 'true', [W_FLAG]: 'true' }, PC],
+    ['only Commercial flags, for a call naming no service', { ...BASE, [S_FLAG]: 'true', [W_FLAG]: 'true' }, undefined],
+  ])('refused before anything is sent: %s', async (_name, env, serviceKey) => {
+    await expect(realApi.createDeal({}, options(env, serviceKey))).rejects.toMatchObject({ outcome: 'definitive', code: 'switch_off' });
+    expect(await realApi.findDealsByReference('HC-1', { ...options(env, serviceKey), profile: ACTUAL_PROFILE })).toEqual({ status: 'uncertain', dealIds: [], reason: 'switch_off' });
+    expect(sent).toEqual([]);
+  });
+
+  test.each([[undefined], [PC]])('Private Charter (serviceKey %p) is checked as before: master switch and its own flag, whatever the profile', async (serviceKey) => {
+    expect(await realApi.createDeal({}, options(PC_FLAG_ONLY, serviceKey))).toEqual({ dealId: '5' });
+    expect(sent).toEqual(['crm.deal.add.json']);
+  });
+});
+
+// ---- fairness and isolation ------------------------------------------------------------------------------------------------------------------
+describe('fair processing', () => {
+  test.each([[PC, 5], [S, 3]])('%s: how many failed lookups in a row one pass makes (only Commercial stops early)', async (key, lookups) => {
+    for (let id = 1; id <= 5; id += 1) {
+      add(id, key);
+      Object.assign(eventOf(id), { status: 'ambiguous', attempts: 1, callStarted: Date.now() });
+    }
+    api.findDealsByReference.mockResolvedValue({ status: 'uncertain', dealIds: [], reason: 'timeout' });
+    await run();
+    expect(api.findDealsByReference).toHaveBeenCalledTimes(lookups);
+  });
+
+  test('a large Commercial backlog takes nothing from Private Charter: each service has its own batch, Private Charter first', async () => {
+    for (let id = 1; id <= 40; id += 1) add(id, S);
+    for (let id = 41; id <= 60; id += 1) add(id, W);
+    for (let id = 61; id <= 68; id += 1) add(id, PC);
+    expect(await run()).toEqual({ active: true, claimed: 3 * BATCH_SIZE });
+    expect(claimedIds()).toEqual([61, 62, 63, 64, 65, 1, 2, 3, 4, 5, 41, 42, 43, 44, 45]);
+    expect(BATCH_SIZE).toBe(5); // the Private Charter batch is what it was
+    expect(store.findCandidateIds.mock.calls.map((c) => [c[1], c[2], c[5]])).toEqual(
+      [PC, S, W].flatMap((key) => [['pending', BATCH_SIZE, key], ['ambiguous', BATCH_SIZE, key]]),
+    );
+  });
+
+  test.each([[PC], [S], [W]])('a failing candidate query for %s does not stop the other two', async (broken) => {
+    oneOfEach();
+    store.findCandidateIds.mockImplementation(async (...args) => { if (args[5] === broken) throw new Error('db'); return realStore.findCandidateIds(...args); });
+    if (broken === PC) await expect(run()).rejects.toThrow('db'); // Private Charter's failure still fails the pass, as before
+    else expect(await run()).toEqual({ active: true, claimed: 2 });
+    expect(api.createDeal).toHaveBeenCalledTimes(2);
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining(`${broken}: unexpected Error`));
+  });
+
+  test.each([
+    ['a mapping problem', () => { cases.get(2).serviceRequest.patientContact = '98765'; }],
+    ['a definitive refusal', () => { api.createDeal.mockImplementation(async (fields) => { if (fields[REFERENCE_FIELD] === refOf(2)) throw new BitrixDealCallError('definitive', 'bitrix_error', 'x'); return { dealId: fields[REFERENCE_FIELD].slice(3) }; }); }],
+    ['an unexpected error', () => { const find = prisma.case.findUnique.getMockImplementation(); prisma.case.findUnique.mockImplementation(async (q) => { if (q.where.id === 2) throw new Error('db'); return find(q); }); }],
+  ])('%s in Stretcher leaves Private Charter and Wheelchair processing', async (_name, arrange) => {
+    oneOfEach();
+    arrange();
+    await run();
+    expect(eventOf(1).status).toBe('completed');
+    expect(eventOf(3).status).toBe('completed');
+    expect(eventOf(2).status).not.toBe('completed');
+  });
+
+  test('the circuit breaker is shared: once it opens, nothing more is claimed for any service', async () => {
+    oneOfEach();
+    const gateway = createDispatcher();
+    api.createDeal.mockImplementation(async () => { gateway.report('blocking'); gateway.report('blocking'); return { dealId: '9' }; });
+    expect(await run(ALL_ON, { gateway })).toEqual({ active: true, claimed: 1, paused: 'circuit_open' });
+    expect([eventOf(2).status, eventOf(3).status]).toEqual(['pending', 'pending']);
+  });
+});
+
+// ---- reconciliation of ambiguous creations ---------------------------------------------------------------------------------------------------
+describe('Commercial reconciliation', () => {
+  const ambiguous = (id, key, over = {}) => add(id, key, { status: 'ambiguous', callStartedAt: 1, ...over });
+
+  test.each([[S], [W]])('%s: exactly one match, searched in Category 0 by the Case reference field, is adopted', async (key) => {
+    ambiguous(2, key);
+    api.findDealsByReference.mockResolvedValue({ status: 'single', dealIds: ['9001'], stageId: 'NEW' });
+    await run();
+    expect(api.findDealsByReference).toHaveBeenCalledWith(refOf(2), { env: ALL_ON, serviceKey: key, profile: ACTUAL_PROFILE });
+    expect(ACTUAL_PROFILE).toMatchObject({ categoryId: 0, referenceField: REFERENCE_FIELD });
+    expect(eventOf(2).status).toBe('completed');
+    expect(cases.get(2).link).toMatchObject({ bitrixDealId: '9001', syncStatus: 'synced' });
+    expect(api.createDeal).not.toHaveBeenCalled();
+  });
+
+  test('several matches go to manual review', async () => {
+    ambiguous(2, S);
+    api.findDealsByReference.mockResolvedValue({ status: 'multiple', dealIds: ['1', '2'] });
+    await run();
+    expect(eventOf(2)).toMatchObject({ status: 'ambiguous', lastError: 'manual_review_required:multiple_matching_deals' });
+    expect(api.createDeal).not.toHaveBeenCalled();
+  });
+
+  test.each([['none'], ['uncertain']])('"%s" inside the 24 hours: look again later; past them: manual review; never another Deal', async (status) => {
+    expect(RECONCILIATION_WINDOW_SECONDS).toBe(24 * 60 * 60);
+    ambiguous(2, S);
+    api.findDealsByReference.mockResolvedValue({ status, dealIds: [] });
+    eventOf(2).secondsSinceCall = RECONCILIATION_WINDOW_SECONDS - 1;
+    await run();
+    expect(eventOf(2).lastError).toMatch(/^reconciling:/);
+    eventOf(2).secondsSinceCall = RECONCILIATION_WINDOW_SECONDS;
+    await run();
+    expect(eventOf(2).lastError).toMatch(/^manual_review_required:.*_after_waiting_period$/);
+    await run();
+    expect(api.findDealsByReference).toHaveBeenCalledTimes(2);
+    expect(api.createDeal).not.toHaveBeenCalled();
+  });
+
+  test('a lost response is followed by a lookup only, never a second creation', async () => {
+    add(2, S);
+    api.createDeal.mockRejectedValue(new BitrixDealCallError('ambiguous', 'timeout', 'x'));
+    await run();
+    await run();
+    expect(api.createDeal).toHaveBeenCalledTimes(1);
+    expect(api.findDealsByReference).toHaveBeenCalled();
+  });
+
+  test.each([
+    ['the service flag is off', { ...ALL_ON, [S_FLAG]: 'false' }],
+    ['the profile is not actual', { ...ALL_ON, BITRIX_DEAL_PROFILE: 'test' }],
+    ['the master switch is off', { ...ALL_ON, BITRIX_SYNC_ENABLED: 'false' }],
+  ])('nothing is reconciled while %s', async (_name, env) => {
+    ambiguous(2, S);
+    await run(env);
+    expect(api.findDealsByReference).not.toHaveBeenCalled();
+    expect(eventOf(2)).toMatchObject({ status: 'ambiguous', attempts: 0 });
+  });
+
+  test.each([
+    ['uncertain answers', () => ({ status: 'uncertain', dealIds: [], reason: 'timeout' })],
+    ['errors', () => { throw new Error('down'); }],
+  ])('failures are counted per service: %s stop that service only', async (_name, failure) => {
+    for (let id = 1; id <= 5; id += 1) ambiguous(id, PC);
+    for (let id = 11; id <= 15; id += 1) ambiguous(id, S);
+    ambiguous(21, W);
+    api.findDealsByReference.mockImplementation(async (reference) => {
+      const id = Number(reference.slice(3));
+      return id >= 11 && id <= 15 ? failure() : { status: 'single', dealIds: [String(1000 + id)], stageId: 'NEW' };
+    });
+    await run();
+    expect(MAX_CONSECUTIVE_LOOKUP_FAILURES).toBe(3);
+    expect(claimedIds()).toEqual([1, 2, 3, 4, 5, 11, 12, 13, 21]);
+    expect(eventOf(21).status).toBe('completed');
+    expect(eventOf(14)).toMatchObject({ status: 'ambiguous', attempts: 0 });
+  });
+
+  test('a Commercial service that keeps failing does not shorten Private Charter reconciliation, and a clean answer resets the count', async () => {
+    for (let id = 1; id <= 5; id += 1) ambiguous(id, PC);
+    for (let id = 11; id <= 15; id += 1) ambiguous(id, W);
+    const uncertain = new Set([1, 2, 4, 5]);
+    api.findDealsByReference.mockImplementation(async (reference) => {
+      const id = Number(reference.slice(3));
+      return id > 10 || uncertain.has(id) ? { status: 'uncertain', dealIds: [] } : { status: 'none', dealIds: [] };
+    });
+    await run();
+    expect(claimedIds()).toEqual([1, 2, 3, 4, 5, 11, 12, 13]); // Private Charter: never three failures in a row, so all five
+  });
+});
+
+// ---- the E2E-TEST marker for Commercial Deal creation --------------------------------------------------------------------------------------
+describe('Commercial Deal creation outside explicitly configured production needs the E2E-TEST marker', () => {
+  const REAL = 'Asha Rao';
+  const PRODUCTION = { NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@db.invalid:3306/humancare_prod' };
+  const real = (id, key, over = {}) => add(id, key, { patientName: REAL, ...over });
+  // A development environment (no production settings) with the server-side identity of one E2E run, and the record that carries it.
+  const RUN_NAME = 'E2E-TEST RUN-20261127-001';
+  const DEV = { NODE_ENV: undefined, BITRIX_PRODUCTION_DATA_ENABLED: undefined, DATABASE_URL: undefined, BITRIX_COMMERCIAL_E2E_RUN_ID: 'RUN-20261127-001' };
+  const inDevelopment = (env = {}) => run({ ...ALL_ON, ...DEV, ...env });
+  const marked = (id, key) => add(id, key, { patientName: RUN_NAME });
+
+  test.each([
+    ['development', {}],
+    ['NODE_ENV production alone', { NODE_ENV: 'production', DATABASE_URL: PRODUCTION.DATABASE_URL }],
+    ['the production switch alone', { BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: PRODUCTION.DATABASE_URL }],
+    ['both, on a development database', { ...PRODUCTION, DATABASE_URL: 'mysql://u:p@127.0.0.1:3306/humancare_dev' }],
+  ])('%s: a real patient is neither claimed nor sent; the marked record is', async (_name, env) => {
+    real(2, S); real(3, W); marked(4, S);
+    await inDevelopment(env);
+    expect(claimedIds()).toEqual([4]);
+    expect(sentReferences()).toEqual([refOf(4)]);
+    for (const id of [2, 3]) expect(eventOf(id)).toMatchObject({ status: 'pending', attempts: 0, lastError: null, callStartedAt: null });
+  });
+
+  test('configured production sends eligible real patients, still only for a switched-on service', async () => {
+    real(2, S); real(3, W);
+    await run({ ...ALL_ON, ...PRODUCTION, [W_FLAG]: 'false' });
+    expect(sentReferences()).toEqual([refOf(2)]);
+    await run({ ...ALL_ON, ...PRODUCTION, BITRIX_SYNC_ENABLED: 'false' });
+    expect(api.createDeal).toHaveBeenCalledTimes(1);
+    expect(eventOf(3)).toMatchObject({ status: 'pending', attempts: 0 });
+  });
+
+  test('unmarked records do not fill the batch ahead of a marked one', async () => {
+    for (let id = 1; id <= BATCH_SIZE + 1; id += 1) real(id, S);
+    marked(50, S);
+    await inDevelopment();
+    expect(claimedIds()).toEqual([50]);
+  });
+
+  test('a record whose marker is gone after selection is not sent, failed or completed', async () => {
+    marked(2, S);
+    const original = store.claim.getMockImplementation();
+    store.claim.mockImplementation(async (db, options) => { const claim = await original(db, options); cases.get(2).serviceRequest.patientName = 'e2e-test lower case'; return claim; });
+    await inDevelopment();
+    expect(api.createDeal).not.toHaveBeenCalled();
+    expect(store.markExternalCallStarted).not.toHaveBeenCalled();
+    expect(store.writeResult).not.toHaveBeenCalled();
+    expect(log.warn.mock.calls.some((c) => c[0].includes('test_marker_required'))).toBe(true);
+  });
+
+  test('in development an ambiguous creation of a record that is not this run\'s is not even claimed', async () => {
+    real(2, S, { status: 'ambiguous', callStartedAt: 1 });
+    await inDevelopment();
+    expect(claimedIds()).toEqual([]);
+    expect(api.findDealsByReference).not.toHaveBeenCalled();
+    expect(api.createDeal).not.toHaveBeenCalled();
+  });
+
+  // One run among older E2E records of both travel types, pending and ambiguous: only the exact name is ever offered.
+  const crowd = () => {
+    const others = [
+      'E2E-TEST Asha Rao', 'E2E-TEST RUN-20261127-002', 'E2E-TEST RUN-20261127-0010', 'e2e-test run-20261127-001', 'E2E-TEST RUN-20261127-001 ', 'E2E-TEST',
+    ];
+    others.forEach((patientName, i) => add(i + 1, i % 2 ? W : S, { patientName })); // older ids: ahead of the run's record in the batch
+    add(20, S, { patientName: 'E2E-TEST Asha Rao', status: 'ambiguous', callStartedAt: 1 });
+    real(21, W, { status: 'ambiguous', callStartedAt: 1 });
+    marked(50, S);
+    return [1, 2, 3, 4, 5, 6, 20, 21];
+  };
+  const untouchedRecords = (ids) => ids.forEach((id) => expect(eventOf(id)).toMatchObject({ attempts: 0, lastError: null, status: id >= 20 ? 'ambiguous' : 'pending' }));
+
+  test('only the current run\'s exact patient name is claimed; every other record keeps its attempts, lease and status, pass after pass', async () => {
+    const others = crowd();
+    for (let pass = 0; pass < 12; pass += 1) await inDevelopment(); // more passes than the claim limit that would have failed them
+    expect(claimedIds()).toEqual([50]);
+    expect(sentReferences()).toEqual([refOf(50)]);
+    expect(api.findDealsByReference).toHaveBeenCalledTimes(1); // the look-up before the one creation
+    untouchedRecords(others);
+  });
+
+  test.each([[undefined], [''], ['Asha Rao']])('with the run id %p nothing at all is claimed', async (runId) => {
+    const others = crowd();
+    await inDevelopment({ BITRIX_COMMERCIAL_E2E_RUN_ID: runId });
+    expect(claimedIds()).toEqual([]);
+    untouchedRecords([...others]);
+    expect(eventOf(50)).toMatchObject({ status: 'pending', attempts: 0 });
+  });
+
+  test('the statement carries the exact name (BINARY) in development, and switches the condition off in configured production', async () => {
+    marked(2, S);
+    await inDevelopment();
+    const development = queries.find((q) => q.values.includes(S));
+    expect(development.sql).toContain('(? = 1 OR BINARY sr.patient_name = ?)');
+    expect(development.values.slice(-3, -1)).toEqual([0, RUN_NAME]);
+    queries.length = 0;
+    await run({ ...ALL_ON, ...PRODUCTION });
+    expect(queries.find((q) => q.values.includes(S)).values.slice(-3, -1)).toEqual([1, null]);
+  });
+
+  test('Private Charter creation is unchanged', async () => {
+    real(1, PC);
+    await run();
+    expect(sentReferences()).toEqual([refOf(1)]);
+  });
+});

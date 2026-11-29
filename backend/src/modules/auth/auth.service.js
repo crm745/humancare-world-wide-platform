@@ -5,6 +5,7 @@ const { OAuth2Client } = require('google-auth-library');
 const appleSignin = require('apple-signin-auth');
 const { prisma } = require('../../db/prisma');
 const { deliverOtp } = require('./otp-delivery.service');
+const sessions = require('./session.service');
 
 const googleClient = new OAuth2Client();
 
@@ -20,7 +21,7 @@ function generateOtp() {
   return crypto.randomInt(0, 1000000).toString().padStart(6, '0');
 }
 
-async function issueOtp(identifier, purpose, countryCode) {
+async function issueOtp(identifier, purpose) {
   const lastCode = await prisma.otpCode.findFirst({
     where: { identifier, purpose },
     orderBy: { createdAt: 'desc' },
@@ -59,7 +60,7 @@ async function issueOtp(identifier, purpose, countryCode) {
     data: { identifier, codeHash, purpose, expiresAt },
   });
 
-  await deliverOtp(identifier, code, purpose, countryCode);
+  await deliverOtp(identifier, code, purpose);
   return { throttled: false, expiresAt };
 }
 const TOO_MANY = 'Too many incorrect attempts. Please request a new code.';
@@ -106,16 +107,39 @@ function signAccessToken(payload) {
   return jwt.sign(payload, secret, { expiresIn: '15m' });
 }
 
-function signRefreshToken(payload) {
+// The refresh-token policy is 7 days (sessions.SESSION_LIFETIME_MS). A token bound to a session expires exactly when its session does (`expiresAt`); one without a session (a legacy sign-in while the sessions
+// table is unavailable) gets the same 7 days. (Before sessions existed the code issued 30 days: tokens already out there keep their own expiry until they are exchanged for a session.)
+function signRefreshToken(payload, { expiresAt = null } = {}) {
   const secret = process.env.JWT_REFRESH_SECRET;
   if (!secret) throw new Error('JWT_REFRESH_SECRET is not set');
-  return jwt.sign(payload, secret, { expiresIn: '30d' });
+  const seconds = expiresAt ? Math.floor((expiresAt.getTime() - Date.now()) / 1000) : Math.floor(sessions.SESSION_LIFETIME_MS / 1000);
+  return jwt.sign(payload, secret, { expiresIn: Math.max(1, seconds) });
 }
 
 function verifyRefreshToken(token) {
   const secret = process.env.JWT_REFRESH_SECRET;
   if (!secret) throw new Error('JWT_REFRESH_SECRET is not set');
   return jwt.verify(token, secret);
+}
+
+// A NEW session (a sign-in on a device) and its first token pair: { token, refreshToken, sessionId }. `claims` are the account's own (sub, role, tv, corporateId, pwc); the session adds `sid`
+// (both tokens) and `jti` (the refresh token). When the sessions table is unavailable (development, client not regenerated) this falls back to the legacy pair, without a session id.
+async function startSession({ claims, subjectType, subjectId, userAgent = null }) {
+  if (!sessions.sessionsAvailable()) return { token: signAccessToken(claims), refreshToken: signRefreshToken(claims), sessionId: null };
+  const session = await sessions.createSession({ subjectType, subjectId, userAgent });
+  return {
+    token: signAccessToken({ ...claims, sid: session.id }),
+    refreshToken: signRefreshToken({ ...claims, sid: session.id, jti: session.jti }, { expiresAt: session.expiresAt }),
+    sessionId: session.id,
+  };
+}
+
+// The next token pair of an EXISTING session, after a rotation (sessions.rotateRefresh / renewRefresh gave `jti` and `expiresAt`).
+function pairForSession({ claims, sessionId, jti, expiresAt }) {
+  return {
+    token: signAccessToken({ ...claims, sid: sessionId }),
+    refreshToken: signRefreshToken({ ...claims, sid: sessionId, jti }, { expiresAt }),
+  };
 }
 
 // `tv` ties the session to the account's current tokenVersion; /auth/refresh refuses
@@ -202,10 +226,11 @@ async function verifyAppleIdToken(idToken) {
   return { providerId: payload.sub, email: payload.email, emailVerified: String(payload.email_verified) === 'true' };
 }
 
-// Shared by the Google and Apple login controllers. Google/Apple only LOG IN to an
-// account that already exists — matched by provider id, or by email the first time
-// (which then links the provider to it). They never create one here: someone new gets a
-// sign-up ticket instead and finishes in socialRegister (mobile + OTP + consents).
+// Shared by the Google and Apple login controllers. This only LOGS IN to an account that
+// already exists — matched by provider id, or by email the first time (which then links the
+// provider to it). It never creates one: for someone new the controller either signs a Google
+// user up directly (createGoogleUser) or, for Apple, hands back a sign-up ticket that finishes
+// in socialRegister (mobile + OTP + consents).
 //
 // Linking by email needs BOTH sides to have verified that email; otherwise whoever
 // registered the address first (possibly not its owner) would share an account with
@@ -228,6 +253,8 @@ module.exports = {
   issueOtp,
   verifyOtp,
   issuePatientTokens,
+  startSession,
+  pairForSession,
   signTicket,
   readTicket,
   passwordProblem,
