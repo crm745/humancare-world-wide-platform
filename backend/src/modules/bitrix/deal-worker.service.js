@@ -35,6 +35,7 @@ const { dealServiceFor, dealServiceStatus } = require('./deal-services');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { assertDealEligible, assertDealCreationAllowed } = require('./deal-outbox');
 const { testMarkerProblem, isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
+const { liveTargets, isLiveTarget } = require('../../common/safety/commercial-live-targets');
 const { DealMappingError } = require('./bitrix-deal');
 const { resolveProfile, eventProfileProblem, activeProfileName, referenceFieldOf, PROFILE_TEST, PROFILE_ACTUAL } = require('./bitrix-profiles');
 const { linkProfileProblem } = require('./bitrix-profile-runtime');
@@ -70,7 +71,8 @@ const RECONCILIATION_WINDOW_SECONDS = 24 * 60 * 60;
 class LeaseLostError extends Error {
   constructor() { super('The event lease was lost; nothing was written.'); this.name = 'LeaseLostError'; }
 }
-const { isGuardedRecord, e2eRunProblem, e2eDealProblem, expectedPatientName, needsAdoptionCheck, adoptionProblem } = require('./commercial-e2e-identity');
+const { isGuardedRecord, e2eRecordProblem, e2eRunProblem, e2eDealProblem, expectedPatientName, needsAdoptionCheck, adoptionProblem } = require('./commercial-e2e-identity');
+const LIVE_TARGET_SERVICE_KEY = 'commercialair_stretcher';
 
 const makeWorkerId = () => `${os.hostname()}:${process.pid}:${crypto.randomBytes(4).toString('hex')}`.slice(0, 64);
 
@@ -196,10 +198,58 @@ async function preCreateProblem(ctx, claim, caseRecord) {
   return status === 'single' || status === 'multiple' ? 'e2e_precheck:reference_exists' : 'e2e_precheck:lookup_not_conclusive';
 }
 
+async function revalidateLiveTargetBeforeCall(ctx, claim, initialCase, initialRequest) {
+  const freshCase = await ctx.prisma.case.findUnique({
+    where: { id: claim.caseId },
+    include: { serviceRequest: true, bitrixDealLink: true },
+  });
+  const freshRequest = freshCase && freshCase.serviceRequest;
+  const eligibility = commercialDealEligibilityProblem(freshCase, freshRequest, { allowClosed: false });
+  if (eligibility) {
+    ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (${eligibility}).`);
+    return { action: 'abort' };
+  }
+  if (
+    freshCase.serviceRequestId !== initialCase.serviceRequestId
+    || freshCase.referenceNumber !== initialCase.referenceNumber
+    || freshRequest.id !== initialRequest.id
+    || freshRequest.userId !== initialRequest.userId
+    || freshRequest.serviceKey !== claim.serviceKey
+    || freshRequest.serviceKey !== initialRequest.serviceKey
+    || typeof freshRequest.patientName !== 'string'
+    || typeof initialRequest.patientName !== 'string'
+    || freshRequest.patientName.trim() !== initialRequest.patientName.trim()
+  ) {
+    ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (live_target_changed).`);
+    return { action: 'abort' };
+  }
+  if (!isLiveTarget(freshRequest, ctx.env) || e2eRecordProblem(freshRequest, ctx.env)) {
+    ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (live_target_not_allowed).`);
+    return { action: 'abort' };
+  }
+  const freshLink = freshCase.bitrixDealLink;
+  if (!freshLink) return { action: 'fail', reason: 'deal_link_missing' };
+  const linkProblem = linkProfileProblem(freshLink, claim.profile);
+  if (linkProblem) {
+    ctx.log.error(`[deal-worker] event ${claim.id}: not sent (${linkProblem}).`);
+    return { action: 'abort' };
+  }
+  if (freshLink.bitrixDealId) return { action: 'complete_existing', caseRecord: freshCase, link: freshLink };
+  let fields;
+  try {
+    fields = dealServiceFor(claim.serviceKey).buildFields(claim.profile, freshCase, freshRequest);
+  } catch (err) {
+    if (err instanceof DealMappingError) return { action: 'fail', reason: `mapping:${err.code}` };
+    throw err;
+  }
+  return { action: 'send', caseRecord: freshCase, fields };
+}
+
 async function createFlow(ctx, claim, caseRecord) {
   const request = caseRecord.serviceRequest;
-  // Outside explicitly configured production only E2E-TEST records may become a Commercial Deal (the portal is shared). Nothing is sent or written.
-  if (isCommercialDealKey(claim.serviceKey) && testMarkerProblem(request.patientName, ctx.env)) {
+  const liveTarget = isCommercialDealKey(claim.serviceKey) && isLiveTarget(request, ctx.env);
+  // Outside explicitly configured production only E2E-TEST records (or an allowlisted live Stretcher target) may become a Commercial Deal (the portal is shared). Nothing is sent or written.
+  if (isCommercialDealKey(claim.serviceKey) && testMarkerProblem(request.patientName, ctx.env) && !liveTarget) {
     ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (test_marker_required).`);
     return false;
   }
@@ -223,6 +273,18 @@ async function createFlow(ctx, claim, caseRecord) {
     if (refused) return failDefinitively(ctx, claim, refused);
   }
 
+  let activeCase = caseRecord;
+  if (liveTarget) {
+    const fresh = await revalidateLiveTargetBeforeCall(ctx, claim, caseRecord, request);
+    if (fresh.action === 'abort') return false;
+    if (fresh.action === 'fail') return failDefinitively(ctx, claim, fresh.reason);
+    if (fresh.action === 'complete_existing') {
+      return complete(ctx, claim, fresh.caseRecord, fresh.link.bitrixDealId, fresh.link.stageId, true);
+    }
+    activeCase = fresh.caseRecord;
+    fields = fresh.fields;
+  }
+
   // Evidence first, committed BEFORE the call. If the lease cannot cover the call, no call is made.
   const started = await ctx.store.markExternalCallStarted(ctx.prisma, claim, MIN_LEASE_LEFT_BEFORE_CALL_SECONDS);
   if (!started) {
@@ -242,7 +304,7 @@ async function createFlow(ctx, claim, caseRecord) {
     const code = err instanceof bitrixDealApi.BitrixDealCallError ? err.message : 'unexpected_error_during_call';
     return markAmbiguous(ctx, claim, code, RECONCILE_FIRST_DELAY_SECONDS);
   }
-  return complete(ctx, claim, caseRecord, created.dealId, claim.profile.newStageId, false);
+  return complete(ctx, claim, activeCase, created.dealId, claim.profile.newStageId, false);
 }
 
 async function reconcileFlow(ctx, claim, caseRecord) {
@@ -393,7 +455,11 @@ function servicesToServe(ctx) {
 async function serveService(ctx, { serviceKey, profileName }, counters) {
   let lookupFailures = 0;
   for (const fromStatus of ['pending', 'ambiguous']) {
-    const ids = await ctx.store.findCandidateIds(ctx.prisma, fromStatus, BATCH_SIZE, ctx.scope, profileName, serviceKey, isProductionDataEnvironment(ctx.env), expectedPatientName(ctx.env));
+    const targets = !ctx.scope && serviceKey === LIVE_TARGET_SERVICE_KEY ? liveTargets(ctx.env) : undefined;
+    const ids = await ctx.store.findCandidateIds(
+      ctx.prisma, fromStatus, BATCH_SIZE, ctx.scope, profileName, serviceKey,
+      isProductionDataEnvironment(ctx.env), expectedPatientName(ctx.env), targets,
+    );
     for (const id of ids) {
       if (isCommercialDealKey(serviceKey) && fromStatus === 'ambiguous' && lookupFailures >= MAX_CONSECUTIVE_LOOKUP_FAILURES) {
         ctx.log.warn(`[deal-worker] ${serviceKey}: reconciliation stopped for this pass after ${lookupFailures} failed lookups in a row.`);

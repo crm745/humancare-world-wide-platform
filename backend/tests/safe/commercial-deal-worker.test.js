@@ -10,7 +10,7 @@ const realStore = require('../../src/modules/bitrix/deal-outbox.store');
 const { createLead } = require('../../src/modules/bitrix/bitrix.service');
 const { BitrixDealCallError } = require('../../src/modules/bitrix/bitrix-deal.api');
 const { createDispatcher } = require('../../src/modules/bitrix/queue/dispatcher');
-const { ACTUAL_PROFILE } = require('../../src/modules/bitrix/bitrix-profiles');
+const { ACTUAL_PROFILE, ACTUAL_FIELD } = require('../../src/modules/bitrix/bitrix-profiles');
 
 const { runDealWorker, BATCH_SIZE, MAX_CONSECUTIVE_LOOKUP_FAILURES, RECONCILIATION_WINDOW_SECONDS } = worker;
 
@@ -37,7 +37,7 @@ function add(id, serviceKey, over = {}) {
   const { status = 'pending', caseStatus = 'submitted', requestStatus = 'submitted', patientName = 'Asha Rao', callStartedAt = null, profile = 'actual', createdAt = new Date('2029-01-01'), request = {} } = over;
   events.push({ id, caseId: id, status, attempts: 0, lastError: null, callStartedAt, profile });
   const serviceRequest = {
-    id, serviceKey, status: requestStatus, patientName, patientContact: '+919812345678', preferredDate: new Date('2030-03-05T00:00:00Z'), bitrixLeadId: null, createdAt,
+    id, userId: 100 + id, serviceKey, status: requestStatus, patientName, patientContact: '+919812345678', preferredDate: new Date('2030-03-05T00:00:00Z'), bitrixLeadId: null, createdAt,
     ...(serviceKey === PC && { reviewStatus: 'approved', patientAge: 54, patientGender: 'female', travelType: 'patient_transfer', origin: 'Mumbai', destination: 'Delhi', criticalLevel: 'icu', oxygenRequired: false, country: 'IN' }),
     ...request,
   };
@@ -71,18 +71,52 @@ async function queryRaw(strings, ...values) {
   }).slice(0, limit).map((e) => ({ id: BigInt(e.id) }));
 }
 
+async function queryRawUnsafe(sqlText, ...values) {
+  const sql = sqlText.replace(/\s+/g, ' ');
+  queries.push({ sql, values });
+  const [eventType, entityType, status, serviceKey, manualReviewPrefix, profile, syntheticPrefix, markerPrefix] = values;
+  const limit = values[values.length - 1];
+  const pairValues = values.slice(8, -1);
+  const pairs = [];
+  for (let i = 0; i < pairValues.length; i += 2) pairs.push({ requestId: pairValues[i], userId: pairValues[i + 1] });
+  const closed = ['completed', 'cancelled'];
+  return events.filter((e) => {
+    if (eventType !== 'bitrix.deal.create' || entityType !== 'case') return false;
+    const kase = cases.get(e.caseId);
+    const request = kase.serviceRequest;
+    if (e.status !== status || request.serviceKey !== serviceKey || (e.profile || 'test') !== profile) return false;
+    if (String(e.lastError || '').startsWith(manualReviewPrefix.replace(/%$/, ''))) return false;
+    if (request.bitrixLeadId != null) return false;
+    if (status !== 'ambiguous' && (closed.includes(kase.status) || closed.includes(request.status))) return false;
+    if (typeof request.patientName !== 'string') return false;
+    const trimmed = request.patientName.trim();
+    if (sql.includes("TRIM(sr.patient_name) <> ''") && trimmed === '') return false;
+    if (sql.includes('UPPER(TRIM(sr.patient_name)) NOT LIKE ?')) {
+      const upper = trimmed.toUpperCase();
+      if (upper.startsWith(syntheticPrefix.replace(/%$/, '')) || upper.startsWith(markerPrefix.replace(/%$/, ''))) return false;
+    }
+    return pairs.some((p) => p.requestId === request.id && p.userId === request.userId);
+  }).sort((a, b) => a.id - b.id).slice(0, limit).map((e) => ({ id: BigInt(e.id) }));
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   events = []; cases = new Map(); queries = [];
   log = { warn: jest.fn(), error: jest.fn(), log: jest.fn() };
   const tx = {
-    bitrixDealLink: { update: jest.fn(async ({ where, data }) => { Object.assign(cases.get(where.caseId).link, data); }) },
+    bitrixDealLink: { update: jest.fn(async ({ where, data }) => { const link = cases.get(where.caseId).link; if (link) Object.assign(link, data); }) },
     auditLog: { create: jest.fn(async () => undefined) },
   };
   prisma = {
     $queryRaw: jest.fn(queryRaw),
+    $queryRawUnsafe: jest.fn(queryRawUnsafe),
     $transaction: jest.fn(async (cb) => cb(tx)),
-    case: { findUnique: jest.fn(async ({ where }) => { const c = cases.get(where.id); return c ? { ...c, bitrixDealLink: c.link } : null; }) },
+    case: {
+      findUnique: jest.fn(async ({ where }) => {
+        const c = cases.get(where.id);
+        return c ? { ...c, serviceRequest: c.serviceRequest ? { ...c.serviceRequest } : null, bitrixDealLink: c.link ? { ...c.link } : null } : null;
+      }),
+    },
     serviceRequest: { count: jest.fn(async ({ where }) => [...cases.values()].filter((c) => c.serviceRequest.patientName === where.patientName).length) },
   };
   store = {
@@ -590,5 +624,232 @@ describe('Commercial Deal creation outside explicitly configured production need
     real(1, PC);
     await run();
     expect(sentReferences()).toEqual([refOf(1)]);
+  });
+});
+
+// ---- Commercial Stretcher live production E2E allowlist (Step 3) ------------------------------------------------------------------------------
+describe('Commercial Stretcher live production E2E allowlist', () => {
+  const LIVE_ENV = (over = {}) => ({
+    ...ALL_ON,
+    BITRIX_PRIVATE_CHARTER_DEAL_ENABLED: 'false',
+    BITRIX_COMMERCIAL_E2E_RUN_ID: undefined,
+    NODE_ENV: 'production',
+    BITRIX_PRODUCTION_DATA_ENABLED: undefined,
+    DATABASE_URL: 'mysql://u:p@db.invalid:3306/humancare_prod',
+    BITRIX_COMMERCIAL_LIVE_E2E_TARGETS: '2:102',
+    BITRIX_COMMERCIAL_LIVE_E2E_EXPIRES: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    ...over,
+  });
+
+  test('candidate SQL uses parameterised pair matching, collation-safe marker exclusions, and never runs for scoped/PC/Wheelchair/productionData', async () => {
+    add(2, S, { patientName: 'Asha Rao' });
+    add(3, W, { patientName: 'Asha Rao', request: { id: 2, userId: 102 } });
+    add(4, PC, { patientName: 'Asha Rao', request: { id: 2, userId: 102 } });
+    const targets = [{ requestId: 2, userId: 102 }];
+
+    expect(await realStore.findCandidateIds(prisma, 'pending', 5, undefined, 'actual', S, false, null, targets)).toEqual([2]);
+    const unsafeCall = queries.find((q) => q.sql.includes('UPPER(TRIM(sr.patient_name)) NOT LIKE ?'));
+    expect(unsafeCall).toBeDefined();
+    expect(unsafeCall.sql).toContain("TRIM(sr.patient_name) <> ''");
+    expect(unsafeCall.sql).toContain('(sr.id = ? AND sr.user_id = ?)');
+    expect(unsafeCall.sql).not.toContain('102');
+    expect(unsafeCall.values).toEqual([
+      'bitrix.deal.create', 'case', 'pending', S, 'manual_review_required%', 'actual', 'ZZ-SYNTHETIC%', 'E2E-TEST%', 2, 102, 5,
+    ]);
+
+    prisma.$queryRawUnsafe.mockClear();
+    expect(await realStore.findCandidateIds(prisma, 'pending', 5, { caseIds: [2], eventIds: [2] }, 'actual', S, false, null, targets)).toEqual([]);
+    expect(prisma.$queryRawUnsafe).toHaveBeenCalledTimes(1); // only findScopedCommercialCandidateIds, not live-target
+    prisma.$queryRawUnsafe.mockClear();
+
+    await realStore.findCandidateIds(prisma, 'pending', 5, undefined, 'actual', W, false, null, targets);
+    await realStore.findCandidateIds(prisma, 'pending', 5, undefined, 'actual', PC, false, null, targets);
+    await realStore.findCandidateIds(prisma, 'pending', 5, undefined, 'actual', S, true, null, targets);
+    expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['empty array', []],
+    ['more than 3 targets', [{ requestId: 1, userId: 1 }, { requestId: 2, userId: 2 }, { requestId: 3, userId: 3 }, { requestId: 4, userId: 4 }]],
+    ['duplicate pairs', [{ requestId: 2, userId: 102 }, { requestId: 2, userId: 102 }]],
+    ['zero requestId', [{ requestId: 0, userId: 102 }]],
+    ['negative userId', [{ requestId: 2, userId: -1 }]],
+    ['non-integer requestId', [{ requestId: 2.5, userId: 102 }]],
+    ['string userId', [{ requestId: 2, userId: '102' }]],
+    ['null entry', [null]],
+  ])('rejects malformed live targets (%s) without querying $queryRawUnsafe', async (_name, badTargets) => {
+    add(2, S, { patientName: 'Asha Rao' });
+    expect(await realStore.findCandidateIds(prisma, 'pending', 5, undefined, 'actual', S, false, null, badTargets)).toEqual([]);
+    expect(prisma.$queryRawUnsafe).not.toHaveBeenCalled();
+  });
+
+  test('a live target is still selected when ordinary E2E candidates fill the batch', async () => {
+    const RUN_NAME = 'E2E-TEST RUN-20261127-001';
+    for (let id = 1; id <= BATCH_SIZE; id += 1) add(id, S, { patientName: RUN_NAME });
+    add(50, S, { patientName: 'Asha Rao' });
+    const ids = await realStore.findCandidateIds(prisma, 'pending', BATCH_SIZE, undefined, 'actual', S, false, RUN_NAME, [{ requestId: 50, userId: 150 }]);
+    expect(ids).toHaveLength(BATCH_SIZE);
+    expect(ids).toContain(50);
+    expect(ids[0]).toBe(50);
+  });
+
+  test('exact allowlisted Stretcher target creates one Deal without BITRIX_COMMERCIAL_E2E_RUN_ID, and non-targets are untouched', async () => {
+    add(2, S, { patientName: 'Asha Rao' }); // target 2:102
+    add(3, S, { patientName: 'Priya Nair' }); // wrong request
+    add(4, S, { patientName: 'Asha Rao', request: { id: 2, userId: 999 } }); // wrong owner
+    add(5, S, { patientName: 'Asha Rao', request: { id: 102, userId: 2 } }); // swapped IDs
+    add(6, S, { patientName: '  e2e-test asha', request: { id: 2, userId: 102 } }); // lowercase padded E2E marker
+    add(7, S, { patientName: '  zz-synthetic 1', request: { id: 2, userId: 102 } }); // lowercase padded ZZ-SYNTHETIC
+    add(8, S, { patientName: '   ', request: { id: 2, userId: 102 } }); // blank name
+    add(9, W, { patientName: 'Asha Rao', request: { id: 2, userId: 102 } }); // Wheelchair
+    add(10, PC, { patientName: 'Asha Rao', request: { id: 2, userId: 102 } }); // Private Charter
+
+    let inTx = false;
+    const origTx = prisma.$transaction.getMockImplementation();
+    prisma.$transaction.mockImplementation(async (cb) => { inTx = true; try { return await origTx(cb); } finally { inTx = false; } });
+    api.findDealsByReference.mockImplementation(async () => { expect(inTx).toBe(false); return { status: 'none', dealIds: [] }; });
+    api.createDeal.mockImplementation(async () => { expect(inTx).toBe(false); return { dealId: '501' }; });
+
+    const res = await run(LIVE_ENV());
+    expect(res).toEqual({ active: true, claimed: 1 });
+    expect(claimedIds()).toEqual([2]);
+    expect(api.findDealsByReference).toHaveBeenCalledTimes(1);
+    expect(store.markExternalCallStarted).toHaveBeenCalledTimes(1);
+    expect(api.createDeal).toHaveBeenCalledTimes(1);
+    expect(eventOf(2)).toMatchObject({ status: 'completed', lastError: null });
+    expect(cases.get(2).link).toMatchObject({ bitrixDealId: '501', categoryId: '0', stageId: 'NEW', syncStatus: 'synced' });
+    for (const id of [3, 4, 5, 6, 7, 8, 9, 10]) expect(eventOf(id)).toMatchObject({ status: 'pending', attempts: 0, callStartedAt: null });
+  });
+
+  test('an expired allowlist target is neither claimed nor sent', async () => {
+    add(2, S, { patientName: 'Asha Rao' });
+    await run(LIVE_ENV({ BITRIX_COMMERCIAL_LIVE_E2E_EXPIRES: new Date(Date.now() - 1000).toISOString() }));
+    expect(claimedIds()).toEqual([]);
+    expect(api.createDeal).not.toHaveBeenCalled();
+  });
+
+  test('an ambiguous allowlisted Stretcher event remains lookup-only and never creates a second Deal', async () => {
+    add(2, S, { patientName: 'Asha Rao', status: 'ambiguous', callStartedAt: 1 });
+    api.findDealsByReference.mockResolvedValue({ status: 'single', dealIds: ['9001'], stageId: 'NEW' });
+    api.getDeal.mockResolvedValue({
+      status: 'ok',
+      deal: { ID: '9001', CATEGORY_ID: '0', STAGE_ID: 'NEW', [REFERENCE_FIELD]: refOf(2), [REQUIRED_SERVICE]: ['2848'], [ACTUAL_FIELD.PATIENT_NAME]: '  Asha Rao  ' },
+    });
+    await run(LIVE_ENV());
+    expect(api.findDealsByReference).toHaveBeenCalledTimes(1);
+    expect(api.getDeal).toHaveBeenCalledTimes(1);
+    expect(api.createDeal).not.toHaveBeenCalled();
+    expect(eventOf(2).status).toBe('completed');
+    expect(cases.get(2).link.bitrixDealId).toBe('9001');
+  });
+
+  describe('fresh database revalidation after preCreateProblem', () => {
+    beforeEach(() => {
+      add(2, S, { patientName: 'Asha Rao' });
+    });
+
+    test.each([
+      ['patientName changed to another patient', (c) => { c.serviceRequest.patientName = 'Priya Nair'; }, {}],
+      ['patientName changed to E2E marker even with RUN_ID', (c) => { c.serviceRequest.patientName = 'E2E-TEST RUN-1'; }, { BITRIX_COMMERCIAL_E2E_RUN_ID: 'RUN-20261127-001' }],
+      ['owner userId changed to another allowlisted owner', (c) => { c.serviceRequest.userId = 103; }, { BITRIX_COMMERCIAL_LIVE_E2E_TARGETS: '2:102,2:103' }],
+      ['serviceKey changed to Wheelchair', (c) => { c.serviceRequest.serviceKey = W; }, {}],
+      ['Case serviceRequestId changed', (c) => { c.serviceRequestId = 99; }, {}],
+      ['request id changed', (c) => { c.serviceRequest.id = 99; }, {}],
+      ['Case referenceNumber changed', (c) => { c.referenceNumber = 'HC-999'; }, {}],
+      ['Case closed', (c) => { c.status = 'cancelled'; }, {}],
+      ['request closed', (c) => { c.serviceRequest.status = 'completed'; }, {}],
+      ['bitrixLeadId added', (c) => { c.serviceRequest.bitrixLeadId = 77; }, {}],
+    ])('refuses without marking external call or calling createDeal when %s during preCreateProblem', async (_name, mutate, envOver) => {
+      api.findDealsByReference.mockImplementationOnce(async () => {
+        mutate(cases.get(2));
+        return { status: 'none', dealIds: [] };
+      });
+      await run(LIVE_ENV(envOver));
+      expect(store.markExternalCallStarted).not.toHaveBeenCalled();
+      expect(api.createDeal).not.toHaveBeenCalled();
+      expect(store.writeResult).not.toHaveBeenCalled();
+      expect(cases.get(2).link.bitrixDealId).toBeNull();
+    });
+
+    test('refuses deterministically when allowlist expires during preCreateProblem (Date.now spy)', async () => {
+      const t0 = Date.parse('2030-05-01T10:59:59.000Z');
+      const expires = '2030-05-01T11:00:00.000Z';
+      const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(t0);
+      try {
+        api.findDealsByReference.mockImplementationOnce(async () => {
+          nowSpy.mockReturnValue(Date.parse(expires));
+          return { status: 'none', dealIds: [] };
+        });
+        await run(LIVE_ENV({ BITRIX_COMMERCIAL_LIVE_E2E_EXPIRES: expires }));
+        expect(store.markExternalCallStarted).not.toHaveBeenCalled();
+        expect(api.createDeal).not.toHaveBeenCalled();
+        expect(store.writeResult).not.toHaveBeenCalled();
+      } finally {
+        nowSpy.mockRestore();
+      }
+    });
+
+    test('completes using existing bitrixDealId if Deal link was populated during preCreateProblem', async () => {
+      api.findDealsByReference.mockImplementationOnce(async () => {
+        Object.assign(cases.get(2).link, { bitrixDealId: '888', stageId: 'PREPARATION' });
+        return { status: 'none', dealIds: [] };
+      });
+      await run(LIVE_ENV());
+      expect(store.markExternalCallStarted).not.toHaveBeenCalled();
+      expect(api.createDeal).not.toHaveBeenCalled();
+      expect(eventOf(2)).toMatchObject({ status: 'completed', lastError: null });
+      expect(cases.get(2).link).toMatchObject({ bitrixDealId: '888', syncStatus: 'synced' });
+    });
+
+    test('fails definitively with deal_link_missing if Deal link is removed during preCreateProblem', async () => {
+      api.findDealsByReference.mockImplementationOnce(async () => {
+        cases.get(2).link = null;
+        return { status: 'none', dealIds: [] };
+      });
+      await run(LIVE_ENV());
+      expect(store.markExternalCallStarted).not.toHaveBeenCalled();
+      expect(api.createDeal).not.toHaveBeenCalled();
+      expect(eventOf(2)).toMatchObject({ status: 'failed', lastError: 'deal_link_missing' });
+    });
+
+    test('refuses safely if Deal link profile changed to test during preCreateProblem', async () => {
+      api.findDealsByReference.mockImplementationOnce(async () => {
+        cases.get(2).link.profile = 'test';
+        return { status: 'none', dealIds: [] };
+      });
+      await run(LIVE_ENV());
+      expect(store.markExternalCallStarted).not.toHaveBeenCalled();
+      expect(api.createDeal).not.toHaveBeenCalled();
+      expect(store.writeResult).not.toHaveBeenCalled();
+      expect(cases.get(2).link.profile).toBe('test');
+      expect(log.error).toHaveBeenCalledWith(expect.stringContaining('link_profile_mismatch'));
+    });
+
+    test('rebuilds Deal fields from refreshed non-identity fields before createDeal', async () => {
+      api.findDealsByReference.mockImplementationOnce(async () => {
+        Object.assign(cases.get(2).serviceRequest, { patientContact: '+919899999999', origin: 'Pune', equipOxygen: true, equipOxygenLpm: 4 });
+        return { status: 'none', dealIds: [] };
+      });
+      await run(LIVE_ENV());
+      expect(store.markExternalCallStarted).toHaveBeenCalledTimes(1);
+      expect(api.createDeal).toHaveBeenCalledTimes(1);
+      expect(api.createDeal.mock.calls[0][0]).toMatchObject({
+        [ACTUAL_FIELD.CONTACT_NUMBER]: '+919899999999',
+        [ACTUAL_FIELD.ORIGIN_CITY]: 'Pune',
+        UF_CRM_1794830302: [6006],
+        UF_CRM_1795615823: 4,
+      });
+    });
+
+    test('fails definitively before markExternalCallStarted when refreshed fields fail mapping', async () => {
+      api.findDealsByReference.mockImplementationOnce(async () => {
+        cases.get(2).serviceRequest.patientContact = '98765';
+        return { status: 'none', dealIds: [] };
+      });
+      await run(LIVE_ENV());
+      expect(store.markExternalCallStarted).not.toHaveBeenCalled();
+      expect(api.createDeal).not.toHaveBeenCalled();
+      expect(eventOf(2)).toMatchObject({ status: 'failed', lastError: 'mapping:mobile_not_e164' });
+    });
   });
 });

@@ -21,6 +21,8 @@ const MAX_ERROR_LENGTH = 500;
 // approval path is exercised), but that identity must NEVER be dispatched to a live Bitrix24 portal: the candidate queries below never offer such an
 // event, in any status, for any profile, whatever it is stamped with. It is a literal here on purpose: this module must not depend on the synthetic engine.
 const SYNTHETIC_IDENTITY_PREFIX = 'ZZ-SYNTHETIC';
+const LIVE_TARGET_SERVICE_KEY = 'commercialair_stretcher';
+const MAX_LIVE_TARGETS = 3;
 
 // Why a Commercial Deal event must not be CREATED in Bitrix24, as a short code, or null when it may be. Age is never a reason: a pending event stays
 // eligible however old it is. Test records follow the rule above (matched without regard to case, as the database's LIKE does).
@@ -166,14 +168,71 @@ async function findScopedCommercialCandidateIds(db, status, limit, scope, profil
   return rows.map((row) => Number(row.id));
 }
 
+function normalizeLiveTargets(targets) {
+  if (!Array.isArray(targets) || targets.length === 0 || targets.length > MAX_LIVE_TARGETS) return [];
+  const valid = [];
+  const seen = new Set();
+  for (const target of targets) {
+    if (!target || typeof target !== 'object') return [];
+    const { requestId, userId } = target;
+    if (!Number.isSafeInteger(requestId) || requestId <= 0 || !Number.isSafeInteger(userId) || userId <= 0) return [];
+    const key = `${requestId}:${userId}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    valid.push({ requestId, userId });
+  }
+  return valid;
+}
+
+// Separate parameterised candidate query for explicitly allowlisted Commercial Stretcher live E2E targets (1-3 exact request+owner pairs).
+// Never used for scoped dispatch, Private Charter, Wheelchair, or when productionData=true. Excludes ZZ-SYNTHETIC and E2E-TEST names regardless of collation.
+async function findLiveTargetCandidateIds(db, status, limit, profile, serviceKey, targets) {
+  if (serviceKey !== LIVE_TARGET_SERVICE_KEY) return [];
+  if (!Number.isSafeInteger(limit) || limit <= 0) return [];
+  const validTargets = normalizeLiveTargets(targets);
+  if (!validTargets.length) return [];
+  const pairPredicates = validTargets.map(() => '(sr.id = ? AND sr.user_id = ?)').join(' OR ');
+  const sql = `
+    SELECT o.id AS id
+    FROM integration_outbox o
+    JOIN cases c ON c.id = o.case_id
+    JOIN service_requests sr ON sr.id = c.service_request_id
+    WHERE o.event_type = ?
+      AND o.entity_type = ?
+      AND o.status = ?
+      AND o.next_attempt_at <= UTC_TIMESTAMP(3)
+      AND (o.locked_until IS NULL OR o.locked_until <= UTC_TIMESTAMP(3))
+      AND sr.service_key = ?
+      AND (o.status = 'ambiguous' OR (c.status NOT IN ('completed', 'cancelled') AND sr.status NOT IN ('completed', 'cancelled')))
+      AND sr.bitrix_lead_id IS NULL
+      AND (o.last_error IS NULL OR o.last_error NOT LIKE ?)
+      AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(o.payload, '$.profile')), 'test') = ?
+      AND TRIM(sr.patient_name) <> ''
+      AND UPPER(TRIM(sr.patient_name)) NOT LIKE ?
+      AND UPPER(TRIM(sr.patient_name)) NOT LIKE ?
+      AND (${pairPredicates})
+    ORDER BY o.id
+    LIMIT ?`;
+  const rows = await db.$queryRawUnsafe(
+    sql,
+    DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, status, LIVE_TARGET_SERVICE_KEY, `${MANUAL_REVIEW_PREFIX}%`, profile,
+    `${SYNTHETIC_IDENTITY_PREFIX}%`, `${TEST_MARKER}%`, ...validTargets.flatMap((t) => [t.requestId, t.userId]), limit,
+  );
+  return rows.map((row) => Number(row.id));
+}
+
 // `serviceKey` names the ONE Deal service whose events are wanted (default Private Charter). A key with no Deal service gets nothing.
 // `productionData` and `runName` matter to Commercial only; they default to false and null (marker required, and no run: nothing is offered).
-async function findCandidateIds(db, status, limit, scope, profile = null, serviceKey = PRIVATE_CHARTER_KEY, productionData = false, runName = null) {
+async function findCandidateIds(db, status, limit, scope, profile = null, serviceKey = PRIVATE_CHARTER_KEY, productionData = false, runName = null, targets = []) {
   if (serviceKey !== PRIVATE_CHARTER_KEY) {
     if (!isCommercialDealKey(serviceKey)) return [];
-    return scope
-      ? findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName)
-      : findCommercialCandidateIds(db, status, limit, profile, serviceKey, productionData, runName);
+    if (scope) return findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName);
+    const ids = await findCommercialCandidateIds(db, status, limit, profile, serviceKey, productionData, runName);
+    if (serviceKey !== LIVE_TARGET_SERVICE_KEY || productionData) return ids;
+    const liveIds = await findLiveTargetCandidateIds(db, status, limit, profile, serviceKey, targets);
+    if (!liveIds.length) return ids;
+    const liveSet = new Set(liveIds);
+    return [...liveIds, ...ids.filter((id) => !liveSet.has(id))].slice(0, limit);
   }
   const caseIds = normalizeCaseIds(scope && scope.caseIds);
   const eventIds = normalizeEventIds(scope && scope.eventIds, caseIds);
