@@ -5,7 +5,7 @@
 //                           scans nothing, writes nothing, moves nothing.
 //   execute                 for each selected row: CLAIM it (a compare-and-swap that also takes a lease, so two runs never scan the same row), hash the file, scan it with the existing ClamAV
 //                           client, hash it again, then record the outcome TOGETHER WITH its audit entry in one transaction (if the audit cannot be written the verdict is not recorded and the
-//                           claim expires). An infected file is MOVED to the quarantine folder, never deleted.
+//                           claim expires). With local storage an infected file is MOVED to the quarantine folder, never deleted. With documents in S3 see step 4 below.
 //
 // OUTCOMES (documents/document-scan.js has the meaning of each status)
 //   clean       confirmed clean verdict, the file unchanged around the scan: sha256, engine and time are recorded
@@ -39,6 +39,7 @@ const { appendAuditLog } = require('../../common/audit/business-audit');
 const { keyFromStoredReference } = require('../../storage/keys');
 const { stageObject, releaseStaged } = require('./object-staging');
 const { isNotFound } = require('../../storage/errors');
+const { moveToQuarantine } = require('../../storage/quarantine');
 
 const MAX_ATTEMPTS = 5;
 const BACKOFF_MINUTES = [5, 15, 60, 240]; // after the 1st..4th failed attempt; the 5th is final
@@ -233,13 +234,29 @@ async function backfillLegacyDocuments({
       continue;
     }
 
-    // 4. QUARANTINE (after the verdict is saved): move, never delete.
+    // 4. QUARANTINE (after the verdict is saved). Documents in S3: copied to the private quarantine bucket; an S3 original is deleted only
+    // after that succeeded, a local file is kept (storage/quarantine.js). Local storage: a local file is moved to the quarantine folder;
+    // an object is left where it is.
     if (status === 'infected') {
-      if (stored) {
-        // An object in the storage service is neither moved nor deleted here (no approved object-storage action): its `infected` verdict blocks every use of it, and Operations are told.
-        item.quarantined = false;
-        item.objectLeftInStorage = true;
-        report.infectedObjectsInStorage.push({ documentId: item.documentId, caseReference: item.caseReference, signature: clip(verdict.signature, 120) });
+      const s3Mode = isS3Storage(theStorage);
+      if (stored || s3Mode) {
+        let removed = false;
+        if (s3Mode) {
+          try {
+            const from = stored ? adapterFor(theStorage(), key) : localFileSource(file, fsApi);
+            ({ originalRemoved: removed } = await moveToQuarantine({ from, keepOriginal: !stored, key: key || path.basename(file), sha256: verdict.sha256, source: 'legacy-document', recordId: row.id, signature: verdict.signature }));
+            item.quarantined = true;
+          } catch (err) {
+            item.quarantined = false;
+            report.quarantineFailures += 1;
+            log(`document ${row.id}: infected but not quarantined (${err.cause || err.code}); the original is kept`);
+          }
+        } else item.quarantined = false;
+        if (!removed) {
+          // Still where it was: its `infected` verdict blocks every use of it, and Operations are told.
+          item.objectLeftInStorage = true;
+          report.infectedObjectsInStorage.push({ documentId: item.documentId, caseReference: item.caseReference, signature: clip(verdict.signature, 120) });
+        }
       } else {
         item.quarantined = await quarantine(file, quarantineDir, fsApi);
         if (!item.quarantined) report.quarantineFailures += 1;
@@ -322,6 +339,19 @@ async function storageHealthy(uploadDir, fsApi) {
     return false;
   }
 }
+
+// Is the storage service writing to S3? (A run over local legacy files alone, without a configured service, is "no".)
+function isS3Storage(theStorage) {
+  try {
+    const service = theStorage();
+    return typeof service.activeProvider === 'function' && service.activeProvider() === 's3';
+  } catch {
+    return false;
+  }
+}
+
+// A legacy local file, as something moveToQuarantine can read. It is only copied: the backfill deletes nothing.
+const localFileSource = (file, fsApi) => ({ download: async () => ({ stream: fsApi.createReadStream(file) }) });
 
 // Moves an infected file into the quarantine folder (never deletes it). true when it is there (also when it already was).
 async function quarantine(file, quarantineDir, fsApi) {

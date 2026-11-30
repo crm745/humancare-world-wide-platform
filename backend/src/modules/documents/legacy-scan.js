@@ -21,30 +21,33 @@ const { httpError, hashFile } = require('../request-review/request-review.files'
 const { keyFromStoredReference } = require('../../storage/keys');
 const { storageFor } = require('../../storage');
 const { hashStream } = require('../../storage/meter');
+const { quarantineTempFile, isS3Mode } = require('../../storage/quarantine');
 
 const ENGINE = clamav.ENGINE || 'clamav';
 
-// QUARANTINE (local disk only). An infected upload is the multer temporary file of THIS request: it was never stored, so it is the only thing that can be here (an infected object in the storage
-// service is never copied here). The folder is created 0700 and each quarantined file 0600, like the storage service's own folders and files (storage/local.adapter.js): only the account the
-// server runs as can read them. Nothing in the application ever serves, reads or deletes this folder.
-//
-// RETENTION (approved policy):
-//   * a quarantined file is retained for 30 days, for Operations to look at the scan report and the audit entry;
-//   * retention is extended, up to 90 days, when an investigation requires it;
-//   * NO automatic deletion and NO cleanup script is approved or implemented: nothing in the application removes a file from this folder, so removing one once its retention has passed is a
-//     manual action by a person;
-//   * an infected object in the storage service (S3) is never moved or deleted by this code or by the legacy backfill (documents/legacy-backfill.js): its scan verdict blocks every use of it,
-//     and moving or deleting it needs explicit review and approval;
-//   * this folder is on the host's own disk, so it is lost on a redeploy and is per instance. The audit entry and the scan verdict are the record that outlives the file; a file is never copied
-//     to object storage without a separate decision.
+// QUARANTINE. With documents in S3 an infected upload goes to the separate private quarantine bucket (storage/quarantine.js; 30-day expiry set by
+// that bucket's lifecycle rule, backend/S3-QUARANTINE.md) and its temporary file is deleted, whether or not the copy succeeded.
+// With LOCAL storage (development, tests) it is moved to the folder below, as before (0700 / 0600; nothing serves, reads or deletes it).
+// Files already in that folder from before are left exactly where they are.
 const QUARANTINE_DIR = path.join(UPLOAD_DIR, 'quarantine');
 const QUARANTINE_DIR_MODE = 0o700;
 const QUARANTINE_FILE_MODE = 0o600;
 
 const remove = (file) => fs.promises.rm(file, { force: true }).catch(() => {});
 
-// Moves an infected upload out of the uploads folder, for the record. If that cannot be done the file is deleted instead: an infected file must not stay where it was.
-async function quarantine(file) {
+// Takes an infected upload away, for the record. If that cannot be done the file is deleted instead: an infected file must not stay where it was.
+async function quarantine(file, signature) {
+  if (isS3Mode()) {
+    try {
+      const { key } = await quarantineTempFile(file.path, { source: 'upload-case-documents', signature });
+      console.warn(`[scan] an INFECTED upload was refused and quarantined as ${key}.`);
+    } catch (err) {
+      console.error(`[scan] an INFECTED upload was refused but could NOT be quarantined (${err.cause || err.code}); its temporary file is deleted.`);
+    } finally {
+      await remove(file.path);
+    }
+    return;
+  }
   try {
     await fs.promises.mkdir(QUARANTINE_DIR, { recursive: true, mode: QUARANTINE_DIR_MODE });
     const target = path.join(QUARANTINE_DIR, path.basename(file.path));
@@ -84,7 +87,7 @@ async function scanBeforeStore(file, { expectedSha256, scanner } = {}) {
     verdict = { status: 'error' };
   }
   if (verdict && verdict.status === 'infected') {
-    await quarantine(file);
+    await quarantine(file, verdict.signature);
     throw httpError(422, 'This file was blocked because it may contain a virus. It was not saved.', 'file_infected');
   }
   if (!verdict || verdict.status !== 'clean') {

@@ -169,11 +169,18 @@ function createQuotationStorage({ local: injectedLocal, s3, activeProvider } = {
       return s3Adapter().delete(key);
     },
 
-    /** Local: moved to uploads/quarantine. S3: the infected object is deleted (the saved verdict already blocks every use). */
-    async quarantine(key, provider) {
-      if (!isS3(provider)) return getLocal().quarantine(key);
+    /** With documents in S3 (or an S3 row): copied to the private quarantine bucket; an S3 original is deleted only after that succeeded,
+     * a legacy local file is kept (storage/quarantine.js). Throws, keeping the original, when it cannot be, or when a local file still
+     * needs a person. Local storage: moved to uploads/quarantine, as before.
+     * `details`: { sha256, recordId, signature }. */
+    async quarantine(key, provider, details = {}) {
+      if (!isS3(provider) && active() !== 's3') return getLocal().quarantine(key);
       checkKey(key);
-      await s3Adapter().delete(key);
+      const keepOriginal = !isS3(provider);
+      const from = keepOriginal ? { download: async (k) => ({ stream: fs.createReadStream(getLocal().pathOf(k)) }) } : s3Adapter();
+      const { moveToQuarantine } = require('../../storage/quarantine');
+      const { originalRemoved } = await moveToQuarantine({ from, keepOriginal, key, source: 'quotation', ...details });
+      if (!originalRemoved) throw new StorageError(keepOriginal ? 'legacy_original_kept' : 'original_not_removed');
       return null;
     },
   };

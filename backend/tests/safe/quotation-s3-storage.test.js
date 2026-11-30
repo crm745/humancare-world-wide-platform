@@ -108,12 +108,33 @@ describe('malware scan of an S3 quotation (streamed from storage)', () => {
     expect(row()).toMatchObject({ scanStatus: 'clean', scanEngine: 'clamav' });
     expect(s3.objects.has(row().storageKey)).toBe(true);
   });
-  test('infected: row infected, object removed from S3, never usable', async () => {
+  test('infected: row infected, object copied to quarantine and then removed from S3, never usable', async () => {
     const key = row().storageKey;
+    const quarantine = require('../../src/storage/quarantine');
+    const { createHash } = require('crypto');
+    const upload = jest.fn(async (_key, body) => {
+      const hash = createHash('sha256');
+      for await (const chunk of body) hash.update(chunk);
+      expect(s3.objects.has(key)).toBe(true); // the original is still there while the copy is made
+      return { sha256: hash.digest('hex') };
+    });
+    quarantine.setQuarantineForTests({ upload });
     const result = await sweep({ streamScanner: jest.fn(async () => ({ status: 'infected', signature: 'Eicar' })) });
+    quarantine.setQuarantineForTests(null);
+    expect(upload).toHaveBeenCalledTimes(1);
     expect(result.results[0]).toMatchObject({ outcome: 'infected' });
     expect(row().scanStatus).toBe('infected');
     expect(s3.objects.has(key)).toBe(false);
+  });
+  test('infected but the quarantine cannot take it: row infected, the object is kept', async () => {
+    const key = row().storageKey;
+    const quarantine = require('../../src/storage/quarantine');
+    quarantine.setQuarantineForTests({ upload: async () => { throw new Error('denied'); } });
+    const result = await sweep({ streamScanner: jest.fn(async () => ({ status: 'infected', signature: 'Eicar' })) });
+    quarantine.setQuarantineForTests(null);
+    expect(result.results[0]).toMatchObject({ outcome: 'infected' });
+    expect(row().scanStatus).toBe('infected');
+    expect(s3.objects.has(key)).toBe(true);
   });
   test.each([
     ['scanner unavailable', { status: 'error', detail: 'cannot reach the scanner' }],

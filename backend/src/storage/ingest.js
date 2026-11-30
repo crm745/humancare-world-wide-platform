@@ -24,6 +24,7 @@ const { generateKey } = require('./keys');
 const { storageFor, getStorage } = require('./index');
 const { hashStream } = require('./meter');
 const clamav = require('../integrations/clamav/clamav');
+const { quarantineTempFile, isS3Mode } = require('./quarantine');
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
@@ -102,6 +103,18 @@ function scanFailure(verdict) {
   return refuse(503, 'scan_unavailable', 'The file could not be virus-scanned right now, so it was not accepted. Please try again later.');
 }
 
+// A rejected infected upload goes to the S3 quarantine (when documents live in S3). The upload is refused either way, and the temporary file
+// is removed either way; a quarantine that fails is logged for Operations and never turns a refusal into anything else.
+async function quarantineRejected(file, area, signature, storage) {
+  if (storage ? storage.provider !== 's3' : !isS3Mode()) return;
+  try {
+    const { key } = await quarantineTempFile(file.path, { source: `upload-${area}`, signature });
+    console.warn(`[scan] an INFECTED upload was refused and quarantined as ${key}.`);
+  } catch (err) {
+    console.error(`[scan] an INFECTED upload was refused but could NOT be quarantined (${err.cause || err.code}); its temporary file is deleted.`);
+  }
+}
+
 // `policy`: 'patient' (default, the strict one) or 'organization'. `health`: the scanner readiness check; by default ClamAV's own
 // (daemon answering + signatures fresh) whenever the real scanner is used. An injected `scanner` skips it unless `health` is given too.
 async function ingestUpload({ file, area, scan = 'inline', scanner, health, storage, policy = 'patient' }) {
@@ -117,7 +130,10 @@ async function ingestUpload({ file, area, scan = 'inline', scanner, health, stor
         if (!(state === true || (state && state.ok === true))) throw scanFailure(null);
       }
       scanVerdict = await (scanner || clamav.scanFile)(file.path);
-      if (!scanVerdict || scanVerdict.status !== 'clean') throw scanFailure(scanVerdict);
+      if (!scanVerdict || scanVerdict.status !== 'clean') {
+        if (scanVerdict && scanVerdict.status === 'infected') await quarantineRejected(file, area, scanVerdict.signature, storage);
+        throw scanFailure(scanVerdict);
+      }
     }
 
     const target = storage || getStorage();

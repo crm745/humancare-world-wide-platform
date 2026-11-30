@@ -26,11 +26,12 @@ const {
   REQUEST_STATUS, REQUEST_STATUSES, SCAN, REVIEW, ACTION, MAX_DOCUMENTS_PER_REQUEST, REASON_MIN, REASON_MAX, SCAN_RETRY, scanBackoffMs, isStorageErrorCode,
 } = require('./request-review.config');
 const { httpError, hashObject, fileProblem, readVerifiedFile, cleanOriginalName, STATUS_BY_PROBLEM } = require('./request-review.files');
-const { storageFor } = require('../../storage');
+const { storageFor, storageForProvider } = require('../../storage');
 const { StorageError } = require('../../storage/errors');
 const { hashStream } = require('../../storage/meter');
 const { AREAS } = require('../../storage/keys');
 const { ingestUpload, discardStored } = require('../../storage/ingest');
+const { moveToQuarantine, isS3Mode } = require('../../storage/quarantine');
 
 const QUARANTINE_DIR = path.join(UPLOAD_DIR, 'quarantine');
 
@@ -296,13 +297,27 @@ async function confirmFileMissing(document) {
   return storageFailure('the stored file was not found, and no other stored document could be found in storage to show it is intact, so it is retried instead of failing the document');
 }
 
-// Moves an infected file out of the uploads folder (defence in depth: the verdict alone already stops every download
-// and review). It never throws and never touches the saved verdict. A failure is logged with the document, the step
-// and the error code (not the message, which holds file-system paths), because the file then needs to be moved by hand.
-function quarantineFile(document, file) {
-  if (!file) { // object storage: the infected object is RETAINED where it is (never deleted, moved or copied). The saved infected verdict and its audit event block every download, review, share and publication of it.
-    console.warn(`[scan] document ${document.id} (request ${document.serviceRequestId}) is INFECTED. Its stored object is retained in place and stays blocked by the saved verdict.`);
-    return true;
+// Takes an infected file out of normal storage (defence in depth: the verdict alone already stops every download and review). It never
+// throws and never touches the saved verdict. With documents in S3 the object goes to the private quarantine bucket and the S3 original
+// is deleted only after that succeeded (a legacy local file is copied and kept: storage/quarantine.js); with local storage the file is
+// moved to the quarantine folder. A failure is
+// logged with the document, the step and the error code (not the message, which holds file-system paths): it then needs a person.
+async function quarantineFile(document, file, { adapter, signature } = {}) {
+  const who = `document ${document.id} (request ${document.serviceRequestId})`;
+  if (!file || isS3Mode()) {
+    try {
+      const keepOriginal = Boolean(file); // a local file (stored before S3) is never deleted
+      // Only the S3 object is ever deleted: a local copy the read fallback might still find is left alone (and reported below).
+      const deleteFrom = keepOriginal ? undefined : { delete: (k) => storageForProvider('s3').delete(k), exists: (k) => adapter.exists(k) };
+      const { key, originalRemoved } = await moveToQuarantine({ from: adapter, ...(deleteFrom && { deleteFrom }), keepOriginal, key: document.storageKey, sha256: document.sha256, source: 'request-document', recordId: document.id, signature });
+      if (originalRemoved) console.warn(`[scan] ${who} is INFECTED: quarantined as ${key} and removed from document storage.`);
+      else if (keepOriginal) console.error(`[scan] ${who} is INFECTED: copied to quarantine as ${key}. The legacy local file is kept, stays blocked by the saved verdict and must be handled by hand.`);
+      else console.error(`[scan] ${who} is INFECTED: quarantined as ${key}, but the original could NOT be removed. It stays blocked by the saved verdict and must be removed by hand.`);
+      return originalRemoved;
+    } catch (err) {
+      console.error(`[scan] ${who} is INFECTED but could NOT be quarantined (${err.cause || err.code}). The original is kept, stays blocked by the saved verdict and must be handled by hand.`);
+      return false;
+    }
   }
   const name = path.basename(document.storageKey);
   const target = path.join(QUARANTINE_DIR, name);
@@ -483,7 +498,7 @@ async function attemptScan(documentId, { scanner, streamScanner, health, clock =
     } else if (status === SCAN.ERROR && document.scanStatus !== SCAN.ERROR) {
       console.warn(`[scan] document ${documentId} (request ${document.serviceRequestId}) could not be scanned for now: ${detail}. It stays unusable and will be retried.`);
     }
-    if (status === SCAN.INFECTED) quarantineFile(document, file);
+    if (status === SCAN.INFECTED) await quarantineFile(document, file, { adapter, signature: detail });
     // A clean scan alone authorizes automatic sharing with the Bitrix Deal (deal-document-auto-share.js). Post-commit, best-effort, silent while its switch is off.
     if (status === SCAN.CLEAN) await require('../bitrix/deal-document-auto-share').afterScanClean(documentId);
   }

@@ -35,14 +35,14 @@ function createS3Adapter({ config, client, uploader, fallbackClient }) {
   const Bucket = config.bucket;
   const hasFallback = Boolean(config.readFallback);
 
-  async function upload(key, body, { contentType, maxBytes } = {}) {
+  async function upload(key, body, { contentType, maxBytes, metadata } = {}) {
     assertSafeKey(key);
     const meter = createMeter(maxBytes);
     const source = Buffer.isBuffer(body) ? Readable.from([body]) : body;
     source.on('error', (err) => meter.destroy(err));
     const metered = source.pipe(meter);
     try {
-      const params = { Bucket, Key: key, Body: metered, ServerSideEncryption: 'AES256', ...(contentType && { ContentType: contentType }) };
+      const params = { Bucket, Key: key, Body: metered, ServerSideEncryption: 'AES256', ...(contentType && { ContentType: contentType }), ...(metadata && { Metadata: metadata }) };
       let result;
       if (uploader) {
         result = await uploader(getClient(), params);

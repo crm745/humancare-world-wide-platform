@@ -24,6 +24,22 @@ const { prisma } = require('./db/prisma');
 const { createJobRunner } = require('./jobs/job-runner');
 const { jobs } = require('./jobs');
 
+// The same rule as the API (server.js): in production the document storage must be S3 and fully configured.
+if (process.env.NODE_ENV === 'production') {
+  try {
+    require('./storage').getStorage();
+  } catch (err) {
+    console.error(`Document storage is not configured: ${err.message}`);
+    process.exit(1);
+  }
+  // Without a quarantine bucket infected files are still refused or kept blocked, so this is a loud warning rather than a stop.
+  try {
+    require('./storage/config').readQuarantineConfig();
+  } catch (err) {
+    console.error(`[ALERT] The S3 quarantine is not configured: ${err.message}`);
+  }
+}
+
 const runner = createJobRunner(jobs);
 let shuttingDown = false;
 
