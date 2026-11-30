@@ -46,6 +46,13 @@ try {
 // A bad Commercial Deal switch only disables that service: alerted, never fatal.
 require('./modules/bitrix/deal-services').reportCommercialDealConfiguration();
 
+// Without these settings every Admin sign-in and session refresh answers 500 (it fails closed). Only the Admin Portal is affected, so
+// this is alerted, never fatal: the patient and corporate API keeps running.
+if (process.env.NODE_ENV === 'production') {
+  const problems = require('./modules/admin/auth/admin-origin.middleware').adminSignInConfigProblems(process.env);
+  if (problems.length) console.error(`[ALERT] Admin sign-in is not configured: ${problems.join('; ')}`);
+}
+
 // Per-device sessions need the regenerated Prisma client: production refuses to start without it; development warns and keeps issuing legacy tokens.
 try {
   require('./modules/auth/session.service').assertSessionsReady(process.env);
