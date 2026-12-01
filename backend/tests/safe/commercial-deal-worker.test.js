@@ -19,9 +19,16 @@ const S = 'commercialair_stretcher';
 const W = 'commercialair_wheelchair';
 const S_FLAG = 'BITRIX_COMMERCIAL_STRETCHER_DEAL_ENABLED';
 const W_FLAG = 'BITRIX_COMMERCIAL_WHEELCHAIR_DEAL_ENABLED';
+const CUTOFF_VAR = 'BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM';
 // Unless a test says otherwise this is explicitly configured production with real patient names: the NORMAL (non-E2E) behaviour, many events at once. The E2E rules
 // (one run, one record) are in commercial-e2e-identity.test.js.
-const NORMAL_PRODUCTION = { NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@db.invalid:3306/humancare_prod' };
+// The Stretcher activation cutoff (commercial-stretcher-cutoff.js) is set here, well before every fixture's default createdAt (2029-01-01), so existing
+// tests that are not about the cutoff itself keep exercising "a Stretcher request is eligible" unchanged. The cutoff's own rules are in the dedicated
+// 'the Commercial Stretcher activation cutoff' describe block below.
+const NORMAL_PRODUCTION = {
+  NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@db.invalid:3306/humancare_prod',
+  BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM: '2020-01-01T00:00:00.000Z',
+};
 const BASE = { BITRIX_SYNC_ENABLED: 'true', BITRIX_DEAL_PROFILE: 'actual', ...NORMAL_PRODUCTION };
 const PC_ON = { BITRIX_PRIVATE_CHARTER_DEAL_ENABLED: 'true', PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true' };
 const ALL_ON = { ...BASE, ...PC_ON, [S_FLAG]: 'true', [W_FLAG]: 'true' };
@@ -54,7 +61,9 @@ async function queryRaw(strings, ...values) {
   const limit = values[values.length - 1];
   const marker = sql.includes('? = 1 OR sr.patient_name LIKE ?'); // the Commercial statement only
   const oneRun = sql.includes('? = 1 OR BINARY sr.patient_name = ?'); // the Commercial statement's run-name condition
-  const profile = values[values.length - (marker ? 7 : 3)];
+  // The Commercial statement carries three more trailing parameters than before (the Stretcher activation cutoff: enforceCutoff, cutoff, cutoff), so
+  // every position counted from the end shifts by 3 for it; Private Charter's statement is unchanged.
+  const profile = values[values.length - (marker ? 10 : 3)];
   const closed = ['completed', 'cancelled'];
   return events.filter((e) => {
     const kase = cases.get(e.caseId);
@@ -64,8 +73,13 @@ async function queryRaw(strings, ...values) {
     if (!exempt && sql.includes("c.status NOT IN ('completed', 'cancelled')") && closed.includes(kase.status)) return false;
     if (!exempt && sql.includes("sr.status NOT IN ('completed', 'cancelled')") && closed.includes(request.status)) return false;
     if (sql.includes('sr.patient_name NOT LIKE ?') && request.patientName.startsWith('ZZ-SYNTHETIC')) return false;
-    if (marker && status !== 'ambiguous' && values[values.length - 5] !== 1 && !request.patientName.startsWith('E2E-TEST')) return false;
-    if (oneRun && values[values.length - 3] !== 1 && request.patientName !== values[values.length - 2]) return false; // exact, as BINARY compares
+    if (marker && status !== 'ambiguous' && values[values.length - 8] !== 1 && !request.patientName.startsWith('E2E-TEST')) return false;
+    if (oneRun && values[values.length - 6] !== 1 && request.patientName !== values[values.length - 5]) return false; // exact, as BINARY compares
+    if (marker && status !== 'ambiguous') {
+      const enforceCutoff = values[values.length - 4];
+      const cutoff = values[values.length - 3]; // bound twice (values.length - 3 and values.length - 2); same value
+      if (enforceCutoff === 1 && (!(cutoff instanceof Date) || new Date(request.createdAt).getTime() < cutoff.getTime())) return false;
+    }
     if (sql.includes("sr.review_status = 'approved'") && status === 'pending' && request.reviewStatus !== 'approved') return false;
     return !String(e.lastError || '').startsWith(realStore.MANUAL_REVIEW_PREFIX);
   }).slice(0, limit).map((e) => ({ id: BigInt(e.id) }));
@@ -216,11 +230,13 @@ describe('which services are served', () => {
 
 // ---- the backlog -----------------------------------------------------------------------------------------------------------------------------
 describe('the Commercial backlog', () => {
-  test('an old pending request is still offered, and the statement has no date condition', async () => {
-    add(2, S, { createdAt: new Date('2019-01-01') });
+  test('an old pending Wheelchair request is still offered: age is never a reason, and the cutoff clause is always inert for it', async () => {
+    add(3, W, { createdAt: new Date('2019-01-01') });
     await run();
-    expect(sentReferences()).toEqual([refOf(2)]);
-    expect(queries.find((q) => q.values.includes(S)).sql).not.toMatch(/created_at/);
+    expect(sentReferences()).toEqual([refOf(3)]);
+    // The candidate statement is shared with Stretcher (so it always carries the cutoff clause), but Wheelchair's own value for it (enforceCutoff) is
+    // always 0, whatever BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM is set to: the clause can never block a Wheelchair event.
+    expect(queries.find((q) => q.values.includes(W)).values.slice(-4, -1)).toEqual([0, null, null]);
   });
 
   const CLOSED = [
@@ -289,7 +305,9 @@ describe('the Commercial backlog', () => {
       expect(sql).toContain(part);
     }
     expect(sql).not.toContain('review_status');
-    expect(values).toEqual(['bitrix.deal.create', 'case', 'pending', W, 'manual_review_required%', 'actual', 'ZZ-SYNTHETIC%', 0, 'E2E-TEST%', 0, null, 5]);
+    // Last three before the limit are the Stretcher activation cutoff (enforceCutoff, cutoff, cutoff); 0/null/null here because productionData defaults
+    // to false and serviceKey is Wheelchair, so the cutoff is never enforced by this call regardless of what is configured.
+    expect(values).toEqual(['bitrix.deal.create', 'case', 'pending', W, 'manual_review_required%', 'actual', 'ZZ-SYNTHETIC%', 0, 'E2E-TEST%', 0, null, 0, null, null, 5]);
   });
 
   test.each([
@@ -307,6 +325,74 @@ describe('the Commercial backlog', () => {
     expect(api.findDealsByReference).not.toHaveBeenCalled();
     expect(store.markExternalCallStarted).not.toHaveBeenCalled();
     expect(store.writeResult).not.toHaveBeenCalled();
+  });
+});
+
+// ---- the Commercial Stretcher activation cutoff (Stretcher only; Wheelchair and Private Charter are unaffected) -------------------------------
+describe('the Commercial Stretcher activation cutoff', () => {
+  const noCutoff = { ...ALL_ON, [CUTOFF_VAR]: undefined };
+
+  test('missing cutoff: a production-data Stretcher pending event fails closed; Wheelchair is unaffected', async () => {
+    add(2, S); add(3, W);
+    expect(await run(noCutoff)).toEqual({ active: true, claimed: 1 });
+    expect(claimedIds()).toEqual([3]); // the Stretcher event is never even claimed: the candidate query already excludes it
+    expect(sentReferences()).toEqual([refOf(3)]);
+    expect(eventOf(2)).toMatchObject({ status: 'pending', attempts: 0, lastError: null, callStartedAt: null });
+  });
+
+  test('an invalid cutoff value (not an exact ISO UTC instant with milliseconds) fails closed the same as a missing one', async () => {
+    add(2, S);
+    await run({ ...ALL_ON, [CUTOFF_VAR]: '2020-01-01' }); // no time of day: rejected by the exact format
+    expect(api.createDeal).not.toHaveBeenCalled();
+    expect(eventOf(2)).toMatchObject({ status: 'pending', attempts: 0 });
+  });
+
+  test('a request created before the cutoff is not offered; the same request on/after the cutoff is offered', async () => {
+    const env = { ...ALL_ON, [CUTOFF_VAR]: '2025-06-01T00:00:00.000Z' };
+    add(2, S, { createdAt: new Date('2025-05-31T23:59:59.999Z') });
+    expect(await run(env)).toEqual({ active: true, claimed: 0 }); // never even claimed: the candidate query already excludes it
+    expect(api.createDeal).not.toHaveBeenCalled();
+    expect(eventOf(2)).toMatchObject({ status: 'pending', attempts: 0 });
+
+    events = []; cases = new Map();
+    add(2, S, { createdAt: new Date('2025-06-01T00:00:00.000Z') }); // exactly the cutoff instant: on/after, so eligible
+    await run(env);
+    expect(sentReferences()).toEqual([refOf(2)]);
+  });
+
+  test('an ambiguous Stretcher event is still looked up and reconciled, cutoff configured or not', async () => {
+    add(2, S, { status: 'ambiguous', callStartedAt: 1, createdAt: new Date('2000-01-01') });
+    api.findDealsByReference.mockImplementation(async (reference) => ({ status: 'single', dealIds: [`90${reference.slice(3)}`], stageId: 'NEW' }));
+    await run(noCutoff);
+    expect(eventOf(2).status).toBe('completed');
+    expect(cases.get(2).link.bitrixDealId).toBe('902');
+    expect(api.createDeal).not.toHaveBeenCalled();
+  });
+
+  test('outside production-data mode the cutoff is never enforced, missing or not: the existing E2E-TEST rules are unchanged', async () => {
+    add(2, S, { patientName: 'E2E-TEST RUN-20261127-001', createdAt: new Date('2000-01-01') });
+    const dev = { ...BASE, [S_FLAG]: 'true', NODE_ENV: undefined, BITRIX_PRODUCTION_DATA_ENABLED: undefined, DATABASE_URL: undefined, [CUTOFF_VAR]: undefined, BITRIX_COMMERCIAL_E2E_RUN_ID: 'RUN-20261127-001' };
+    await run(dev);
+    expect(sentReferences()).toEqual([refOf(2)]);
+  });
+
+  test('the scoped (single-event dispatch) candidate statement carries the same cutoff clause and parameters as the normal one', async () => {
+    const db = { $queryRawUnsafe: jest.fn(async () => []) };
+    await realStore.findCandidateIds(db, 'pending', 5, { caseIds: [2], eventIds: [2] }, 'actual', S, true, null, [], { [CUTOFF_VAR]: '2025-06-01T00:00:00.000Z' });
+    const [sql, ...values] = db.$queryRawUnsafe.mock.calls[0];
+    expect(sql).toContain("AND (o.status = 'ambiguous' OR ? = 0 OR (? IS NOT NULL AND sr.created_at >= ?))");
+    expect(values.slice(11, 14)).toEqual([1, new Date('2025-06-01T00:00:00.000Z'), new Date('2025-06-01T00:00:00.000Z')]);
+  });
+
+  test('createFlow revalidates the cutoff before crm.deal.add even if an ineligible event is somehow claimed (defence in depth)', async () => {
+    add(2, S, { createdAt: new Date('2000-01-01') }); // older than any cutoff that will be configured
+    store.findCandidateIds = jest.fn(async (_db, status, _limit, _scope, _profile, serviceKey) => (status === 'pending' && serviceKey === S ? [2] : []));
+    expect(await run({ ...ALL_ON, [CUTOFF_VAR]: '2025-06-01T00:00:00.000Z' })).toEqual({ active: true, claimed: 1 });
+    expect(api.createDeal).not.toHaveBeenCalled();
+    expect(store.markExternalCallStarted).not.toHaveBeenCalled();
+    // Claimed (the lease is taken) but nothing is sent or written: the event is left as it is, so it returns to pending once the lease expires.
+    expect(eventOf(2)).toMatchObject({ status: 'processing', attempts: 1 });
+    expect(log.warn.mock.calls.some((c) => c[0].includes('commercial_stretcher'))).toBe(true);
   });
 });
 
@@ -523,7 +609,10 @@ describe('Commercial reconciliation', () => {
 // ---- the E2E-TEST marker for Commercial Deal creation --------------------------------------------------------------------------------------
 describe('Commercial Deal creation outside explicitly configured production needs the E2E-TEST marker', () => {
   const REAL = 'Asha Rao';
-  const PRODUCTION = { NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@db.invalid:3306/humancare_prod' };
+  const PRODUCTION = {
+    NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@db.invalid:3306/humancare_prod',
+    BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM: '2020-01-01T00:00:00.000Z',
+  };
   const real = (id, key, over = {}) => add(id, key, { patientName: REAL, ...over });
   // A development environment (no production settings) with the server-side identity of one E2E run, and the record that carries it.
   const RUN_NAME = 'E2E-TEST RUN-20261127-001';
@@ -614,10 +703,10 @@ describe('Commercial Deal creation outside explicitly configured production need
     await inDevelopment();
     const development = queries.find((q) => q.values.includes(S));
     expect(development.sql).toContain('(? = 1 OR BINARY sr.patient_name = ?)');
-    expect(development.values.slice(-3, -1)).toEqual([0, RUN_NAME]);
+    expect(development.values.slice(-6, -4)).toEqual([0, RUN_NAME]);
     queries.length = 0;
     await run({ ...ALL_ON, ...PRODUCTION });
-    expect(queries.find((q) => q.values.includes(S)).values.slice(-3, -1)).toEqual([1, null]);
+    expect(queries.find((q) => q.values.includes(S)).values.slice(-6, -4)).toEqual([1, null]);
   });
 
   test('Private Charter creation is unchanged', async () => {

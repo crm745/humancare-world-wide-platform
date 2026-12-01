@@ -13,6 +13,7 @@ const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constant
 const { DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, dealRecoveryIdempotencyKey } = require('./deal-outbox');
 const { isCommercialDealKey } = require('./bitrix-config');
 const { TEST_MARKER } = require('../../common/safety/test-data-marker');
+const { activationCutoff, SERVICE_KEY: STRETCHER_SERVICE_KEY } = require('./commercial-stretcher-cutoff');
 
 // A manual-review marker, in last_error (the status vocabulary is fixed by M6, so "ambiguous" stays the status).
 const MANUAL_REVIEW_PREFIX = 'manual_review_required';
@@ -24,8 +25,8 @@ const SYNTHETIC_IDENTITY_PREFIX = 'ZZ-SYNTHETIC';
 const LIVE_TARGET_SERVICE_KEY = 'commercialair_stretcher';
 const MAX_LIVE_TARGETS = 3;
 
-// Why a Commercial Deal event must not be CREATED in Bitrix24, as a short code, or null when it may be. Age is never a reason: a pending event stays
-// eligible however old it is. Test records follow the rule above (matched without regard to case, as the database's LIKE does).
+// Why a Commercial Deal event must not be CREATED in Bitrix24, as a short code, or null when it may be. In production-data mode, new Commercial
+// Stretcher creation is additionally restricted to requests created on/after BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM. Test records follow the rule above.
 // findCandidateIds applies the same rules in SQL; the worker and the recovery repeat them with this on the loaded rows.
 // `allowClosed` is for work that cannot create a Deal (looking up an ambiguous creation, adopting an existing Deal): a closed Case or request is then
 // not a reason. Every other rule still applies.
@@ -108,7 +109,10 @@ const SCOPED_CANDIDATES_SQL = `
 // for an E2E-TEST record, so that other records do not fill the batch; the worker checks the exact marker again before the call.
 // And unless `productionData`, only the record of the CURRENT E2E run is offered, whatever the status: `runName` is the exact patient name made from the
 // server-side run id (commercial-e2e-identity.js), null without one (then nothing is offered: `= NULL` matches no row). BINARY: exact, not case-insensitive.
-async function findCommercialCandidateIds(db, status, limit, profile, serviceKey, productionData, runName) {
+async function findCommercialCandidateIds(db, status, limit, profile, serviceKey, productionData, runName, env) {
+  const enforceCutoff = productionData && serviceKey === STRETCHER_SERVICE_KEY ? 1 : 0;
+  const cutoffValue = enforceCutoff ? activationCutoff(env) : null;
+  const cutoff = cutoffValue ? new Date(cutoffValue) : null;
   const rows = await db.$queryRaw`
     SELECT o.id AS id
     FROM integration_outbox o
@@ -127,6 +131,7 @@ async function findCommercialCandidateIds(db, status, limit, profile, serviceKey
       AND sr.patient_name NOT LIKE ${`${SYNTHETIC_IDENTITY_PREFIX}%`}
       AND (o.status = 'ambiguous' OR ${productionData ? 1 : 0} = 1 OR sr.patient_name LIKE ${`${TEST_MARKER}%`})
       AND (${productionData ? 1 : 0} = 1 OR BINARY sr.patient_name = ${runName})
+      AND (o.status = 'ambiguous' OR ${enforceCutoff} = 0 OR (${cutoff} IS NOT NULL AND sr.created_at >= ${cutoff}))
     ORDER BY o.id
     LIMIT ${limit}`;
   return rows.map((row) => Number(row.id));
@@ -152,18 +157,22 @@ const COMMERCIAL_SCOPED_CANDIDATES_SQL = `
       AND sr.patient_name NOT LIKE ?
       AND (o.status = 'ambiguous' OR ? = 1 OR sr.patient_name LIKE ?)
       AND (? = 1 OR BINARY sr.patient_name = ?)
+      AND (o.status = 'ambiguous' OR ? = 0 OR (? IS NOT NULL AND sr.created_at >= ?))
       AND o.case_id IN (%CASES%)
       AND o.id IN (%EVENTS%)
     ORDER BY o.id
     LIMIT ?`;
 
-async function findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName) {
+async function findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName, env) {
+  const enforceCutoff = productionData && serviceKey === STRETCHER_SERVICE_KEY ? 1 : 0;
+  const cutoffValue = enforceCutoff ? activationCutoff(env) : null;
+  const cutoff = cutoffValue ? new Date(cutoffValue) : null;
   const caseIds = normalizeCaseIds(scope.caseIds);
   const eventIds = normalizeEventIds(scope.eventIds, caseIds);
   if (!caseIds || !eventIds) return []; // never a whole service, and never a whole Case
   const rows = await db.$queryRawUnsafe(
     COMMERCIAL_SCOPED_CANDIDATES_SQL.replace('%CASES%', marks(caseIds)).replace('%EVENTS%', marks(eventIds)),
-    DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, status, serviceKey, `${MANUAL_REVIEW_PREFIX}%`, profile, `${SYNTHETIC_IDENTITY_PREFIX}%`, productionData ? 1 : 0, `${TEST_MARKER}%`, productionData ? 1 : 0, runName, ...caseIds, ...eventIds, limit,
+    DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, status, serviceKey, `${MANUAL_REVIEW_PREFIX}%`, profile, `${SYNTHETIC_IDENTITY_PREFIX}%`, productionData ? 1 : 0, `${TEST_MARKER}%`, productionData ? 1 : 0, runName, enforceCutoff, cutoff, cutoff, ...caseIds, ...eventIds, limit,
   );
   return rows.map((row) => Number(row.id));
 }
@@ -223,11 +232,11 @@ async function findLiveTargetCandidateIds(db, status, limit, profile, serviceKey
 
 // `serviceKey` names the ONE Deal service whose events are wanted (default Private Charter). A key with no Deal service gets nothing.
 // `productionData` and `runName` matter to Commercial only; they default to false and null (marker required, and no run: nothing is offered).
-async function findCandidateIds(db, status, limit, scope, profile = null, serviceKey = PRIVATE_CHARTER_KEY, productionData = false, runName = null, targets = []) {
+async function findCandidateIds(db, status, limit, scope, profile = null, serviceKey = PRIVATE_CHARTER_KEY, productionData = false, runName = null, targets = [], env = process.env) {
   if (serviceKey !== PRIVATE_CHARTER_KEY) {
     if (!isCommercialDealKey(serviceKey)) return [];
-    if (scope) return findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName);
-    const ids = await findCommercialCandidateIds(db, status, limit, profile, serviceKey, productionData, runName);
+    if (scope) return findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName, env);
+    const ids = await findCommercialCandidateIds(db, status, limit, profile, serviceKey, productionData, runName, env);
     if (serviceKey !== LIVE_TARGET_SERVICE_KEY || productionData) return ids;
     const liveIds = await findLiveTargetCandidateIds(db, status, limit, profile, serviceKey, targets);
     if (!liveIds.length) return ids;

@@ -35,6 +35,7 @@ const { dealServiceFor, dealServiceStatus } = require('./deal-services');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { assertDealEligible, assertDealCreationAllowed } = require('./deal-outbox');
 const { testMarkerProblem, isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
+const { cutoffProblem, SERVICE_KEY: STRETCHER_SERVICE_KEY } = require('./commercial-stretcher-cutoff');
 const { liveTargets, isLiveTarget } = require('../../common/safety/commercial-live-targets');
 const { DealMappingError } = require('./bitrix-deal');
 const { resolveProfile, eventProfileProblem, activeProfileName, referenceFieldOf, PROFILE_TEST, PROFILE_ACTUAL } = require('./bitrix-profiles');
@@ -248,6 +249,15 @@ async function revalidateLiveTargetBeforeCall(ctx, claim, initialCase, initialRe
 async function createFlow(ctx, claim, caseRecord) {
   const request = caseRecord.serviceRequest;
   const liveTarget = isCommercialDealKey(claim.serviceKey) && isLiveTarget(request, ctx.env);
+  // Production-data Stretcher creation is fail-closed until an explicit UTC activation cutoff is configured.
+  // This is inside createFlow only: ambiguous events continue through reconcileFlow (lookup/adoption only).
+  if (claim.serviceKey === STRETCHER_SERVICE_KEY && isProductionDataEnvironment(ctx.env)) {
+    const cutoffRefusal = cutoffProblem(request, ctx.env);
+    if (cutoffRefusal) {
+      ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (${cutoffRefusal}).`);
+      return false;
+    }
+  }
   // Outside explicitly configured production only E2E-TEST records (or an allowlisted live Stretcher target) may become a Commercial Deal (the portal is shared). Nothing is sent or written.
   if (isCommercialDealKey(claim.serviceKey) && testMarkerProblem(request.patientName, ctx.env) && !liveTarget) {
     ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (test_marker_required).`);
@@ -458,7 +468,7 @@ async function serveService(ctx, { serviceKey, profileName }, counters) {
     const targets = !ctx.scope && serviceKey === LIVE_TARGET_SERVICE_KEY ? liveTargets(ctx.env) : undefined;
     const ids = await ctx.store.findCandidateIds(
       ctx.prisma, fromStatus, BATCH_SIZE, ctx.scope, profileName, serviceKey,
-      isProductionDataEnvironment(ctx.env), expectedPatientName(ctx.env), targets,
+      isProductionDataEnvironment(ctx.env), expectedPatientName(ctx.env), targets, ctx.env,
     );
     for (const id of ids) {
       if (isCommercialDealKey(serviceKey) && fromStatus === 'ambiguous' && lookupFailures >= MAX_CONSECUTIVE_LOOKUP_FAILURES) {

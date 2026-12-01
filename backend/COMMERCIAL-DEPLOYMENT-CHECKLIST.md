@@ -74,6 +74,10 @@ Names only. Real values go in the deployment secret store or the server's enviro
 - [ ] The backlog has been reviewed before a Deal switch is turned on. Commercial Deal events are recorded when a request is saved even while the switch is off, and the waiting ones are sent afterwards.
 - [ ] Automatic quotation detection is planned with **both** `STAGE_SYNC` and `QUOTATION` on: detection happens while inbound Deal events are processed.
 - [ ] The start-up log shows no `[ALERT] Bitrix24 ... configuration` line. A bad Commercial setting disables that service or capability without stopping the process.
+- [ ] `BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM`: Stretcher only. In production-data mode, a NEW Stretcher Deal is created only for a request whose
+  `created_at` is on/after this exact UTC instant (`YYYY-MM-DDTHH:mm:ss.sssZ`). Missing or invalid FAILS CLOSED (no new Stretcher Deal is created);
+  an already-ambiguous event is still looked up/reconciled regardless. Do not set it until the business owner has confirmed the exact activation
+  time, and confirm every request that must stay untouched has an earlier `created_at`.
 
 ### Quotation configuration
 
