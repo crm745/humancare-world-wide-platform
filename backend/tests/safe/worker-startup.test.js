@@ -59,6 +59,8 @@ describe('startWorker', () => {
         throw Object.assign(new Error(SECRET_MSG), {
           name: 'PrismaClientInitializationError',
           errorCode: 'P1001',
+          clientVersion: '6.19.3',
+          cause: Object.assign(new Error(SECRET_MSG), { name: 'Error', code: 'ECONNREFUSED' }),
         });
       }),
       $disconnect: jest.fn(async () => {}),
@@ -80,7 +82,11 @@ describe('startWorker', () => {
     expect(prismaClient.$disconnect).toHaveBeenCalledTimes(1);
     expect(exit).toHaveBeenCalledWith(1);
     expect(logger.error).toHaveBeenCalledWith('[worker] Initial database connection failed: P1001 (prisma-initialization)');
+    expect(logger.warn).toHaveBeenCalledWith(
+      '[prisma-diag] category=prisma-initialization class=PrismaClientInitializationError code=P1001 clientVersion=6.19.3 causeClass=Error causeCode=ECONNREFUSED'
+    );
     expect(JSON.stringify(logger.error.mock.calls)).not.toMatch(/s3cr3tPass|mysql:|prod-rds|JohnDoe/i);
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toMatch(/s3cr3tPass|mysql:|prod-rds|JohnDoe/i);
   });
 
   test('handles unknown error codes safely and still exits(1) if $disconnect rejects', async () => {

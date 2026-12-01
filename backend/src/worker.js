@@ -4,7 +4,12 @@
 // reports from backend/uploads. Run exactly one worker — the retry has no claim on a row,
 // so two workers could create the same Bitrix lead twice.
 //
-const { createJobRunner, safeErrorCode, safeErrorCategory } = require('./jobs/job-runner');
+const {
+  createJobRunner,
+  safeErrorCode,
+  safeErrorCategory,
+  formatPrismaDiagnostics,
+} = require('./jobs/job-runner');
 
 const DEFAULT_INIT_FAILURE_THRESHOLD = 5;
 const MIN_INIT_FAILURE_THRESHOLD = 3;
@@ -58,6 +63,9 @@ async function startWorker({ prismaClient, runner, jobsList, logger = console, e
     await prismaClient.$connect();
   } catch (err) {
     logger.error(`[worker] Initial database connection failed: ${formatSafeError(err)}`);
+    if (safeErrorCategory(err)) {
+      logger.warn(formatPrismaDiagnostics(err));
+    }
     await Promise.resolve(prismaClient.$disconnect()).catch(() => undefined);
     exit(1);
     return false;
