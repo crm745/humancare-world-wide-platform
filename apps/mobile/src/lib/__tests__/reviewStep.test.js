@@ -18,7 +18,7 @@ const t = (key, values) => {
 
 // A full draft, with a recognisable value in every field.
 const FULL = {
-  service: 'air', name: 'Ananya Sharma', age: '34', gender: 'Female', cc: '+91', phone: '9876543210', country: 'India',
+  service: 'air', name: 'Ananya Sharma', age: '34', gender: 'Female', patientRelationship: 'Self', destCountry: 'United Arab Emirates', destCountryIso: 'AE', cc: '+91', phone: '9876543210', country: 'India',
   location: 'City General Hospital, Andheri West, Mumbai, Maharashtra, India', dest: 'Sunrise Heart Institute, Baner, Pune, Maharashtra, India',
   date: '2026-11-15', urgency: 'urgent_24h', desc: 'Post-operative cardiac patient needing monitoring during the transfer.',
   care: ['care_stable'], mobility: 'wheelchair', equipOxygen: true, oxygenLpm: '4', equipCardiac: true, equipVentilator: false,
@@ -109,7 +109,7 @@ describe('empty fields and empty sections are hidden', () => {
     expect(reviewView({ ...base, age: '0' }, svc('ground'), t).patient.fields.find((f) => f.key === 'age')).toMatchObject({ value: '0' });
   });
   test('a whole section is hidden when everything in it is empty', () => {
-    const v = reviewView({ ...base, location: '', dest: '', date: '', urgency: '', desc: '', care: [], mobility: '', equipOxygen: false, equipCardiac: false }, svc('ground'), t);
+    const v = reviewView({ ...base, location: '', dest: '', destCountry: '', destCountryIso: '', date: '', urgency: '', desc: '', care: [], mobility: '', equipOxygen: false, equipCardiac: false }, svc('ground'), t);
     expect(v.show.trip).toBe(false);
     expect(v.show.medical).toBe(false);
     expect(v.show.documents).toBe(false);
@@ -205,6 +205,8 @@ describe('every service shows every field its form collects', () => {
     transferScope: (v) => v.patient.fields.some((f) => f.key === 'scope' && f.value === 'Domestic'),
     transportMode: (v) => v.patient.fields.some((f) => f.key === 'mode' && f.value === 'Private Charter'),
     relation: (v) => v.patient.fields.some((f) => f.key === 'relation'),
+    patientRelationship: (v) => v.patient.fields.some((f) => f.key === 'relationship' && f.value === 'Self'),
+    destCountry: (v) => v.trip.rows.some((r) => r.key === 'destinationCountry' && r.value === 'United Arab Emirates'),
     deathPlace: (v) => v.patient.fields.some((f) => f.key === 'deathPlace' && f.value === FULL.deathPlace),
     deathDate: (v) => v.patient.fields.some((f) => f.key === 'deathDate' && f.value === '01 Oct 2026'),
     // Corporate Medical Solutions: the company and the employee count are patient details; the programmes and the two requirements are medical ones
@@ -332,7 +334,11 @@ describe('Edit and Change go to the right step; Submit is unchanged', () => {
     // pending state: Review tells the person about the refusal and keeps the unconfirmed card (requestUnknownState.test.js).
     // Re-recorded for the localization pass: the one toast of this block ("Upload at least one document ...") now reads t('req_err_need_doc') and the error toast reads errorText(err, t) (lib/errorText.js: the app's own errors in the person's language); nothing else in the block changed.
     // Re-recorded for the server-error localization (M1): the field errors of a refusal are read with fieldErrorsFromError(err, t), so a refused field is shown in the person's language when the server sent its stable code (lib/serverErrors.js); the English text stays the fallback. Nothing else in the block changed.
-    expect(crypto.createHash('sha256').update(review.slice(a, b)).digest('hex')).toBe('be0880e81903d542899cbce190c1cfccef80dbcbf225402ae63d499b2cfefba0');
+    // Re-recorded for Relationship to Patient (Phase 2): the only change to this block is one line in the generic body, `...(isGroundService(d.service) ? patientRelationshipPayload(d) : {})`, right after
+    // `patientGender` (checked in patientRelationship.test.js). Private Charter, Commercial Airline and every other service's body and branch are untouched.
+    // Re-recorded for Destination Country: the only change to this block is one line in the generic body, `...(isGroundService(d.service) ? destinationCountryPayload(d, 'ground') : {})`, right after
+    // `country`. Private Charter, Commercial Airline and every other service's body and branch are untouched.
+    expect(crypto.createHash('sha256').update(review.slice(a, b)).digest('hex')).toBe('2a305d75efc9c02af5a6496a478f29fc4f070a479ff0b0f645225d2c2e16e910');
   });
   test('the payload bodies are still there', () => {
     expect(review).toContain('buildPrivateCharterPayload(charterDraft)');

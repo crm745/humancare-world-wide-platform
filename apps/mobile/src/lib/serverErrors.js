@@ -15,6 +15,8 @@ export const FIELD_LABEL_KEYS = Object.freeze({
   patientName: 'field_patient_name',
   patientAge: 'field_age',
   patientGender: 'field_gender',
+  patientRelationship: 'field_patient_relationship',
+  destinationCountry: 'field_destination_country',
   patientContact: 'field_contact_number',
   country: 'field_country',
   origin: 'field_location',

@@ -1,6 +1,8 @@
 import { dialOf, nameOf, pickNationality, pickPhoneCountry } from './phoneCountry';
 import { isTeleService } from './teleConsultation';
 import { isCorporateService } from './corporateMedical';
+import { asksPatientRelationship } from './patientRelationship';
+import { asksDestinationCountry } from './destinationCountry';
 
 // Pure rules of the New Request form (no React, no native modules), kept apart so they can be
 // unit-tested: which services are patient transport, what changing service keeps, and how the
@@ -79,6 +81,10 @@ export function draftForService(previous, service, initial) {
   return {
     ...previous,
     ...SERVICE_ONLY_FIELDS,
+    // Relationship to Patient belongs to the patient, not to one service: it is kept when the new service is one of the five that ask it, and cleared for any other.
+    patientRelationship: asksPatientRelationship(service) ? previous.patientRelationship || '' : '',
+    // Destination Country belongs to the trip of the three services that ask it: kept for them, cleared for any other.
+    ...(asksDestinationCountry(service) ? {} : { destCountry: '', destCountryIso: '' }),
     ...(careSetChanges ? { care: [] } : {}),
     // Commercial Air does not ask Patient mobility or the Ventilator: nothing typed for another service is carried into it.
     ...(isCommercialAirService(service) ? { mobility: '', equipVentilator: false } : {}),

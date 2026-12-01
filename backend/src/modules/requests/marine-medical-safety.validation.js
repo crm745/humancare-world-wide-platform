@@ -45,6 +45,8 @@
 // when its serviceKey is marine, its transfer_scope is a real scope AND the whole description parses (parseMarineDescription); anything else is a legacy generic
 // Marine request and keeps the generic path and display.
 const { parsePhoneNumberFromString } = require('libphonenumber-js');
+const { validatePatientRelationship } = require('./patient-relationship');
+const { validateDestinationCountryCode } = require('./destination-country');
 const { COUNTRIES } = require('../../common/constants/countries');
 const { oxygenLpmProblem, commercialAirCareLevelProblem, COMMERCIAL_AIR_CARE_LEVEL_KEYS } = require('../../common/constants/request.constants');
 
@@ -73,7 +75,7 @@ const OFFSET_MAX = 840;
 // of them and keeps the generic rules. (careLevel and equipOxygen are deliberately not markers: nothing says an older body could not carry them.)
 const STRUCTURED_MARKERS = ['serviceScope', 'originCity', 'destinationCity', 'medicalHistory'];
 const ALLOWED_FIELDS = new Set([
-  'serviceType', 'serviceKey', 'serviceScope', 'patientName', 'patientAge', 'patientGender', 'country', 'patientContact', 'originCity', 'destinationCity',
+  'serviceType', 'serviceKey', 'serviceScope', 'patientName', 'patientAge', 'patientGender', 'patientRelationship', 'country', 'destinationCountry', 'patientContact', 'originCity', 'destinationCity',
   'preferredDate', 'utcOffsetMinutes', 'careLevel', 'equipOxygen', 'equipOxygenLpm', 'medicalHistory',
 ]);
 
@@ -254,9 +256,16 @@ function validateMarineRequest(body, { now = new Date(), cities = {} } = {}) {
   const gender = typeof body.patientGender === 'string' ? GENDERS[body.patientGender.trim().toLowerCase()] : undefined;
   if (!gender) return { error: 'patientGender must be Male, Female or Other' };
 
+  // Relationship to Patient (optional: an older app build does not send it).
+  const relationship = validatePatientRelationship(body);
+  if (relationship.error) return { error: relationship.error };
+
   // The country arrives as its ISO code and is stored as its name.
   const countryCode = typeof body.country === 'string' ? body.country.trim().toUpperCase() : '';
   if (!/^[A-Z]{2}$/.test(countryCode) || !COUNTRY_NAME.has(countryCode)) return { error: 'country must be a two-letter ISO 3166-1 country code, for example "IN"' };
+  // Destination Country (optional: an older app build does not send it). The country rules above and the city rules below are not changed by it.
+  const destinationCountry = validateDestinationCountryCode(body);
+  if (destinationCountry.error) return { error: destinationCountry.error };
 
   const phone = typeof body.patientContact === 'string' && body.patientContact.trim().startsWith('+') ? parsePhoneNumberFromString(body.patientContact.trim()) : null;
   if (!phone || !phone.isValid()) return { error: 'patientContact must be a valid phone number with its country code' };
@@ -331,7 +340,9 @@ function validateMarineRequest(body, { now = new Date(), cities = {} } = {}) {
     patientName: name,
     patientAge: age,
     patientGender: gender,
+    patientRelationship: relationship.value, // null when none was sent
     country: COUNTRY_NAME.get(countryCode),
+    destinationCountry: destinationCountry.value, // the country's name; null when none was sent
     patientContact: phone.number,
     origin: originCity.text,
     patientLocation: originCity.text,

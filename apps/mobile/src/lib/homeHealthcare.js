@@ -1,6 +1,7 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { isValidMobileNumber, isValidName } from './validators';
 import { OXYGEN_LPM_MAX, parseOxygenLpm } from './requestForm';
+import { patientRelationshipPayload, patientRelationshipProblem } from './patientRelationship';
 
 // Pure rules of the Home Healthcare Services request (no React, no native modules), kept apart so they can be unit-tested: what is valid, what is sent,
 // how the server's composed description is read back, and how a NEW-format request is told from a legacy one.
@@ -109,6 +110,7 @@ export function homeStep1Problems(d, now = new Date()) {
   return [
     ['name', !isValidName(d.name)],
     ['age', !isValidHomeAge(d.age) || !GENDERS.includes(d.gender)],
+    ['patientRelationship', patientRelationshipProblem(d)],
     ['country', !d.country],
     ['phone', !isValidMobileNumber(d.phone, d.cc)],
     ['address', freeTextProblem(d.homeAddress, { required: true }) !== null],
@@ -145,6 +147,7 @@ export function buildHomePayload(draft, now = new Date()) {
     patientName: d.name,
     patientAge: Number(String(d.age).trim()),
     patientGender: d.gender,
+    ...patientRelationshipPayload(d),
     country: d.country,
     patientContact: contactNumber(d.cc, d.phone),
     homeAddress: d.homeAddress,

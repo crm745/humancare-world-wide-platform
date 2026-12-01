@@ -58,6 +58,8 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
     companyName,
     employeeCount,
     selectedProgrammes,
+    patientRelationship,
+    destinationCountry,
     mobility,
     equipOxygen,
     equipOxygenLpm,
@@ -112,6 +114,12 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
           ...(companyName !== undefined && { companyName: companyName || null }),
           ...(employeeCount !== undefined && { employeeCount: employeeCount ?? null }),
           ...(selectedProgrammes !== undefined && { selectedProgrammes: selectedProgrammes ?? Prisma.DbNull }),
+          // Relationship to Patient: Ground Ambulance, Teleconsultation, Home Healthcare, Medical Value Travel and Marine only (their validators always return the key, null when none was
+          // sent). It is left out for every other service, so its write is unchanged.
+          ...(patientRelationship !== undefined && { patientRelationship: patientRelationship || null }),
+          // Destination Country: Ground Ambulance, Medical Value Travel and Marine only (their validators always return the key, null when none was sent, otherwise the country's name).
+          // It is left out for every other service, so its write is unchanged.
+          ...(destinationCountry !== undefined && { destinationCountry: destinationCountry || null }),
           // Ground Ambulance no longer asks Patient mobility: an older app build may still send it (accepted, so it is not broken), but it is never stored for a
           // new Ground request. Requests already saved keep their value.
           mobility: isGroundKey(serviceKey) ? null : mobility || null,

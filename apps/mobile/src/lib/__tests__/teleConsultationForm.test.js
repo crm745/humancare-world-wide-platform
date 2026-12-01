@@ -22,11 +22,11 @@ const t = (key, values) => {
   const text = (i18n.EN && i18n.EN[key]) || key;
   return values ? text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, n) => (values[n] == null ? '' : String(values[n]))) : text;
 };
-const anchors = (source) => [...source.matchAll(/<Anchor id="(\w+)"/g)].map((m) => m[1]);
+const anchors = (source) => [...source.matchAll(/<Anchor id="(\w+)"|<(PatientRelationshipField)\b/g)].map((m) => m[1] || 'patientRelationship'); // the shared Relationship to Patient field renders its own Anchor
 const NOW = new Date(2026, 10, 16, 10, 0, 0); // 16 Nov 2026, local
 
 const draft = (extra = {}) => ({
-  service: 'tele', teleScope: 'international', teleType: 'house_call', name: 'Asha Nair', age: '61', gender: 'Female', country: 'India', countryIso: 'IN',
+  service: 'tele', teleScope: 'international', teleType: 'house_call', name: 'Asha Nair', age: '61', gender: 'Female', patientRelationship: 'Self', country: 'India', countryIso: 'IN',
   cc: '+91', phone: '9876543210', phoneCountry: 'IN', address: 'Flat 4B, Rose Villa\nMG Road, Pune 411001', desc: 'Fever and cough for three days.',
   allergies: 'Penicillin.', date: '2026-11-25', files: [], urgency: '', ...extra,
 });
@@ -84,7 +84,7 @@ describe('Step 1: Scope and Consultation Type', () => {
   });
   test('the page: Type, then (House Call only) Scope, Name, Age and Gender, Country, Contact, Current Address, with no trip or date fields', () => {
     const page = read('components/request/TeleStep1.js');
-    expect(anchors(page)).toEqual(['type', 'scope', 'name', 'age', 'country', 'phone', 'address']);
+    expect(anchors(page)).toEqual(['type', 'scope', 'name', 'age', 'patientRelationship', 'country', 'phone', 'address']);
     // the problems are listed in page order too, so the page scrolls to the first
     expect(T.teleStep1Problems(draft({ teleType: 'house_call' })).map(([id]) => id)).toEqual(anchors(page));
     expect(page).not.toMatch(/CityField|field_destination|field_location|DateField|field_preferred_date|urgency|ReportTiles|careLevel|CARE_LEVELS|equip/i);
@@ -229,6 +229,7 @@ describe('the submission payload', () => {
       patientName: 'Asha Nair',
       patientAge: 61,
       patientGender: 'Female',
+      patientRelationship: 'Self',
       country: 'India',
       patientContact: '+91 98765 43210',
       currentAddress: 'Flat 4B, Rose Villa\nMG Road, Pune 411001',
@@ -307,7 +308,7 @@ describe('the submission payload', () => {
     }
     // and only the fields the backend accepts
     expect(Object.keys(payload).sort()).toEqual([
-      'allergyDetails', 'consultationScope', 'consultationType', 'country', 'currentAddress', 'patientAge', 'patientContact', 'patientGender', 'patientName',
+      'allergyDetails', 'consultationScope', 'consultationType', 'country', 'currentAddress', 'patientAge', 'patientContact', 'patientGender', 'patientName', 'patientRelationship',
       'preferredDate', 'presentMedicalIssue', 'serviceKey', 'serviceType', 'utcOffsetMinutes',
     ]);
   });
@@ -326,7 +327,7 @@ describe('the review page', () => {
   test('a House Call shows Type, Scope, every patient detail and the complete address', () => {
     const v = reviewView(draft(), svc, t);
     expect(v.patient.fields.map((f) => [f.key, f.value])).toEqual([
-      ['type', 'House Call'], ['scope', 'International'], ['name', 'Asha Nair'], ['age', '61'], ['gender', 'Female'], ['country', 'India'],
+      ['type', 'House Call'], ['scope', 'International'], ['name', 'Asha Nair'], ['age', '61'], ['gender', 'Female'], ['relationship', 'Self'], ['country', 'India'],
       ['contact', '+91 98765 43210'], ['address', 'Flat 4B, Rose Villa\nMG Road, Pune 411001'],
     ]);
   });
@@ -334,7 +335,7 @@ describe('the review page', () => {
     for (const teleScope of ['', 'domestic']) {
       const v = reviewView(draft({ teleType: 'online', teleScope, date: '' }), svc, t);
       expect(v.patient.fields.map((f) => [f.key, f.value])).toEqual([
-        ['type', 'Online Consultation (Video/Audio)'], ['name', 'Asha Nair'], ['age', '61'], ['gender', 'Female'], ['country', 'India'],
+        ['type', 'Online Consultation (Video/Audio)'], ['name', 'Asha Nair'], ['age', '61'], ['gender', 'Female'], ['relationship', 'Self'], ['country', 'India'],
         ['contact', '+91 98765 43210'], ['address', 'Flat 4B, Rose Villa\nMG Road, Pune 411001'],
       ]);
     }
@@ -524,7 +525,10 @@ describe('isolation', () => {
     const step1 = read('app/request/step1.js');
     expect(step1).toContain('function GenericStep1() {');
     expect(step1).toContain('return isTeleService(draft.service) ? <TeleStep1 /> : <GenericStep1 />;');
-    expect(anchors(step1)).toEqual(['name', 'age', 'relation', 'deathPlace', 'deathDate', 'country', 'location', 'dest', 'phone', 'date', 'mortalTransfer']);
+    // The generic page (Ground Ambulance, Commercial Airline, Private Charter ...) gained exactly one thing: the Relationship to Patient field, drawn ONLY behind the exact Ground Ambulance key.
+    expect(anchors(step1)).toEqual(['name', 'age', 'relation', 'deathPlace', 'deathDate', 'patientRelationship', 'country', 'location', 'dest', 'phone', 'date', 'mortalTransfer']);
+    expect(step1).toContain('const ground = isGroundService(draft.service);');
+    expect(step1).toContain("{ground && <PatientRelationshipField attempted={attempted} serverError={serverError('patientRelationship')} />}");
     expect(anchors(read('app/request/step2.js'))).toEqual(['desc', 'travel', 'care', 'mobility', 'equipment', 'oxygenLpm', 'files', 'urgency']);
   });
   test('the shared date field is left as it is (the visit date has its own)', () => {

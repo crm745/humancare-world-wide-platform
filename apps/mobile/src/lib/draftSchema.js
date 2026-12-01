@@ -3,6 +3,7 @@
 // A draft holds ONLY the answers a person typed or chose in the request form, plus the step they were on. Everything else in the form's state is deliberately NOT here:
 // file picks (their uri/contents), sentRequest, uploaded, uploadErrors, changingService, and anything about authentication or the Phase 4 submission (keys, payloads).
 // The list below is a WHITELIST: a key that is not in it for the service is dropped, both when a draft is written and again when one is restored.
+import { PATIENT_RELATIONSHIPS } from './patientRelationship';
 export const DRAFT_VERSION = 1;
 export const DRAFT_STEPS = [1, 2, 3]; // Patient, Medical, Review
 
@@ -78,6 +79,9 @@ export const FIELD_VALIDATORS = {
   transferScope: oneOf(SCOPES),
   transportMode: oneOf(['private_charter', 'commercial_air_cargo', 'ground_transportation']),
   relation: oneOf(RELATIONS),
+  patientRelationship: oneOf(PATIENT_RELATIONSHIPS),
+  destCountry: text(SHORT),
+  destCountryIso: (value) => value === '' || (typeof value === 'string' && ISO.test(value)),
   deathPlace: text(SHORT),
   deathDate: isIsoDate,
   // Teleconsultation
@@ -117,13 +121,18 @@ const TRIP = ['location', 'dest', 'originCity', 'destCity'];
 const FAMILY_KEYS = {
   transport: [...PERSON, ...TRIP, 'care', 'airlineMode', 'desc', 'date', 'mobility', 'equipOxygen', 'equipCardiac', 'equipVentilator', 'oxygenLpm', 'urgency'],
   mortal: [...PERSON, ...TRIP, 'relation', 'deathPlace', 'deathDate', 'desc', 'date', 'transferScope', 'transportMode', 'urgency'],
-  home: [...PERSON, 'homeAddress', 'homeCaretakers', 'homeCareHours', 'homeCareLevel', 'homeOxygen', 'oxygenLpm', 'desc', 'date', 'urgency'],
-  tele: [...PERSON, 'teleScope', 'teleType', 'address', 'allergies', 'desc', 'date'],
-  marine: [...PERSON, ...TRIP, 'serviceScope', 'marineCare', 'marineOxygen', 'oxygenLpm', 'desc', 'date', 'urgency'],
-  medvalue: [...PERSON, ...TRIP, 'treatmentScope', 'specialty', 'otherSpecialty', 'desc', 'date', 'urgency'],
+  home: [...PERSON, 'patientRelationship', 'homeAddress', 'homeCaretakers', 'homeCareHours', 'homeCareLevel', 'homeOxygen', 'oxygenLpm', 'desc', 'date', 'urgency'],
+  tele: [...PERSON, 'patientRelationship', 'teleScope', 'teleType', 'address', 'allergies', 'desc', 'date'],
+  marine: [...PERSON, ...TRIP, 'patientRelationship', 'destCountry', 'destCountryIso', 'serviceScope', 'marineCare', 'marineOxygen', 'oxygenLpm', 'desc', 'date', 'urgency'],
+  medvalue: [...PERSON, ...TRIP, 'patientRelationship', 'destCountry', 'destCountryIso', 'treatmentScope', 'specialty', 'otherSpecialty', 'desc', 'date', 'urgency'],
   corporate: [...PERSON, 'corpCompany', 'corpEmployees', 'corpProgrammes', 'corpAny', 'corpSpecial', 'corpOfficeAddress', 'corpOfficeCountry', 'corpOfficeCountryIso'],
 };
-const FAMILY_OF = { air: 'transport', privatecharter: 'transport', commercialair: 'transport', ground: 'transport', mortal: 'mortal', homecare: 'home', tele: 'tele', marine: 'marine', medvalue: 'medvalue', corporate: 'corporate' };
+
+// Ground Ambulance is the one transport service that asks Relationship to Patient: it has its own list (the transport answers plus that one); Private Charter, Commercial Airline and the
+// older Air key keep the transport list exactly as it was.
+FAMILY_KEYS.ground = [...FAMILY_KEYS.transport, 'patientRelationship', 'destCountry', 'destCountryIso'];
+
+const FAMILY_OF = { air: 'transport', privatecharter: 'transport', commercialair: 'transport', ground: 'ground', mortal: 'mortal', homecare: 'home', tele: 'tele', marine: 'marine', medvalue: 'medvalue', corporate: 'corporate' };
 
 export const isDraftService = (service) => typeof service === 'string' && Object.prototype.hasOwnProperty.call(FAMILY_OF, service);
 export const draftKeysFor = (service) => (isDraftService(service) ? FAMILY_KEYS[FAMILY_OF[service]].slice() : []);

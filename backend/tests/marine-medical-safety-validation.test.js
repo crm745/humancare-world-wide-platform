@@ -54,8 +54,8 @@ describe('a complete valid request', () => {
     const { data, error } = run();
     expect(error).toBeUndefined();
     expect(data).toEqual({
-      serviceType: 'Marine Medical Safety', serviceKey: 'marine', transferScope: 'international', patientName: 'Asha Nair', patientAge: 61, patientGender: 'Female',
-      country: 'India', patientContact: '+919876543210', origin: MUMBAI.label, patientLocation: MUMBAI.label, destination: DUBAI.label, preferredDate: null,
+      serviceType: 'Marine Medical Safety', serviceKey: 'marine', transferScope: 'international', patientName: 'Asha Nair', patientAge: 61, patientGender: 'Female', patientRelationship: null,
+      country: 'India', destinationCountry: null, patientContact: '+919876543210', origin: MUMBAI.label, patientLocation: MUMBAI.label, destination: DUBAI.label, preferredDate: null,
       careLevel: null, equipOxygen: null, equipOxygenLpm: null, description: 'Marine Medical Safety v1 (history 0)',
       originGeonameId: 1, originCityName: 'Mumbai', originCountryCode: 'IN', originTimezone: 'Asia/Kolkata',
       destinationGeonameId: 3, destinationCityName: 'Dubai', destinationCountryCode: 'AE',

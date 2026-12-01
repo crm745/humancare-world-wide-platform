@@ -55,6 +55,10 @@ function toPatientRequest(request) {
   // Commercial Air oxygen flow rate: present only when one was saved, so every other service (Private Charter
   // included) returns exactly the fields it always did.
   if (request.equipOxygenLpm != null) out.equipOxygenLpm = request.equipOxygenLpm;
+  // Relationship to Patient: present only when one was saved (the five services that ask for it), so every other service and every older request keeps its exact fields.
+  if (request.patientRelationship != null) out.patientRelationship = request.patientRelationship;
+  // Destination Country: present only when one was saved (Ground, Medical Value Travel, Marine), so every other service and every older request keeps its exact fields.
+  if (request.destinationCountry != null) out.destinationCountry = request.destinationCountry;
   if ('case' in request) out.case = toPatientCase(request.case);
   if ('requestDocuments' in request) {
     out.requestDocuments = pickEach(request.requestDocuments, REQUEST_DOCUMENT_FIELDS);

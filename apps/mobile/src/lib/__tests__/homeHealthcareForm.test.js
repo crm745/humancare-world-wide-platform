@@ -27,14 +27,14 @@ const tIn = (lang) => (key, values) => {
   return values ? text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, n) => (values[n] == null ? '' : String(values[n]))) : text;
 };
 const t = tIn('EN');
-const anchors = (source) => [...source.matchAll(/<Anchor id="(\w+)"/g)].map((m) => m[1]);
+const anchors = (source) => [...source.matchAll(/<Anchor id="(\w+)"|<(PatientRelationshipField)\b/g)].map((m) => m[1] || 'patientRelationship'); // the shared Relationship to Patient field renders its own Anchor
 const wrong = (problems) => problems.filter(([, bad]) => bad).map(([id]) => id);
 const NOW = new Date(2026, 10, 17, 10, 0, 0); // 17 Nov 2026, local
 const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
 const family = '\u{1F468}‍\u{1F469}‍\u{1F467}';
 
 const draft = (extra = {}) => ({
-  service: 'homecare', name: 'Asha Nair', age: '61', gender: 'Female', country: 'India', countryIso: 'IN', cc: '+91', phone: '9876543210', phoneCountry: 'IN',
+  service: 'homecare', name: 'Asha Nair', age: '61', gender: 'Female', patientRelationship: 'Self', country: 'India', countryIso: 'IN', cc: '+91', phone: '9876543210', phoneCountry: 'IN',
   homeAddress: 'Flat 4B, Rose Villa\nMG Road, Pune 411001', date: '2026-11-20', homeCaretakers: [], homeCareHours: '', homeCareLevel: '', homeOxygen: '', oxygenLpm: '',
   desc: '', files: [], ...extra,
 });
@@ -100,7 +100,7 @@ describe('Step 1: the patient, the address and the Service Date', () => {
   });
   test('the page has the approved fields in order, and no Current Location, Destination or Urgency', () => {
     const page = read('components/request/HomeStep1.js');
-    expect(anchors(page)).toEqual(['name', 'age', 'country', 'phone', 'address', 'date']);
+    expect(anchors(page)).toEqual(['name', 'age', 'patientRelationship', 'country', 'phone', 'address', 'date']);
     const source = code('components/request/HomeStep1.js');
     expect(source).not.toMatch(/CityField|field_destination|field_location|urgency|field_mortal|[^e]DateField/);
     expect(page).toContain("t('field_home_address')");
@@ -200,6 +200,7 @@ describe('the payload', () => {
       patientName: 'Asha Nair',
       patientAge: 61,
       patientGender: 'Female',
+      patientRelationship: 'Self',
       country: 'India',
       patientContact: '+91 98765 43210',
       homeAddress: 'Flat 4B, Rose Villa\nMG Road, Pune 411001',
@@ -340,7 +341,7 @@ describe('new and legacy requests', () => {
     const v = reviewView(d, { key: 'homecare', title: 'Home Healthcare Services' }, t);
     expect(v.patient.titleKey).toBe('rd_patient');
     expect(v.patient.fields.map((f) => [f.key, f.value])).toEqual([
-      ['name', 'Asha Nair'], ['age', '61'], ['gender', 'Female'], ['country', 'India'], ['contact', '+91 98765 43210'],
+      ['name', 'Asha Nair'], ['age', '61'], ['gender', 'Female'], ['relationship', 'Self'], ['country', 'India'], ['contact', '+91 98765 43210'],
       ['address', 'Flat 4B, Rose Villa  \r\nMG Road, Pune 411001\n'], ['serviceDate', '20 Nov 2026'],
     ]);
     expect(v.patient.fields.find((f) => f.key === 'address').label).toBe('Complete Home Address');

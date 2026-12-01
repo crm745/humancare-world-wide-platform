@@ -166,3 +166,13 @@ describe('languages and accessibility', () => {
     }
   });
 });
+
+describe('the description paragraph', () => {
+  test('is justified, with no other change to its style, and no forced direction (each text keeps its own: Arabic text right, English text left)', () => {
+    expect(page).toContain('<Text className="mt-2.5 text-[14px] leading-[22px] text-muted" style={{ textAlign: \'justify\' }}>{desc}</Text>');
+    expect(page).not.toMatch(/writingDirection|text-justify|textAlign: isRTL/);
+  });
+  test('the title is not justified', () => {
+    expect(page).toContain('<Heading className="text-[20.5px]">{title}</Heading>');
+  });
+});

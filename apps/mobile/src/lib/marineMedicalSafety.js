@@ -1,6 +1,8 @@
 import { isValidMobileNumber } from './validators';
 import { OXYGEN_LPM_MAX, parseOxygenLpm } from './requestForm';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
+import { patientRelationshipPayload, patientRelationshipProblem } from './patientRelationship';
+import { destinationCountryPayload, destinationCountryProblem } from './destinationCountry';
 
 // Pure rules of the Marine Medical Safety request (no React, no native modules), kept apart so they can be unit-tested: what is valid, what is sent, how the
 // server's composed description is read back, and how a NEW-format request is told from a legacy one.
@@ -188,9 +190,11 @@ export function marineStep1Problems(d) {
     ['scope', !MARINE_SCOPES.includes(d.serviceScope)],
     ['name', !isValidMarineName(d.name)],
     ['age', !isValidMarineAge(d.age) || !GENDERS.includes(d.gender)],
+    ['patientRelationship', patientRelationshipProblem(d)],
     ['country', !d.countryIso],
     ['phone', !isValidMobileNumber(d.phone, d.cc)],
     ['location', cities.location !== null || freeTextProblem(d.location, { max: CITY_MAX, oneLine: true }) !== null],
+    ['destCountry', destinationCountryProblem(d)],
     ['dest', cities.dest !== null || freeTextProblem(d.dest, { max: CITY_MAX, oneLine: true }) !== null],
   ];
 }
@@ -238,7 +242,9 @@ export function buildMarinePayload(draft, now = new Date()) {
     patientName: d.name,
     patientAge: Number(String(d.age).trim()),
     patientGender: d.gender,
+    ...patientRelationshipPayload(d),
     country: d.countryIso,
+    ...destinationCountryPayload(d, 'marine'),
     patientContact: contactE164(d.cc, d.phone),
     originCity: cityRef(d.originCity, d.location),
     destinationCity: cityRef(d.destCity, d.dest),

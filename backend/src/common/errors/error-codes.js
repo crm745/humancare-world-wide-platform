@@ -27,7 +27,7 @@ const CODE_SET = new Set(CODES);
 
 // The patient-form field names a message may start with (so `field` is only ever one of these, never arbitrary text).
 const KNOWN_FIELDS = new Set([
-  'patientName', 'patientAge', 'patientGender', 'patientContact', 'patientLocation', 'country', 'origin', 'destination', 'originCity', 'destinationCity', 'currentCity', 'preferredDate',
+  'patientName', 'patientAge', 'patientGender', 'patientRelationship', 'patientContact', 'patientLocation', 'country', 'destinationCountry', 'origin', 'destination', 'originCity', 'destinationCity', 'currentCity', 'preferredDate',
   'careLevel', 'description', 'mobility', 'urgency', 'equipOxygen', 'equipOxygenLpm', 'equipCardiacMonitor', 'equipVentilator', 'consultationScope', 'consultationType', 'currentAddress',
   'presentMedicalIssue', 'allergyDetails', 'homeAddress', 'careRequirement', 'caretakerTypes', 'companyName', 'employeeCount', 'programmes', 'officeAddress', 'officeCountry', 'specialty',
   'otherSpecialty', 'treatmentScope', 'serviceScope', 'medicalHistory', 'details', 'deceasedName', 'deceasedRelation', 'placeOfDeath', 'dateOfDeath', 'transferScope', 'transportMode',

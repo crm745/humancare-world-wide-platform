@@ -22,7 +22,7 @@ import { buildHighlightRows } from '../../lib/highlightRows';
 export default function ServiceDetail() {
   const insets = useSafeAreaInsets();
   const [barHeight, setBarHeight] = useState(0); // the fixed bottom bar: the content and the SOS button keep clear of it
-  const { t, lang, isRTL, toast, resetDraft, isCorporate, draft, savedDraft, resumeDraft, discardDraft } = useApp();
+  const { t, lang, toast, resetDraft, isCorporate, draft, savedDraft, resumeDraft, discardDraft } = useApp();
   const { key } = useLocalSearchParams();
   const local = SERVICES[key] || SERVICES.air;
   // stats + img aren't in the backend yet, so those stay bundled locally; everything
@@ -92,7 +92,7 @@ export default function ServiceDetail() {
           <Image source={IMAGES[local.img]} style={{ position: 'absolute', width: '100%', height: '100%' }} resizeMode="cover" />
         </View>
         <Heading className="text-[20.5px]">{title}</Heading>
-        <Text className="mt-2.5 text-[14px] leading-[22px] text-muted" style={{ textAlign: 'justify', writingDirection: isRTL ? 'rtl' : 'ltr' }}>{desc}</Text>
+        <Text className="mt-2.5 text-[14px] leading-[22px] text-muted" style={{ textAlign: 'justify' }}>{desc}</Text>
         {/* The key highlights: one row per highlight (title, subtitle, icon from the English text), the same list for every service. */}
         <KeyHighlights rows={buildHighlightRows(content.stats, local.stats)} />
         <Card className="mt-4">

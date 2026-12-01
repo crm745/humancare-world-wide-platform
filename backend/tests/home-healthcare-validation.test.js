@@ -33,7 +33,7 @@ describe('a valid request', () => {
     const { data, error } = check({});
     expect(error).toBeUndefined();
     expect(data).toEqual({
-      serviceType: HOME_SERVICE_TYPE, serviceKey: 'homecare', patientName: 'Asha Nair', patientAge: 61, patientGender: 'Female', patientContact: '+91 98765 43210', country: 'India',
+      serviceType: HOME_SERVICE_TYPE, serviceKey: 'homecare', patientName: 'Asha Nair', patientAge: 61, patientGender: 'Female', patientRelationship: null, patientContact: '+91 98765 43210', country: 'India',
       origin: 'Flat 4B, Rose Villa, MG Road, Pune 411001', patientLocation: 'Flat 4B, Rose Villa, MG Road, Pune 411001', destination: '', preferredDate: '2026-11-20',
       careRequirement: null, caretakerTypes: null, careLevel: null,
       description: 'Home Healthcare v1 (address 40, history 0)\nComplete home address:\nFlat 4B, Rose Villa\nMG Road, Pune 411001',
