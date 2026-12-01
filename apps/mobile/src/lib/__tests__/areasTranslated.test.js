@@ -24,6 +24,7 @@ describe('Service Detail pages', () => {
   const needsWords = (v) => /[a-z]/.test(v);
   test('the English dictionary holds exactly the text of data/services.json (title, description, every feature, stat labels and wordy values)', () => {
     for (const [key, svc] of Object.entries(SERVICES)) {
+      if (svc.approved) { expect(I18N.EN[`sd_${key}_title`]).toBe(svc.title); continue; } // the service NAME keeps its dictionary key; the approved PDF content is English only and has none (see the test below)
       expect(I18N.EN[`sd_${key}_title`]).toBe(svc.title);
       expect(I18N.EN[`sd_${key}_desc`]).toBe(svc.desc);
       svc.features.forEach((f, i) => expect(I18N.EN[`sd_${key}_f${i + 1}`]).toBe(f));
@@ -37,6 +38,7 @@ describe('Service Detail pages', () => {
   test.each(OTHERS)('%s: every service is shown in the language: title, description, features and figures', (lang) => {
     const t = tFor(lang);
     for (const [key, svc] of Object.entries(SERVICES)) {
+      if (svc.approved) { expect(localizedServiceContent(svc, key, t).title).not.toBe(svc.title); continue; } // the name is translated as before; the PDF content is English in every language: see the test below
       const content = localizedServiceContent(svc, key, t);
       expect(content.title).not.toBe(svc.title);
       expect(content.desc).not.toBe(svc.desc);
@@ -53,6 +55,15 @@ describe('Service Detail pages', () => {
     const t = tFor('EN');
     for (const [key, svc] of Object.entries(SERVICES)) expect(localizedServiceContent(svc, key, t)).toEqual({ title: svc.title, desc: svc.desc, features: svc.features, stats: svc.stats });
   });
+  test.each(CODES)('%s: the nine services from the approved PDF keep their translated NAME and show the English PDF description, highlights and offerings, with no stale translated text left behind', (lang) => {
+    const approved = Object.entries(SERVICES).filter(([, svc]) => svc.approved);
+    expect(approved.map(([key]) => key).sort()).toEqual(['commercialair', 'corporate', 'ground', 'homecare', 'marine', 'medvalue', 'mortal', 'privatecharter', 'tele']);
+    for (const [key, svc] of approved) {
+      expect(svc.detailTitle).toBeUndefined(); // the PDF heading is not used as the service name
+      expect(localizedServiceContent(svc, key, tFor(lang))).toEqual({ title: I18N[lang][`sd_${key}_title`], desc: svc.desc, features: svc.features, stats: svc.stats });
+      expect(Object.keys(I18N[lang]).filter((k) => new RegExp(`^sd_${key}_`).test(k))).toEqual([`sd_${key}_title`]);
+    }
+  });
   test('a missing translation falls back to the English text (never a key)', () => {
     const t = (key) => key; // a dictionary with nothing
     const air = localizedServiceContent(SERVICES.air, 'air', t);
@@ -60,13 +71,13 @@ describe('Service Detail pages', () => {
     expect(air.features).toEqual(SERVICES.air.features);
   });
   test('every label and wordy value of every service has a key', () => {
-    for (const svc of Object.values(SERVICES)) for (const s of svc.stats) { expect(STAT_LABEL_KEYS[s.label]).toBeTruthy(); if (needsWords(s.value)) expect(STAT_VALUE_KEYS[s.value]).toBeTruthy(); }
+    for (const svc of Object.values(SERVICES).filter((x) => !x.approved)) for (const s of svc.stats) { expect(STAT_LABEL_KEYS[s.label]).toBeTruthy(); if (needsWords(s.value)) expect(STAT_VALUE_KEYS[s.value]).toBeTruthy(); }
   });
   test('the screen uses it; the service names that are SENT with a request are untouched', () => {
     const page = read('app/service/[key].js');
     expect(page).toContain("import { localizedServiceContent } from '../../lib/serviceText';");
     expect(page).toContain("lang === 'EN' ? detailContent(local, live, key) : detailContent(content, null, key)");
-    expect(page).toContain('{content.stats.map((st) => (');
+    expect(page).toContain('<KeyHighlights rows={buildHighlightRows(content.stats, local.stats)} />'); // the highlights come from the translated content (their English is local.stats)
     expect(SERVICES.privatecharter.title).toBe('Private Charter Air Ambulance Service'); // sent as the serviceType: not translated in the data file
   });
 });
@@ -150,10 +161,11 @@ describe('Stretcher and Wheelchair', () => {
     const { AIRLINE_MODES } = require('../../data/mock');
     expect(AIRLINE_MODES).toEqual(['stretcher', 'wheelchair']);
   });
-  test('the Medical Escort service text that mentions them is translated', () => {
+  test('the Commercial Airline service page (approved PDF content) mentions stretcher and wheelchair arrangements, in every language', () => {
     for (const lang of OTHERS) {
-      expect(I18N[lang].sd_commercialair_f1).not.toBe(I18N.EN.sd_commercialair_f1);
-      expect(I18N[lang].sd_commercialair_desc).not.toBe(I18N.EN.sd_commercialair_desc);
+      const content = localizedServiceContent(SERVICES.commercialair, 'commercialair', tFor(lang));
+      expect(content.features.join(' ')).toMatch(/Stretcher/);
+      expect(content.features.join(' ')).toMatch(/Wheelchair/);
     }
   });
 });

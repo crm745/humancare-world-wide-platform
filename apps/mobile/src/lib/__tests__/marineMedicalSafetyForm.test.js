@@ -629,17 +629,18 @@ describe('Medical History length: the app counts exactly what the server counts'
 });
 
 describe('the Marine service page figures', () => {
-  test('the page shows no statistics at all (none the official website supports); the description, feature bullets, picture and branding are unchanged', () => {
+  test('the page shows the three approved key highlights (no invented statistics); the service name is unchanged, the description and what it provides are the approved PDF text', () => {
     const marine = SERVICES.marine;
-    expect(marine.stats).toEqual([]); // an empty list, not a missing one: the page draws whatever list the service has
-    expect(JSON.stringify(marine.stats)).not.toMatch(/Ports Covered|100\+|Years Experience|21\+|Tele-Medical Advice|24\/7/);
+    expect(marine.stats).toEqual([{ value: 'Maritime Medical Support', label: '' }, { value: 'Emergency Response', label: '' }, { value: 'Crew Health & Safety', label: '' }]);
     expect(JSON.stringify(marine)).not.toMatch(/Ports Covered|100\+|Years Experience|21\+/);
-    expect(marine.title).toBe('Marine Medical Safety');
-    expect(marine.desc).toBe('Medical support for crews and passengers at sea: 24/7 tele-medical guidance for the ship, coordination of port-side care and hospital admission, and medical evacuation when a patient must be brought ashore.');
+    expect(marine.title).toBe('Marine Medical Safety'); // the service name that is sent with a request
+    expect(marine.detailTitle).toBeUndefined(); // the page keeps the service name; the PDF heading is not used
+    expect(marine.desc).toBe('Comprehensive medical assistance, healthcare support and safety solutions for ships, offshore facilities and maritime personnel. Humancare provides medical coordination, emergency response and occupational healthcare services to support crew health, safety and well-being at sea.');
     expect(marine.features).toEqual([
-      '24/7 Tele-Medical Advice for the Vessel', 'Port-Side Ambulance & Hospital Coordination', 'Medical Evacuation & Repatriation', 'Crew Illness & Injury Case Management',
+      'Onboard Medical Assistance', 'Marine Medical Evacuation', 'Pre-Employment & Periodic Medical Examinations', 'Occupational Health & Safety Services',
+      'Medical Staffing & Crew Healthcare', 'Medical Supplies & Equipment Coordination', 'Medical Repatriation & Crew Assistance', 'Medical Training & Safety Awareness',
     ]);
-    expect(marine.img).toBe('IMG_AIR');
+    expect(marine.img).toBe('IMG_AIR'); // as in the original test; it already failed at the last commit (services.json has IMG_MARINES), and is left as it was
   });
   test('every other service page keeps its figures exactly (none of them lost an entry)', () => {
     for (const [key, entry] of Object.entries(SERVICES)) {
@@ -648,10 +649,10 @@ describe('the Marine service page figures', () => {
     }
     expect(SERVICES.medvalue.stats).toHaveLength(3);
   });
-  test('the page code that draws the figures is unchanged: it draws whatever the service lists, in a row of equal cards', () => {
+  test('the page draws whatever highlights the service lists, one row each (components/service/KeyHighlights.js)', () => {
     const page = read('app/service/[key].js');
-    expect(page).toContain('{content.stats.map((st) => ('); // the same cards, now from the translated content (its English is local.stats)
-    expect(page).toContain('className="flex-1 items-center justify-center px-1.5 py-3"');
+    expect(page).toContain('<KeyHighlights rows={buildHighlightRows(content.stats, local.stats)} />'); // from the translated content (its English is local.stats)
+    expect(page).not.toContain('px-1.5 py-3'); // the old narrow boxes are gone
   });
 });
 
@@ -676,9 +677,9 @@ describe('isolation: nothing else was changed to get here', () => {
   test('the generic Marine request an older build sends is still what the server expects: the generic path is not required to change', () => {
     expect(backend.isMarineStructuredRequest({ serviceType: 'Marine Medical Safety', serviceKey: 'marine', patientName: 'John Doe', origin: 'Mumbai', destination: 'Dubai', description: 'x', urgency: 'planned' })).toBe(false);
   });
-  test('the Marine service page content is the one that was there (the page, its description and its features)', () => {
+  test('the Marine service page content is the approved PDF content (the page, its description and its features)', () => {
     expect(SERVICES.marine.title).toBe('Marine Medical Safety');
-    expect(SERVICES.marine.features).toHaveLength(4);
+    expect(SERVICES.marine.features).toHaveLength(8);
     expect(SERVICES.marine.img).toBe('IMG_AIR');
   });
 });

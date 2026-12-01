@@ -437,8 +437,9 @@ describe('isolation: nothing else was changed to get here', () => {
   test('the translation file was not touched by this work (no MVT key in it)', () => {
     expect(JSON.stringify(i18n)).not.toMatch(/"mvt_/);
   });
-  test('the service page content (services.json) is the one that was there', () => {
+  test('the service page content (services.json) is the approved PDF content; the service name sent with a request is unchanged', () => {
     expect(SERVICES.medvalue.title).toBe('Medical Value Travel');
-    expect(SERVICES.medvalue.features).toHaveLength(4);
+    expect(SERVICES.medvalue.detailTitle).toBeUndefined(); // the page keeps the service name; the PDF heading is not used
+    expect(SERVICES.medvalue.features).toHaveLength(8);
   });
 });

@@ -17,6 +17,9 @@ const KEEP_OWN_TITLE = new Set(['tele']);
 // What the detail page shows: the bundled content with the live (admin-editable) text merged over it, as before; except the title of a service
 // that keeps its own.
 export function detailContent(local, live, key) {
+  // Content taken from the approved "Humancare Application Content" PDF (`approved` in data/services.json): the bundled text always wins, the editable (live) text is not merged over it.
+  // Only the description and "what we provide" are replaced: the service NAME is exactly what it was (Teleconsultation keeps its own; the others take the catalog's name when there is one).
+  if (local.approved) return { title: KEEP_OWN_TITLE.has(key) ? local.title : (live && live.name) || local.title, desc: local.desc, features: local.features };
   return {
     title: KEEP_OWN_TITLE.has(key) ? local.title : (live && live.name) || local.title,
     desc: (live && live.description) || local.desc,

@@ -485,18 +485,26 @@ describe('the catalog lookup', () => {
   test('the page asks the mapped slug', () => {
     expect(read('app/service/[key].js')).toContain('apiGet(`/services/${liveSlugFor(key)}`)');
   });
-  test('the title stays "Tele Consultation & House Call" whatever the catalog says; the description and what we provide may come from it', () => {
+  test('Teleconsultation shows the approved PDF text whatever the catalog says', () => {
     const local = SERVICES.tele;
     const live = { name: 'Teleconsultation', description: 'Connect with a doctor remotely.', provides: ['24/7 Availability', 'Licensed Doctors'] };
-    expect(detailContent(local, live, 'tele')).toEqual({ title: 'Tele Consultation & House Call', desc: 'Connect with a doctor remotely.', features: ['24/7 Availability', 'Licensed Doctors'] });
-    expect(detailContent(local, null, 'tele')).toEqual({ title: local.title, desc: local.desc, features: local.features });
-    expect(detailContent(local, { name: 'X', description: '', provides: [] }, 'tele')).toEqual({ title: local.title, desc: local.desc, features: local.features });
+    const approved = { title: 'Tele Consultation & House Call', desc: local.desc, features: local.features };
+    expect(local.title).toBe('Tele Consultation & House Call'); // the service name, on the page and in a request, is unchanged: the catalog never renames it
+    expect(detailContent(local, live, 'tele')).toEqual(approved);
+    expect(detailContent(local, null, 'tele')).toEqual(approved);
+    expect(detailContent(local, { name: 'X', description: '', provides: [] }, 'tele')).toEqual(approved);
   });
-  test('every other service merges the catalog over its bundled content exactly as before, title included', () => {
-    const local = SERVICES.ground;
-    const live = { name: 'Ground Ambulance (live)', description: 'live text', provides: ['a'] };
-    expect(detailContent(local, live, 'ground')).toEqual({ title: 'Ground Ambulance (live)', desc: 'live text', features: ['a'] });
-    expect(detailContent(local, null, 'ground')).toEqual({ title: local.title, desc: local.desc, features: local.features });
+  test('the nine services with approved PDF content keep their name but ignore the catalog description and offerings; every other service merges the catalog over its bundled content exactly as before, title included', () => {
+    const live = { name: 'Live name', description: 'live text', provides: ['a'] };
+    for (const [key, local] of Object.entries(SERVICES)) {
+      // Name exactly as before (Teleconsultation keeps its own, the others take the catalog's); description and what we provide: the bundled PDF text, never the catalog's.
+      if (local.approved) expect(detailContent(local, live, key)).toEqual({ title: key === 'tele' ? local.title : 'Live name', desc: local.desc, features: local.features });
+      else {
+        expect(detailContent(local, live, key)).toEqual({ title: 'Live name', desc: 'live text', features: ['a'] });
+        expect(detailContent(local, null, key)).toEqual({ title: local.title, desc: local.desc, features: local.features });
+      }
+    }
+    expect(Object.keys(SERVICES).filter((k) => !SERVICES[k].approved).sort()).toEqual(['air', 'hospital']);
   });
 });
 
