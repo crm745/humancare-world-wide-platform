@@ -1,7 +1,7 @@
 /* global describe, test, expect, jest, beforeEach, afterEach */
 // The scheduled-job runner (src/jobs/job-runner.js): what it logs when a job fails, and that its execution semantics are unchanged
 // (retry on the next tick, no overlap, runOnStart, stop waiting for a running job). Fake timers, no database, no network.
-const { createJobRunner, safeErrorCode } = require('../../src/jobs/job-runner');
+const { createJobRunner, safeErrorCode, safeErrorCategory } = require('../../src/jobs/job-runner');
 
 const LEAK = 'LEAKY_QUERY select * from payments where amount = 1500.00 postgres://user:pa55@host/db rzp_test_SECRETKEY';
 const logger = () => ({ error: jest.fn(), warn: jest.fn(), log: jest.fn(), info: jest.fn() });
@@ -154,5 +154,134 @@ describe('execution semantics are unchanged', () => {
     expect(() => createJobRunner([{ name: 'a', intervalMs: MIN, run: () => {} }, { name: 'a', intervalMs: MIN, run: () => {} }])).toThrow(/Duplicate/);
     expect(() => createJobRunner([{ name: 'a', intervalMs: 0, run: () => {} }])).toThrow(/intervalMs/);
     expect(() => createJobRunner([{ name: 'a', intervalMs: MIN }])).toThrow(/run function/);
+  });
+});
+
+describe('Prisma initialization diagnostics and threshold recovery', () => {
+  test('safeErrorCode validates Prisma errorCode with /^P\\d{4}$/ and rejects arbitrary or missing codes', () => {
+    expect(safeErrorCode(Object.assign(new Error(LEAK), { name: 'PrismaClientInitializationError', errorCode: 'P1001' }))).toBe('P1001');
+    expect(safeErrorCode(Object.assign(new Error(LEAK), { name: 'PrismaClientInitializationError', errorCode: 'SECRETKEY' }))).toBe('PrismaClientInitializationError');
+    expect(safeErrorCode(Object.assign(new Error(LEAK), { name: 'PrismaClientInitializationError', errorCode: 'arbitrary_string' }))).toBe('PrismaClientInitializationError');
+    expect(safeErrorCode(Object.assign(new Error(LEAK), { name: 'PrismaClientInitializationError', errorCode: 'bad value with spaces' }))).toBe('PrismaClientInitializationError');
+    expect(safeErrorCode(Object.assign(new Error(LEAK), { name: 'PrismaClientInitializationError' }))).toBe('PrismaClientInitializationError');
+    expect(safeErrorCode(Object.assign(new Error(LEAK), { errorCode: 'SECRETKEY' }))).toBe('Error');
+    expect(safeErrorCode(Object.assign(new Error(LEAK), { name: 'bad name', errorCode: 'bad code' }))).toBe('Error');
+  });
+
+  test('safeErrorCategory maps Prisma error classes to fixed categories', () => {
+    expect(safeErrorCategory({ name: 'PrismaClientInitializationError' })).toBe('prisma-initialization');
+    expect(safeErrorCategory({ name: 'PrismaClientKnownRequestError' })).toBe('prisma-known-request');
+    expect(safeErrorCategory({ name: 'PrismaClientUnknownRequestError' })).toBe('prisma-engine');
+    expect(safeErrorCategory({ name: 'PrismaClientRustPanicError' })).toBe('prisma-engine');
+    expect(safeErrorCategory({ name: 'PrismaClientValidationError' })).toBe('prisma-validation');
+    expect(safeErrorCategory({ clientVersion: '6.19.3', name: 'Other' })).toBe('prisma-other');
+    expect(safeErrorCategory(new Error('plain'))).toBeNull();
+  });
+
+  test('PrismaClientInitializationError logs fixed category and safe errorCode without leaking raw message', async () => {
+    const log = logger();
+    const runner = createJobRunner([
+      {
+        name: 'scan-request-documents',
+        intervalMs: MIN,
+        runOnStart: false,
+        run: async () => {
+          throw Object.assign(new Error(LEAK), { name: 'PrismaClientInitializationError', errorCode: 'P1001' });
+        },
+      },
+    ], { logger: log });
+
+    runner.start();
+    await jest.advanceTimersByTimeAsync(MIN);
+    await runner.stop();
+
+    expect(log.error.mock.calls).toEqual([
+      ['[jobs] "scan-request-documents" failed: P1001 (prisma-initialization)'],
+    ]);
+    expect(JSON.stringify(log.error.mock.calls)).not.toMatch(/LEAKY|select \*|pa55|rzp_test_|postgres:/i);
+  });
+
+  test('ordinary query errors and successful runs reset consecutive init failure count', async () => {
+    const log = logger();
+    const onFatalInitFailure = jest.fn();
+    let step = 0;
+    const runner = createJobRunner([
+      {
+        name: 'j',
+        intervalMs: MIN,
+        runOnStart: false,
+        run: async () => {
+          step += 1;
+          if (step === 1 || step === 2) {
+            throw Object.assign(new Error(LEAK), { name: 'PrismaClientInitializationError', errorCode: 'P1001' });
+          }
+          if (step === 3) {
+            throw Object.assign(new Error(LEAK), { name: 'PrismaClientKnownRequestError', code: 'P2024' });
+          }
+          if (step === 4 || step === 5) {
+            throw Object.assign(new Error(LEAK), { name: 'PrismaClientInitializationError' });
+          }
+          if (step === 6) return;
+          throw Object.assign(new Error(LEAK), { name: 'PrismaClientInitializationError', errorCode: 'P1001' });
+        },
+      },
+    ], { logger: log, initFailureThreshold: 3, onFatalInitFailure });
+
+    runner.start();
+    await jest.advanceTimersByTimeAsync(7 * MIN);
+    await runner.stop();
+
+    expect(onFatalInitFailure).not.toHaveBeenCalled();
+  });
+
+  test('reaching initFailureThreshold consecutive PrismaClientInitializationErrors triggers onFatalInitFailure once', async () => {
+    const log = logger();
+    const onFatalInitFailure = jest.fn();
+    const runner = createJobRunner([
+      {
+        name: 'j',
+        intervalMs: MIN,
+        runOnStart: false,
+        run: async () => {
+          throw Object.assign(new Error(LEAK), { name: 'PrismaClientInitializationError', errorCode: 'P1001' });
+        },
+      },
+    ], { logger: log, initFailureThreshold: 3, onFatalInitFailure });
+
+    runner.start();
+    await jest.advanceTimersByTimeAsync(5 * MIN);
+    await runner.stop();
+
+    expect(onFatalInitFailure).toHaveBeenCalledTimes(1);
+    expect(onFatalInitFailure).toHaveBeenCalledWith({
+      consecutiveInitFailures: 3,
+      jobName: 'j',
+      code: 'P1001',
+    });
+  });
+
+  test('unrelated successful job does not reset another job\'s consecutive init failure counter', async () => {
+    const log = logger();
+    const onFatalInitFailure = jest.fn();
+    const healthy = jest.fn(async () => {});
+    const failing = jest.fn(async () => {
+      throw Object.assign(new Error(LEAK), { name: 'PrismaClientInitializationError', errorCode: 'P1001' });
+    });
+    const runner = createJobRunner([
+      { name: 'failing', intervalMs: MIN, runOnStart: false, run: failing },
+      { name: 'healthy', intervalMs: MIN / 2, runOnStart: false, run: healthy },
+    ], { logger: log, initFailureThreshold: 3, onFatalInitFailure });
+
+    runner.start();
+    await jest.advanceTimersByTimeAsync(3 * MIN);
+    await runner.stop();
+
+    expect(healthy.mock.calls.length).toBeGreaterThanOrEqual(6);
+    expect(onFatalInitFailure).toHaveBeenCalledTimes(1);
+    expect(onFatalInitFailure).toHaveBeenCalledWith({
+      consecutiveInitFailures: 3,
+      jobName: 'failing',
+      code: 'P1001',
+    });
   });
 });

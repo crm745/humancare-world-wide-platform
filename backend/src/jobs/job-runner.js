@@ -7,12 +7,40 @@
 //
 // A job is { name, intervalMs, runOnStart, run }; `run` is the existing service function.
 
-// A short, identifier-shaped description of a failure for the log: the error's `code` (for example a Prisma "P2002" or a system "ECONNRESET"),
-// else its class name, else "Error". A value that does not look like an identifier is never used, so text cannot be smuggled into the line.
+// A short, identifier-shaped description of a failure for the log: `publicCode`, `code`,
+// Prisma's `errorCode` (for example "P1001" on PrismaClientInitializationError), else its
+// class name, else "Error". A value that does not look like an identifier is never used,
+// so text cannot be smuggled into the line.
 const SAFE_IDENTIFIER = /^[A-Za-z0-9_.-]{1,64}$/;
+const PRISMA_ERROR_CODE = /^P\d{4}$/;
 function safeErrorCode(err) {
   const pick = (value) => (typeof value === 'string' && SAFE_IDENTIFIER.test(value) ? value : null);
-  return (err && (pick(err.publicCode) || pick(err.code) || pick(err.name))) || 'Error';
+  const pickPrismaCode = (value) => (typeof value === 'string' && PRISMA_ERROR_CODE.test(value) ? value : null);
+  return (err && (pick(err.publicCode) || pick(err.code) || pickPrismaCode(err.errorCode) || pick(err.name))) || 'Error';
+}
+
+function safeErrorCategory(err) {
+  if (!err || typeof err !== 'object') return null;
+  const name = typeof err.name === 'string' ? err.name : '';
+  if (name === 'PrismaClientInitializationError') return 'prisma-initialization';
+  if (name === 'PrismaClientKnownRequestError') return 'prisma-known-request';
+  if (name === 'PrismaClientUnknownRequestError' || name === 'PrismaClientRustPanicError') return 'prisma-engine';
+  if (name === 'PrismaClientValidationError') return 'prisma-validation';
+  if (name.startsWith('PrismaClient') || typeof err.clientVersion === 'string') return 'prisma-other';
+  return null;
+}
+
+function isPrismaInitializationError(err) {
+  return Boolean(err && typeof err === 'object' && err.name === 'PrismaClientInitializationError');
+}
+
+function formatJobFailure(jobName, err) {
+  const code = safeErrorCode(err);
+  const category = safeErrorCategory(err);
+  if (category === 'prisma-initialization') {
+    return `[jobs] "${jobName}" failed: ${code} (${category})`;
+  }
+  return `[jobs] "${jobName}" failed: ${code}`;
 }
 
 function validateJobs(jobs) {
@@ -29,12 +57,13 @@ function validateJobs(jobs) {
   }
 }
 
-function createJobRunner(jobs, { logger = console } = {}) {
+function createJobRunner(jobs, { logger = console, initFailureThreshold = 0, onFatalInitFailure = null } = {}) {
   validateJobs(jobs);
 
-  const states = jobs.map((job) => ({ job, timer: null, active: false, current: null }));
+  const states = jobs.map((job) => ({ job, timer: null, active: false, current: null, consecutiveInitFailures: 0 }));
   let started = false;
   let stopPromise = null;
+  let fatalTriggered = false;
 
   function runJob(state) {
     if (stopPromise) return;
@@ -48,10 +77,29 @@ function createJobRunner(jobs, { logger = console } = {}) {
     state.current = (async () => {
       try {
         await state.job.run();
+        state.consecutiveInitFailures = 0;
       } catch (err) {
         // The job's name and a short error CODE only, never the exception's message: a database error's message can quote the query and its
         // values (payment, patient or credential data). The job is simply run again on its next tick.
-        logger.error(`[jobs] "${state.job.name}" failed: ${safeErrorCode(err)}`);
+        logger.error(formatJobFailure(state.job.name, err));
+        if (isPrismaInitializationError(err)) {
+          state.consecutiveInitFailures += 1;
+          if (
+            initFailureThreshold > 0 &&
+            state.consecutiveInitFailures >= initFailureThreshold &&
+            !fatalTriggered &&
+            typeof onFatalInitFailure === 'function'
+          ) {
+            fatalTriggered = true;
+            onFatalInitFailure({
+              consecutiveInitFailures: state.consecutiveInitFailures,
+              jobName: state.job.name,
+              code: safeErrorCode(err),
+            });
+          }
+        } else {
+          state.consecutiveInitFailures = 0;
+        }
       } finally {
         state.active = false;
       }
@@ -85,4 +133,4 @@ function createJobRunner(jobs, { logger = console } = {}) {
   return { start, stop };
 }
 
-module.exports = { createJobRunner, safeErrorCode };
+module.exports = { createJobRunner, safeErrorCode, safeErrorCategory, isPrismaInitializationError, formatJobFailure };
