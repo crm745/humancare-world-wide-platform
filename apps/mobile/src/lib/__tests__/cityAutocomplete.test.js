@@ -14,7 +14,6 @@ const PUNE = city(1, 'Pune', 'Pune, Maharashtra, India');
 const MUMBAI = city(2, 'Mumbai', 'Mumbai, Maharashtra, India');
 const SPRINGFIELD_US = city(3, 'Springfield', 'Springfield, Illinois, United States', 'US');
 const SPRINGFIELD_UK = city(4, 'Springfield', 'Springfield, Fife, United Kingdom', 'GB');
-const answer = (cities) => ({ cities, attribution: { text: 'GeoNames', url: 'https://www.geonames.org', license: 'x' } });
 
 beforeEach(() => clearCitySearchCache());
 

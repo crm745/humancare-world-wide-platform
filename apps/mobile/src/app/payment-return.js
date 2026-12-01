@@ -6,6 +6,7 @@ import { handlePaymentReturn } from '../lib/payments';
 import { Screen } from '../components/layout';
 import { Spinner } from '../components/Spinner';
 import { Text } from '../components/ui';
+import { COLORS } from '../theme/colors';
 
 // humancare://payment-return?invoice=761&result=submitted — where the hosted Checkout page sends the patient back to the
 // app. The `result` word is INFORMATIONAL: it is remembered (so the message is right) and nothing more. This screen never
@@ -36,7 +37,7 @@ export default function PaymentReturn() {
   return (
     <Screen>
       <View className="flex-1 items-center justify-center gap-3.5 px-6">
-        <Spinner size={30} color="#1A73E8" trackColor="#E7F0FE" />
+        <Spinner size={30} color={COLORS.primary} trackColor={COLORS.primarySoft} />
         <Text className="text-center text-[14px] text-faint">{t('payment_returning')}</Text>
       </View>
     </Screen>

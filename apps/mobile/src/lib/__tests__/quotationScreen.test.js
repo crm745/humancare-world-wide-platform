@@ -138,7 +138,7 @@ describe('Request Details', () => {
   });
 
   test('the existing sections and navigation are untouched', () => {
-    for (const needle of ['<InvoicesSection request={request} onChanged={reload} />', '<DocumentHistory request={request} />', '<AdditionalDocuments request={request} onUploaded={reload} />', "router.push({ pathname: '/request-tracking'"]) {
+    for (const needle of ['<InvoicesSection request={request} onChanged={reload} className="" />', '<DocumentHistory request={request} styled />', '<AdditionalDocuments request={request} onUploaded={reload} pendingUploads={pendingUploads} />', "router.push({ pathname: '/request-tracking'"]) {
       expect(details).toContain(needle);
     }
   });

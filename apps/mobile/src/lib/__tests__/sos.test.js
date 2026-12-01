@@ -23,7 +23,7 @@ const AUTH_ONBOARDING = [
   '/forgot-password', '/forgot-password-otp', '/reset-password', '/set-password',
   '/cant-connect', // the offline startup screen: its own emergency button, no floating one
 ];
-const PREVIEW = ['/document-preview']; // a full-screen preview: no button over the document
+const PREVIEW = ['/document-preview', '/payment-return']; // a full-screen preview (no button over the document) and the transient "returning from payment" spinner
 const CORPORATE = ['/corporate-dashboard', '/corporate-new-case', '/corporate-login', '/corporate-otp'];
 
 describe('where the floating SOS button shows', () => {

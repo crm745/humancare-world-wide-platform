@@ -24,6 +24,7 @@ const HIDDEN_ROUTES = new Set([
   '/login', '/login-otp', '/choose-login',
   '/register', '/register-otp', '/complete-profile',
   '/forgot-password', '/forgot-password-otp', '/reset-password', '/set-password',
+  '/payment-return', // a transient "returning to the app" spinner that redirects at once: nothing to reach for here
   '/cant-connect', // the offline startup screen has its own emergency button
   '/help-support', // this screen has its own "Call Alarm Desk" card: no floating button on it
 ]);
