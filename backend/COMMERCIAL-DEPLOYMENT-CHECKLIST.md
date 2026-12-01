@@ -18,10 +18,19 @@ Out of scope: Vendor Portal, Corporate Medical Escort Lead, and any change to Pr
 What the code does today:
 
 - Automatic sharing (`DOCUMENT_AUTO_SHARE`) **refuses to run under `NODE_ENV=production`**. Setting it does not enable production sharing.
+- A SEPARATE, production-capable mechanism now exists for Commercial Stretcher only: `BITRIX_COMMERCIAL_STRETCHER_DOCUMENT_AUTO_SHARE_ENABLED` /
+  `BITRIX_COMMERCIAL_STRETCHER_DOCUMENT_AUTO_SHARE_ADMIN_ID` (see `.env.example`, `modules/bitrix/deal-document-auto-share.js`). It never checks
+  `NODE_ENV` or `DATABASE_URL`, is OFF by default, and is hard-scoped to `commercialair_stretcher` (Wheelchair and Private Charter are untouched by
+  it). It shares through the same `authorizeShare` as every other path here, so ownership, clean-scan, checksum, actual-Deal-link and
+  duplicate-content rules are unchanged; it is recorded as the SYSTEM (audit `actorType: "system"`, `source: "document_auto_share"`), under the
+  designated Admin account named by its own `ADMIN_ID` setting (re-verified on every run), never as an ordinary Admin-authorized share.
+  **Turning it on is still a separate decision from completing this checklist**: it answers "how", it does not itself constitute the "decision
+  recorded" checkbox above, and Wheelchair has no equivalent yet.
 - A manual Admin API route exists (`POST /admin/requests/:id/documents/:docId/share`; for Commercial, `:docId` is the Case document id). It needs `BITRIX_COMMERCIAL_DOCUMENTS_ENABLED=true`.
 - **The Admin Portal has no screen for sharing Commercial documents.**
 
-So an Admin has no supported way in the portal to share a Commercial medical report in production. No workaround has been implemented, and none is approved by this document.
+So an Admin has no supported way in the portal to share a Commercial medical report in production. The automatic mechanism above is the proposed
+workaround for Stretcher; it is not approved by this document until the decision above is recorded and checked.
 
 ## 2. Database migrations
 
@@ -70,6 +79,7 @@ Names only. Real values go in the deployment secret store or the server's enviro
 | `BITRIX_COMMERCIAL_DOCUMENTS_ENABLED` | Document sharing (see the blocker in section 1) |
 | `BITRIX_COMMERCIAL_STAGE_SYNC_ENABLED` | Processing of inbound Deal events and the reconciliation sweep |
 | `BITRIX_COMMERCIAL_QUOTATION_ENABLED` | Quotation processing |
+| `BITRIX_COMMERCIAL_STRETCHER_DOCUMENT_AUTO_SHARE_ENABLED` (needs `BITRIX_COMMERCIAL_STRETCHER_DOCUMENT_AUTO_SHARE_ADMIN_ID` too) | Automatic Stretcher-only document sharing in production (see section 1); a SEPARATE switch from `DOCUMENT_AUTO_SHARE` |
 
 - [ ] The backlog has been reviewed before a Deal switch is turned on. Commercial Deal events are recorded when a request is saved even while the switch is off, and the waiting ones are sent afterwards.
 - [ ] Automatic quotation detection is planned with **both** `STAGE_SYNC` and `QUOTATION` on: detection happens while inbound Deal events are processed.
