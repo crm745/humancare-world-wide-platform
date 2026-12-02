@@ -60,10 +60,49 @@ describe('the Commercial steps', () => {
 describe('every screen says the same', () => {
   const accepted = req({ quotationAccepted: true });
 
-  test('Tracking Details: quote done, nothing under way, the status still "Submitted"', () => {
+  test('Tracking Details: quote done, nothing under way, the badge says "Quote approved" while the request status stays "submitted"', () => {
     const d = buildTrackingDetails(accepted, t);
     expect(detail(accepted)).toEqual(['submitted:done', 'payment:done', 'in_progress:pending', 'completed:pending']);
-    expect([d.total, d.index, d.currentTitle, d.badge.label]).toEqual([4, 1, t('trk_quote'), t('status_submitted')]);
+    expect([d.total, d.index, d.currentTitle, d.badge.label]).toEqual([4, 1, t('trk_quote'), t('trk_chip_quote')]);
+    expect(d.badge.label).toBe('Quote approved');
+    expect(d.status).toBe('submitted'); // the status itself is not changed
+    expect(accepted.status).toBe('submitted');
+  });
+
+  test('the badge keeps the colours of "submitted" (display text only)', () => {
+    expect(buildTrackingDetails(accepted, t).badge).toMatchObject({ bg: buildTrackingDetails(req(), t).badge.bg, fg: buildTrackingDetails(req(), t).badge.fg });
+  });
+
+  test('Commercial, quotation NOT accepted: the badge stays "Submitted"', () => {
+    for (const request of [req(), req({ quotationAccepted: false }), (({ quotationAccepted: _q, ...r }) => r)(req())]) {
+      expect(buildTrackingDetails(request, t).badge.label).toBe(t('status_submitted'));
+    }
+  });
+
+  test('Commercial Activate (status in_progress): the badge says "In progress", accepted or not, and the In Progress step is the current one', () => {
+    for (const quotationAccepted of [true, false]) {
+      const d = buildTrackingDetails(req({ status: 'in_progress', quotationAccepted }), t);
+      expect(d.badge.label).toBe(t('status_progress'));
+      expect(d.steps.find((s) => s.key === 'in_progress').state).toBe('current');
+    }
+  });
+
+  test('acceptance alone never completes or starts the In Progress step', () => {
+    const steps = buildTrackingDetails(accepted, t).steps;
+    expect(steps.find((s) => s.key === 'in_progress').state).toBe('pending');
+    expect(steps.find((s) => s.key === 'payment').state).toBe('done');
+  });
+
+  test('Completed and Cancelled badges are unchanged, accepted or not', () => {
+    for (const quotationAccepted of [true, false]) {
+      expect(buildTrackingDetails(req({ status: 'completed', quotationAccepted }), t).badge.label).toBe(t('status_completed'));
+      expect(buildTrackingDetails(req({ status: 'cancelled', quotationAccepted }), t).badge.label).toBe(t('status_cancelled'));
+    }
+  });
+
+  test('the Request Details header badge agrees with Tracking', () => {
+    expect(require('../requestDetailsView').statusBadge(accepted, t).label).toBe('Quote approved');
+    expect(require('../requestDetailsView').statusBadge(req(), t).label).toBe(t('status_submitted'));
   });
 
   test('the list card and the active card: step 2 of 4, "Quote approved"', () => {
@@ -116,5 +155,12 @@ describe('Private Charter and other services are unchanged', () => {
     const fiveStage = { ...charter, trackingFlow: 'five_stage', trackingStage: 'quotation_ready' };
     expect(progressOf('submitted', toListItem(fiveStage))).toMatchObject({ step: 2, filled: 2, stageKey: 'acs_quotation_ready' });
     expect(toListItem(fiveStage)).not.toHaveProperty('quotationAccepted');
+  });
+
+  test('the badge stays "Submitted" for Private Charter and every other service, even with the flag', () => {
+    for (const serviceKey of ['privatecharter', 'ground', 'hospital', 'air', 'marine', 'homecare']) {
+      const request = req({ serviceKey, serviceType: 'Other', quotationAccepted: true });
+      expect(buildTrackingDetails(request, t).badge.label).toBe(t('status_submitted'));
+    }
   });
 });

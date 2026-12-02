@@ -12,7 +12,7 @@ import SERVICES from '../data/services.json';
 import { getDateLocale, formatDate, formatDayMonth, formatTime } from './dateFormat';
 import { displayNameOf } from './countryNames';
 import { careLevelText, storedServiceName, toUiStatus } from './requestShape';
-import { TRACKING_STEPS, stepsFor, trackingPosition } from './requestTracking';
+import { TRACKING_STEPS, isCommercialAirRequest, stepsFor, trackingPosition } from './requestTracking';
 import { documentHistory, reviewBanner, reviewState } from './requestDocuments';
 import { formatSize } from './documentHistoryView';
 import { badgeFor, serviceKeyOf, serviceTitleKey } from './myRequestsView';
@@ -43,7 +43,10 @@ const STATUS_I18N = { submitted: 'status_submitted', in_progress: 'status_progre
 export function statusBadge(request, t) {
   const status = request && request.status;
   const { bg, fg } = badgeFor(toUiStatus(status)); // an unknown status is neutral grey
-  const key = STATUS_I18N[status];
+  // Commercial Airlines only: an accepted quotation on a request that is still "submitted" reads "Quote approved". Display only: the request's status is untouched,
+  // acceptance is not operational progress (In Progress starts when the status says so), and the colours stay those of the status.
+  const quoteApproved = status === 'submitted' && isCommercialAirRequest(request) && request.quotationAccepted === true;
+  const key = quoteApproved ? 'trk_chip_quote' : STATUS_I18N[status];
   return { bg, fg, label: key ? t(key) : textOf(status) };
 }
 

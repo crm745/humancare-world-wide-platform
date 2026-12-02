@@ -2,7 +2,7 @@
 // enough, and which of OUR messages explains a failed call. No network and no React, so Jest covers it (quotationView.test.js).
 //
 // The BACKEND decides everything (GET /requests/me/:id/quotation gives `expired` and `canDecide`); nothing here recomputes a rule, it only presents it.
-import { formatMoney } from './money';
+import { formatMoneyWithCode } from './money';
 
 // The request kinds that have a quotation: Private Charter and Commercial Stretcher / Wheelchair (not the bare "commercialair" of older builds). The server
 // decides per request and answers 404 when there is none.
@@ -31,8 +31,9 @@ export function quotationState(payload) {
   return { kind: 'unavailable', quotation, lastDecision: null };
 }
 
-/** "₹1,000.00" for "1000.000" INR: display only, nothing is calculated. An unusable amount reads as an empty string, never as zero. */
-export const quotationAmount = (quotation) => (quotation ? formatMoney(quotation.amount, quotation.currency) : '');
+/** "₹1,000.00 INR" for "1000.000" INR (the currency the API sent, with its own decimals): display only, nothing is calculated or converted. An unusable
+ *  amount or currency reads as an empty string, never as zero. */
+export const quotationAmount = (quotation) => (quotation ? formatMoneyWithCode(quotation.amount, quotation.currency) : '');
 
 /** The name a downloaded quotation PDF is saved under. */
 export const quotationFilename = (quotation, referenceNumber) => `${referenceNumber || 'quotation'}-quotation-v${quotation.versionNumber}.pdf`;

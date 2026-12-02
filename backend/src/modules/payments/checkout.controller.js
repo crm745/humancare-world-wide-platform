@@ -4,9 +4,12 @@
 //   GET  /checkout/:token                         public, the token is the key -> the hosted Checkout page, once
 //   GET|POST /checkout/return/:ret                public                      -> 303 to humancare://payment-return?invoice=..&result=..
 //
-// Nothing here reads a Payment to change it, calls Razorpay, logs a token, a body or a header, or decides that anything was paid.
+// The page and the session routes read no Payment, call no Razorpay and log no token, body or header. Only a POSTed Razorpay callback is verified on the
+// server (checkout-return-verify.js) and, when it PROVES a capture, applied through the existing guarded webhook path; nothing the browser says is trusted.
+const { prisma } = require('../../db/prisma');
 const service = require('./checkout-session.service');
 const page = require('./checkout-page');
+const returnVerify = require('./checkout-return-verify');
 
 async function postCheckoutSession(req, res) {
   res.set('Cache-Control', 'no-store');
@@ -55,8 +58,18 @@ async function getCheckoutPage(req, res) {
 
 // Razorpay posts here after a redirect-mode payment (application/x-www-form-urlencoded), and the hosted page itself navigates here (GET) when the
 // patient cancels. Only the allow-listed word is derived; the body is never stored, logged or echoed.
-function handleReturn(req, res) {
-  const result = service.classifyReturn(req.method, { body: req.body, query: req.query });
+async function handleReturn(req, res) {
+  let result = service.classifyReturn(req.method, { body: req.body, query: req.query });
+  // A callback POST is also VERIFIED on the server (signature + Razorpay's own answer) and, when it proves a capture, applied through the same guarded path
+  // as the webhook, so the app sees "paid" at once. It never throws; whatever it answers, the webhook remains the fallback. A bad signature is "failed".
+  if (req.method === 'POST') {
+    const claims = service.returnClaims(req.params.ret);
+    if (claims) {
+      const verdict = await returnVerify.verifyCheckoutReturn({ claims, body: req.body }, { db: prisma });
+      const gatewayFailed = verdict.status === 'not_captured' && verdict.code === 'gateway_status_failed'; // Razorpay itself says the payment failed
+      if (verdict.status === 'bad_signature' || verdict.status === 'mismatch' || gatewayFailed) result = 'failed';
+    }
+  }
   const location = service.returnLocation({ ret: req.params.ret, result });
   res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', Location: location });
   res.status(303).type('html').send(page.renderMessagePage({

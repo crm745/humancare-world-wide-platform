@@ -75,6 +75,32 @@ describe('the card', () => {
     expect(hook).toContain("decide('accept', q)");
   });
 
+  test('the confirmation reads as the product wording asks: title, message with version and amount, Cancel and Confirm acceptance', () => {
+    expect(i18n.EN.quotation_accept_title).toBe('Confirm quotation acceptance?');
+    expect(i18n.EN.quotation_accept_body.startsWith('Are you sure you want to accept Quotation Version {n} for {amount}?')).toBe(true);
+    expect(i18n.EN.quotation_accept_confirm).toBe('Confirm acceptance');
+    expect(i18n.EN.quotation_cancel).toBe('Cancel');
+    expect(section).toContain("title={t('quotation_accept_title')}");
+    expect(section).toContain("title={t('quotation_accept_confirm')}");
+    expect(section).toContain('title={t(\'quotation_cancel\')} variant="ghost" disabled={q.busy} onPress={closeSheet}');
+  });
+
+  test('Accept only OPENS the confirmation; nothing is sent until Confirm acceptance, and Cancel / closing sends nothing', () => {
+    expect(section).toContain("onPress={() => openSheet('accept')}"); // the card button: opens the sheet
+    expect(section.match(/q\.accept\(/g)).toHaveLength(1); // the one and only place that sends an acceptance
+    expect(section).toContain("const accept = async () => afterDecision(await q.accept(quotation), 'quotation_done_accepted');");
+    expect(section).toContain('onPress={accept}'); // only the confirm button
+    const closeSheet = section.slice(section.indexOf('const closeSheet'), section.indexOf('const openSheet'));
+    expect(closeSheet).not.toMatch(/accept|reject|decide|performDecision/);
+    expect(section).toContain("<Sheet visible={sheet === 'accept'} onClose={closeSheet}");
+  });
+
+  test('the amount shown is the formatted one, and an amount the card cannot show can never be accepted', () => {
+    expect(section).toContain('const amount = quotationAmount(quotation || lastDecision);');
+    expect(section).toContain("disabled={q.busy || !amount} onPress={() => openSheet('accept')}");
+    expect(section).toContain('loading={q.busy} disabled={q.busy || !amount} onPress={accept}');
+  });
+
   test('rejecting needs a reason (validated before it can continue), then asks again before the final action', () => {
     expect(section).toContain("visible={sheet === 'reject'}");
     expect(section).toContain("visible={sheet === 'rejectConfirm'}");
@@ -89,7 +115,7 @@ describe('the card', () => {
   });
 
   test('a decision cannot be sent twice: the buttons are disabled while it runs and the hook guards it', () => {
-    expect(section).toContain('loading={q.busy} disabled={q.busy} onPress={accept}');
+    expect(section).toContain('loading={q.busy} disabled={q.busy || !amount} onPress={accept}');
     expect(section).toContain('loading={q.busy} disabled={q.busy} onPress={reject}');
     expect(section).toContain('const closeSheet = () => { if (q.busy) return;');
     expect(hook).toContain('guard.current.run(`decide:${quotation.id}`');

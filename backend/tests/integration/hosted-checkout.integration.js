@@ -123,14 +123,14 @@ describe('a valid patient checkout, end to end', () => {
     expect(again.status).toBe(410);
     expect(again.text).not.toContain(p.orderId);
 
-    // the browser comes back (Razorpay's redirect-mode callback) claiming success: the app is told to wait, the payment is NOT completed
+    // the browser comes back (Razorpay's redirect-mode callback) with an unverified/forged signature: the app is told "failed", the payment is NOT completed
     // the return token travels inside the page's data block
     const cfg = JSON.parse(/<script type="application\/json" id="hc-config">([^<]*)<\/script>/.exec(page.text)[1]);
     expect(Object.keys(cfg).sort()).toEqual(['amount', 'currency', 'invoiceId', 'keyId', 'orderId', 'returnToken']);
     expect(cfg).toMatchObject({ keyId: kit.KEY_ID, orderId: p.orderId, amount: 150000, currency: 'INR', invoiceId: p.invoiceId });
     const back = await request(app).post(`/checkout/return/${cfg.returnToken}`).type('form').send({ razorpay_payment_id: `pay_HOST${fx.runId}A1`, razorpay_order_id: p.orderId, razorpay_signature: 'a'.repeat(64) });
     expect(back.status).toBe(303);
-    expect(back.headers.location).toBe(`humancare://payment-return?invoice=${p.invoiceId}&result=submitted`);
+    expect(back.headers.location).toBe(`humancare://payment-return?invoice=${p.invoiceId}&result=failed`);
     let status = await invoiceOf(p);
     expect(status.body.invoice).toMatchObject({ paid: '0.00', hasOpenPayment: true });
     expect(status.body.invoice.payments[0].status).toBe('pending');

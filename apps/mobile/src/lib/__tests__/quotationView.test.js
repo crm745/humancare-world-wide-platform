@@ -44,12 +44,31 @@ describe('quotationState', () => {
 });
 
 describe('display', () => {
-  test('the amount shows its currency and is never calculated; an unusable amount is empty, not zero', () => {
-    expect(quotationAmount(published())).toMatch(/1,000\.00/);
-    expect(quotationAmount(published())).toMatch(/₹|INR/);
+  test('the amount shows its symbol, two decimals and the API\'s currency code, is never calculated, and an unusable amount or currency is empty, not zero', () => {
+    expect(quotationAmount(published())).toBe('₹1,000.00 INR');
+    expect(quotationAmount(published({ currency: 'USD' }))).toBe('$1,000.00 USD');
+    expect(quotationAmount(published({ currency: 'EUR' }))).toBe('€1,000.00 EUR');
+    expect(quotationAmount(published({ amount: '1000.0000', currency: 'JPY' }))).toBe('¥1,000 JPY');
+    expect(quotationAmount(published({ amount: '10.500', currency: 'BHD' }))).toBe('BHD\u00A010.500');
+    expect(quotationAmount(published({ amount: '1250.125', currency: 'INR' }))).toBe('');
+    expect(quotationAmount(published({ amount: '0.999', currency: 'INR' }))).toBe('');
+    expect(quotationAmount(published({ amount: '250.5', currency: 'JPY' }))).toBe('');
+    expect(quotationAmount(published({ amount: '10.1234', currency: 'BHD' }))).toBe('');
     expect(quotationAmount(published({ amount: null }))).toBe('');
+    expect(quotationAmount(published({ currency: null }))).toBe('');
+    expect(quotationAmount(published({ currency: 'inr' }))).toBe('');
+    expect(quotationAmount(published({ currency: 'CHF' }))).toBe('');
+    expect(quotationAmount(published({ currency: 'XYZ' }))).toBe('');
     expect(quotationAmount(null)).toBe('');
-    expect(quotationAmount({ amount: '900.000', currency: 'INR' })).toMatch(/900\.00/); // a lastDecision has the same shape
+    expect(quotationAmount({ amount: '900.000', currency: 'INR' })).toBe('₹900.00 INR'); // a lastDecision has the same shape
+  });
+
+  test('formatting never changes the quotation it was given', () => {
+    const quotation = published();
+    const copy = JSON.stringify(quotation);
+    quotationAmount(quotation);
+    expect(JSON.stringify(quotation)).toBe(copy);
+    expect(quotation.amount).toBe('1000.000');
   });
 
   test('the saved file name names the Case and the version', () => {

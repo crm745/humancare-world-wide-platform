@@ -541,7 +541,14 @@ describe('the routes (real Express routing and JWT authentication)', () => {
   });
   test('the return: Razorpay\'s POST with a payment id is a 303 to the app with "submitted"; an error post is "failed"; the page\'s GET is "cancelled"', async () => {
     const ret = tokens.signToken('r', ids(), opts({ now: new Date() })).token;
+    // A callback the SERVER cannot prove is wrong: a signature that does not verify is "failed" (checkout-return-verify.js; nothing is written).
+    const forgedSignature = await call('POST', `/checkout/return/${ret}`, { form: { razorpay_payment_id: 'pay_ABC123', razorpay_order_id: 'order_TESTORDER1', razorpay_signature: 'a'.repeat(64) } });
+    expect(forgedSignature.status).toBe(303);
+    expect(forgedSignature.headers.location).toBe('humancare://payment-return?invoice=1&result=failed');
+    // A callback the server verified (the verifier is faked here: it is tested on its own in checkout-return-verify.test.js; no network is used) is "submitted".
+    const spy = jest.spyOn(require('../../src/modules/payments/checkout-return-verify'), 'verifyCheckoutReturn').mockResolvedValue({ status: 'applied', code: null });
     const ok = await call('POST', `/checkout/return/${ret}`, { form: { razorpay_payment_id: 'pay_ABC123', razorpay_order_id: 'order_TESTORDER1', razorpay_signature: 'a'.repeat(64) } });
+    spy.mockRestore();
     expect(ok.status).toBe(303);
     expect(ok.headers.location).toBe('humancare://payment-return?invoice=1&result=submitted');
     expect(ok.text).not.toMatch(/pay_ABC123|a{64}/); // nothing from the body is echoed

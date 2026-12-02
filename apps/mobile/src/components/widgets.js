@@ -1,5 +1,5 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
-import { Dimensions, Image, ImageBackground, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Dimensions, Image, ImageBackground, Modal, Platform, Pressable, ScrollView, TextInput, View, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, ChevronDown, Download, Eye, EyeOff, FileText, Search, X } from 'lucide-react-native';
@@ -12,7 +12,14 @@ import { FieldLabel, Input, Text } from './ui';
 import { COLORS, primaryAlpha } from '../theme/colors';
 import { FormFocusProvider, KEYBOARD_DISMISS_MODE, KeyboardModalView, MODAL_EDGE_PROPS, useKeyboard, useListMaxHeight } from './keyboard';
 
-// Bottom sheet with a dimmed backdrop (filter, language and select sheets).
+// Bottom sheet with a dimmed backdrop (filter, language, select and quotation-decision sheets).
+// POSITION: the sheet is anchored to the BOTTOM of the viewport, full width, with rounded top corners, and slides up from the bottom when it opens
+// (Modal animationType="slide"). The anchoring is plain inline style (justifyContent: 'flex-end') on purpose: it used to be the class "justify-end" on
+// KeyboardModalView, and KeyboardModalView renders react-native-keyboard-controller's KeyboardAvoidingView, which NativeWind does not convert
+// className for, so the class was silently dropped and the sheet laid out from the TOP of the screen. Inline style cannot be dropped. It is flex layout,
+// not `position: absolute; bottom: 0`, so that KeyboardAvoidingView's padding still lifts the sheet above the keyboard.
+// SIZE: the scroll area is limited from the CURRENT window height (it follows a rotation or a browser resize) minus the safe areas and the sheet's own
+// header and padding, and the sheet's bottom padding includes the bottom safe-area inset.
 // `fit`: a form that should not scroll (the filters): the content gets all the room the screen has left under the sheet's own header
 // and padding, so it only scrolls on a screen too short to show it at all. Without it, long lists keep the old 70% limit.
 // With the keyboard open the sheet rises above it (KeyboardModalView) and its scroll area gets only the room left above the keyboard.
@@ -20,11 +27,16 @@ export function Sheet({ visible, onClose, title, children, fit }) {
   const insets = useSafeAreaInsets();
   const { isRTL } = useApp();
   const { height: keyboardHeight } = useKeyboard(visible);
+  const { height: windowHeight } = useWindowDimensions();
+  const scrollMax = Math.max(120, (fit ? Math.max(200, windowHeight - insets.top - insets.bottom - 20 - 48 - 24 - 16) : windowHeight * 0.7) - keyboardHeight);
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} {...MODAL_EDGE_PROPS}>
-      <KeyboardModalView className="justify-end" style={{ direction: isRTL ? 'rtl' : 'ltr' }}>
-        <Pressable onPress={onClose} className="absolute inset-0 bg-navy/45" />
-        <View className="rounded-t-[20px] bg-white px-5 pt-5" style={{ paddingBottom: 24 + insets.bottom }}>
+      <KeyboardModalView style={{ justifyContent: 'flex-end', direction: isRTL ? 'rtl' : 'ltr' }}>
+        <Pressable onPress={onClose} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} className="bg-navy/45" />
+        <View
+          className="bg-white px-5 pt-5"
+          style={{ width: '100%', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 24 + insets.bottom }}
+        >
           <View className="mb-[18px] flex-row items-center justify-between">
             <Text className="font-inter-black text-[16px] text-navy">{title}</Text>
             <IconButton onPress={onClose} className="h-[30px] w-[30px]"><X size={16} color="#45526B" /></IconButton>
@@ -35,7 +47,7 @@ export function Sheet({ visible, onClose, title, children, fit }) {
               to its content, bottom-anchored), and a percentage has no sized ancestor to
               resolve against, which collapses to 0 on web instead of falling back sanely. */}
           <ScrollView
-            style={{ maxHeight: Math.max(120, (fit ? Math.max(200, Dimensions.get('window').height - insets.top - insets.bottom - 20 - 48 - 24 - 16) : Dimensions.get('window').height * 0.7) - keyboardHeight) }}
+            style={{ maxHeight: scrollMax }}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode={KEYBOARD_DISMISS_MODE}

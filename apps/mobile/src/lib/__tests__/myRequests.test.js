@@ -314,7 +314,7 @@ describe('the status chips', () => {
   test('the filter sheet does not scroll: it is given all the room the screen leaves, the other sheets keep their 70% limit', () => {
     const widgets = read('../../components/widgets.js');
     expect(read('../../components/FilterSheet.js')).toContain('<Sheet visible={visible} onClose={onClose} title={title} fit>');
-    expect(widgets).toContain("fit ? Math.max(200, Dimensions.get('window').height - insets.top - insets.bottom - 20 - 48 - 24 - 16) : Dimensions.get('window').height * 0.7");
+    expect(widgets).toContain("fit ? Math.max(200, windowHeight - insets.top - insets.bottom - 20 - 48 - 24 - 16) : windowHeight * 0.7"); // same sums; windowHeight is useWindowDimensions() (follows rotation / resize)
   });
   test('each chip is drawn from the design\'s chip sizes, with a count bubble', () => {
     expect(header).toContain('height: L.chipHeight, borderRadius: 999, paddingLeft: L.chipPadLeft, paddingRight: L.chipPadRight');

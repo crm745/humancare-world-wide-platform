@@ -4,8 +4,9 @@
 // WHAT THIS NEVER DOES:
 //   - create a Razorpay order or a Payment (orders come only from POST /invoices/:invoiceId/payment-orders and are reused here)
 //   - call Razorpay, hold an API secret or a webhook secret, or read a webhook
-//   - change any Payment, Invoice or Case. Completion belongs EXCLUSIVELY to the verified webhook processor. What the browser reports (a callback, a
-//     redirect, a result word) is only ever used to choose WHICH MESSAGE the app shows while it polls GET /invoices/:invoiceId.
+//   - change any Payment, Invoice or Case. Completion belongs to the guarded webhook processor path: either a verified webhook, or the server-VERIFIED
+//     checkout return (checkout-return-verify.js: signature + Razorpay's own answer, then the same processor). What the browser reports (a callback, a
+//     redirect, a result word) is by itself only ever used to choose WHICH MESSAGE the app shows while it polls GET /invoices/:invoiceId.
 //
 // SINGLE USE (WITH A 30-SECOND REPLAY FOR THE SAME BROWSER LOAD) WITHOUT A MIGRATION: redeeming a session writes ONE audit row (entity "payment", action payment.checkout_opened) whose idempotency key is
 // "checkout:<session id>". audit_logs is unique on (entityType, entityId, idempotencyKey), so the database decides, atomically, which of several
@@ -150,6 +151,12 @@ function returnLocation({ ret, result, env = process.env, now = () => new Date()
   return `${APP_RETURN}?result=unavailable`;
 }
 
+/** The claims { userId, invoiceId, paymentId } of a VALID, unexpired return token, or null. Used to verify the checkout return (checkout-return-verify.js). */
+function returnClaims(ret, { env = process.env, now = () => new Date() } = {}) {
+  const checked = verifyToken(KINDS.return, ret, { env, now: now() });
+  return checked.ok ? { userId: checked.claims.userId, invoiceId: checked.claims.invoiceId, paymentId: checked.claims.paymentId } : null;
+}
+
 const appLink = (invoiceId, result) => `${APP_RETURN}?${invoiceId ? `invoice=${invoiceId}&` : ''}result=${RESULTS.includes(result) ? result : 'unavailable'}`;
 
-module.exports = { createCheckoutSession, openCheckout, REPLAY_WINDOW_MS, classifyReturn, returnLocation, appLink, APP_RETURN, RESULTS };
+module.exports = { createCheckoutSession, openCheckout, REPLAY_WINDOW_MS, classifyReturn, returnClaims, returnLocation, appLink, APP_RETURN, RESULTS };

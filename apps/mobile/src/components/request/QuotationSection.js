@@ -29,7 +29,8 @@ function StatusChip({ kind, t }) {
 const fill = (text, values) => Object.entries(values).reduce((out, [key, value]) => out.replace(`{${key}}`, value), text);
 
 // The patient's quotation (Private Charter and Commercial): the ONE active published version of this request, its PDF, and Accept / Reject.
-// The backend decides what is allowed (`canDecide`, `expired`); this only presents it. Accepting and rejecting both ask for confirmation first; a
+// The backend decides what is allowed (`canDecide`, `expired`); this only presents it. An amount or currency the card cannot show (shown as empty) can
+// never be accepted from here. Accepting and rejecting both ask for confirmation first; a
 // rejection needs a reason. A decision is final: afterwards the card shows the confirmed decision and offers nothing to change.
 // Renders nothing when the server says this request has no quotation feature (status 404).
 export default function QuotationSection({ request, onChanged, className = 'mt-5' }) {
@@ -119,7 +120,7 @@ export default function QuotationSection({ request, onChanged, className = 'mt-5
         {kind === 'available' && (
           <View className="mt-3 flex-row gap-2.5">
             <Button title={t('quotation_reject')} variant="danger" disabled={q.busy} onPress={() => openSheet('reject')} className="flex-1" />
-            <Button title={t('quotation_accept')} disabled={q.busy} onPress={() => openSheet('accept')} className="flex-1" />
+            <Button title={t('quotation_accept')} disabled={q.busy || !amount} onPress={() => openSheet('accept')} className="flex-1" />
           </View>
         )}
       </View>
@@ -138,7 +139,7 @@ export default function QuotationSection({ request, onChanged, className = 'mt-5
           <Sheet visible={sheet === 'accept'} onClose={closeSheet} title={t('quotation_accept_title')}>
             <Text className="mb-4 text-[13.5px] leading-[20px] text-ink">{fill(t('quotation_accept_body'), { n: quotation.versionNumber, amount })}</Text>
             {!!problem && <Text accessibilityLiveRegion="polite" className="mb-3 text-[12.5px] text-danger">{t(problem)}</Text>}
-            <Button title={t('quotation_accept_confirm')} loading={q.busy} disabled={q.busy} onPress={accept} />
+            <Button title={t('quotation_accept_confirm')} loading={q.busy} disabled={q.busy || !amount} onPress={accept} />
             <Button title={t('quotation_cancel')} variant="ghost" disabled={q.busy} onPress={closeSheet} className="mt-2.5" />
           </Sheet>
 
