@@ -87,9 +87,14 @@ describe.each(Object.keys(RUNNERS))('the %s runner', (name) => {
 
   test.each([
     [{ NODE_ENV: 'production' }, 'refused_in_production'],
+    [{ NODE_ENV: 'production', DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' }, 'refused_in_production'],
     [{ NODE_ENV: 'test' }, 'node_env_test'],
     [{ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_test' }, 'database_not_humancare_dev'],
+    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_production' }, 'database_not_humancare_dev'],
+    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_unknown' }, 'database_not_humancare_dev'],
+    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/HUMANCARE_WORLDWIDE_DEV' }, 'database_not_humancare_dev'],
     [{ DATABASE_URL: 'mysql://u:p@db.example.com:3306/humancare_dev' }, 'database_host_not_local'],
+    [{ DATABASE_URL: 'mysql://u:p@db.example.com:3306/humancare_worldwide_dev' }, 'database_host_not_local'],
     [{ DATABASE_URL: undefined }, 'database_url_invalid'],
     [{ BITRIX_QUOTATION_SYNC_ENABLED: 'false' }, name === 'publish' ? 'quotation_sync_inactive' : 'quotation_sync_inactive'],
     [{ BITRIX_DEAL_PROFILE: undefined }, name === 'publish' ? 'profile_not_actual' : 'profile_not_configured'],
@@ -99,10 +104,18 @@ describe.each(Object.keys(RUNNERS))('the %s runner', (name) => {
     expect(calls()).toEqual([0, 0, 0]);
   });
 
-  test('the database SERVER must confirm humancare_dev, not only the URL', async () => {
-    databaseName = 'humancare_test';
-    expect(await run(name, ['--once', '--case-id', '206'])).toBe(1);
-    expect(printed()).toContain('database_not_humancare_dev');
+  test('humancare_worldwide_dev is accepted under development conditions (both URL and SELECT DATABASE())', async () => {
+    databaseName = 'humancare_worldwide_dev';
+    expect(await run(name, ['--once', '--case-id', '206'], { ...ENV, DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' })).toBe(0);
+    expect(service[fn]).toHaveBeenCalledTimes(1);
+  });
+
+  test('the database SERVER must confirm an approved development database, not only the URL', async () => {
+    for (const db of ['humancare_test', 'humancare_production', 'humancare_unknown', 'HUMANCARE_WORLDWIDE_DEV']) {
+      databaseName = db;
+      expect(await run(name, ['--once', '--case-id', '206'])).toBe(1);
+      expect(printed()).toContain('database_not_humancare_dev');
+    }
     expect(calls()).toEqual([0, 0, 0]);
   });
 

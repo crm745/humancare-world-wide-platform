@@ -56,7 +56,7 @@ Names only. Real values go in the deployment secret store or the server's enviro
 ### Base
 
 - [ ] `NODE_ENV=production`
-- [ ] `DATABASE_URL` names the production database (not `humancare_dev` or `humancare_test`).
+- [ ] `DATABASE_URL` names the production database (`humancare_production`, never `humancare_dev`, `humancare_worldwide_dev`, or `humancare_test`).
 - [ ] Document storage: `STORAGE_PROVIDER`; for S3 also `AWS_REGION` and `AWS_S3_BUCKET` (see `STORAGE-MIGRATION.md`).
 - [ ] Malware scanning: ClamAV is running with fresh signatures; `CLAMAV_HOST`, `CLAMAV_PORT` (see `CLAMAV-HARDENING.md`). Uploads that are not scanned clean stay unusable.
 

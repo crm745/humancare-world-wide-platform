@@ -1,7 +1,8 @@
 // Operator-local settings (commercial-e2e.local.json, gitignored) and the preflight rules of a Commercial run. backend/.env is only READ. Codes, never values.
 const fs = require('fs');
 const path = require('path');
-const { databaseOfUrl, LIMITS } = require('../../../src/common/safety/synthetic-e2e-marker');
+const { databaseOfUrl } = require('../../../src/common/safety/synthetic-e2e-marker');
+const { isDevelopmentDatabase } = require('../../../src/common/safety/development-databases');
 const { isLoopbackDatabase } = require('../childEnv');
 
 const LOCAL_FILE = path.join(__dirname, '..', 'commercial-e2e.local.json');
@@ -55,7 +56,7 @@ function tunnelProblems(local) {
 
 function bitrixAndDatabaseProblems(env) {
   const problems = [];
-  if (databaseOfUrl(env.DATABASE_URL) !== LIMITS.DATABASE || !isLoopbackDatabase(env.DATABASE_URL)) problems.push('database_not_local_humancare_dev');
+  if (!isDevelopmentDatabase(databaseOfUrl(env.DATABASE_URL)) || !isLoopbackDatabase(env.DATABASE_URL)) problems.push('database_not_local_humancare_dev');
   let host = null;
   try { const url = new URL(env.BITRIX24_WEBHOOK_URL); if (url.protocol === 'https:') host = url.hostname.toLowerCase(); } catch { /* reported below */ }
   if (!host) problems.push('webhook_missing_or_not_https');

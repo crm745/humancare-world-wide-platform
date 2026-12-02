@@ -163,18 +163,25 @@ test('api start-up: refuses wrong ports, Bitrix on, credentials present, auto-ap
     assert.ok(bad({ SYNTHETIC_E2E_AUTO_APPROVE: 'true' }).includes('auto_approve_enabled_in_api'));
     assert.ok(bad({ HC_EGRESS_ROLE: 'worker' }).includes('egress_role_not_api'));
     assert.ok(bad({ NODE_ENV: 'production' }).includes('production_refused'));
+    assert.ok(bad({ NODE_ENV: 'production', DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' }).includes('production_refused'));
     assert.ok(bad({ NODE_ENV: 'test' }).includes('test_environment_refused'));
     assert.ok(bad({ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_test' }).includes('database_not_identified'));
+    assert.ok(bad({ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_production' }).includes('database_not_identified'));
+    assert.ok(bad({ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_unknown' }).includes('database_not_identified'));
+    assert.ok(bad({ DATABASE_URL: 'mysql://u:p@localhost:3306/HUMANCARE_WORLDWIDE_DEV' }).includes('database_not_identified'));
     assert.ok(bad({ DATABASE_URL: 'mysql://u:p@db.example.test:3306/humancare_dev' }).includes('database_host_not_loopback'));
+    assert.ok(bad({ DATABASE_URL: 'mysql://u:p@db.example.test:3306/humancare_worldwide_dev' }).includes('database_host_not_loopback'));
+    assert.deepStrictEqual(apiEntry.apiConfigurationProblems({ ...goodApiEnv(), DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' }), []);
   });
 });
 
 const fakePrisma = (behaviour) => ({ $queryRaw: async () => behaviour() });
 
-test('api database identity: SELECT DATABASE() must return exactly humancare_dev', async () => {
+test('api database identity: SELECT DATABASE() must return an approved exact development database name', async () => {
   await withGuardHookNamed('guardedConnect', async () => {
     await assert.doesNotReject(apiEntry.assertApiSafeToRun(fakePrisma(() => [{ db: 'humancare_dev' }]), goodApiEnv()));
-    for (const answer of ['humancare_test', 'humancare', 'HUMANCARE_DEV', 'humancare_dev ', null, undefined, '']) {
+    await assert.doesNotReject(apiEntry.assertApiSafeToRun(fakePrisma(() => [{ db: 'humancare_worldwide_dev' }]), { ...goodApiEnv(), DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' }));
+    for (const answer of ['humancare_test', 'humancare_production', 'humancare', 'HUMANCARE_DEV', 'HUMANCARE_WORLDWIDE_DEV', 'humancare_dev ', 'humancare_worldwide_dev ', null, undefined, '']) {
       await assert.rejects(apiEntry.assertApiSafeToRun(fakePrisma(() => [{ db: answer }]), goodApiEnv()), /database_not_identified/, String(answer));
     }
   });

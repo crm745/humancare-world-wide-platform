@@ -6,10 +6,12 @@
 //   (no flag) / --readiness-only   validate the configuration and the live database, print what WOULD be processed (counts only), run nothing
 //   --once --case-id <n> [...]     run the stage ONE time, limited to the given Case ids (at least one is REQUIRED; an unscoped run is never started)
 //
-// Refuses unless: NODE_ENV is neither production nor test; DATABASE_URL names humancare_dev on a loopback host AND the database SERVER answers
-// SELECT DATABASE() = humancare_dev; the stage's own configuration is valid. Output is fixed codes, ids and counts: never a URL, key, secret or file name.
+// Refuses unless: NODE_ENV is neither production nor test; DATABASE_URL names an approved development database (humancare_dev or humancare_worldwide_dev) on a loopback host AND the database SERVER answers
+// SELECT DATABASE() as that development database; the stage's own configuration is valid. Output is fixed codes, ids and counts: never a URL, key, secret or file name.
+const { DEVELOPMENT_DATABASES, isDevelopmentDatabase } = require('./development-databases');
+
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
-const REQUIRED_DATABASE = 'humancare_dev';
+const REQUIRED_DATABASES = DEVELOPMENT_DATABASES;
 const ID = /^[1-9]\d{0,9}$/;
 const MAX_SCOPE = 20;
 const SAFE_TOKEN = /^[A-Za-z0-9_.:-]{1,64}$/;
@@ -22,7 +24,7 @@ function developmentDatabaseProblem(env) {
   try { url = new URL(env.DATABASE_URL); } catch { return 'database_url_invalid'; }
   if (url.protocol !== 'mysql:') return 'database_url_invalid';
   if (!LOOPBACK_HOSTS.has(url.hostname)) return 'database_host_not_local';
-  if (decodeURIComponent(url.pathname.replace(/^\//, '')) !== REQUIRED_DATABASE) return 'database_not_humancare_dev';
+  if (!isDevelopmentDatabase(decodeURIComponent(url.pathname.replace(/^\//, '')))) return 'database_not_humancare_dev';
   return null;
 }
 
@@ -68,7 +70,7 @@ function summarize(result) {
 async function confirmDatabase(prisma) {
   try {
     const rows = await prisma.$queryRaw`SELECT DATABASE() AS db`;
-    return Boolean(rows && rows[0] && rows[0].db === REQUIRED_DATABASE);
+    return Boolean(rows && rows[0] && isDevelopmentDatabase(rows[0].db));
   } catch { return false; }
 }
 
@@ -95,7 +97,7 @@ async function runStage(stage, { argv, env, prisma, log = console }) {
 
   if (args.mode === 'readiness') {
     const info = stage.describe ? await stage.describe(prisma, env, args.caseIds) : {};
-    log.log(`[${stage.label}] READY (readiness only: nothing was run). Database ${REQUIRED_DATABASE} confirmed. ${JSON.stringify(summarize(info))}`);
+    log.log(`[${stage.label}] READY (readiness only: nothing was run). Development database confirmed. ${JSON.stringify(summarize(info))}`);
     return 0;
   }
 
@@ -121,4 +123,4 @@ async function main(loadStage, argv = process.argv.slice(2)) {
   return code;
 }
 
-module.exports = { runStage, main, parseArgs, summarize, developmentDatabaseProblem, confirmDatabase, REQUIRED_DATABASE, MAX_SCOPE };
+module.exports = { runStage, main, parseArgs, summarize, developmentDatabaseProblem, confirmDatabase, REQUIRED_DATABASES, MAX_SCOPE };

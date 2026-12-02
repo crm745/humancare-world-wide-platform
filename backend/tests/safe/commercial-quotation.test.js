@@ -348,10 +348,16 @@ describe('where automatic publication may run', () => {
 
   test('development, or explicitly configured production; NODE_ENV alone is refused', () => {
     expect(readSettings(ENV).settings).toMatchObject({ serviceKeys: [S, W], developmentOnly: true });
+    expect(readSettings({ ...ENV, DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' }).settings).toMatchObject({ serviceKeys: [S, W], developmentOnly: true });
     expect(readSettings({ ...ENV, ...PRODUCTION }).settings).toMatchObject({ serviceKeys: [S, W], developmentOnly: false });
+    expect(readSettings({ ...ENV, ...PRODUCTION, DATABASE_URL: 'mysql://u:p@humancare-production.cjoqmsqaqtj3.ap-southeast-2.rds.amazonaws.com:3306/humancare_production' }).settings).toMatchObject({ serviceKeys: [S, W], developmentOnly: false });
     expect(problem({ NODE_ENV: 'production' })).toBe('refused_in_production');
     expect(problem({ ...PRODUCTION, BITRIX_PRODUCTION_DATA_ENABLED: 'false' })).toBe('refused_in_production');
     expect(problem({ ...PRODUCTION, DATABASE_URL: ENV.DATABASE_URL })).toBe('refused_in_production');
+    expect(problem({ ...PRODUCTION, DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' })).toBe('refused_in_production');
+    expect(problem({ DATABASE_URL: 'mysql://u:p@db.example.com:3306/humancare_worldwide_dev' })).toBe('database_host_not_local');
+    expect(problem({ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_production' })).toBe('database_not_humancare_dev');
+    expect(problem({ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_unknown' })).toBe('database_not_humancare_dev');
     expect(problem({ ...PRODUCTION, [FLAG]: 'false' })).toBe('refused_in_production');
     expect(problem({ QUOTATION_AUTO_PUBLISH: 'false' })).toBe('switch_off');
   });
@@ -364,16 +370,25 @@ describe('where automatic publication may run', () => {
 
   test('configured production publishes a real patient\'s quotation', async () => {
     rig.world.request.patientName = 'Asha Rao';
-    const env = { ...ENV, ...PRODUCTION };
+    const env = { ...ENV, ...PRODUCTION, DATABASE_URL: 'mysql://u:p@humancare-production.cjoqmsqaqtj3.ap-southeast-2.rds.amazonaws.com:3306/humancare_production' };
     await arrive(env);
-    databaseName = 'humancare_prod';
+    databaseName = 'humancare_production';
     expect((await publish(env)).results.map((r) => r.outcome)).toEqual(['published']);
   });
 
-  test('a development configuration still refuses a database that is not humancare_dev', async () => {
+  test('humancare_worldwide_dev publishes marked E2E quotations in development, while non-dev server DBs are refused', async () => {
+    const env = { ...ENV, DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' };
+    await arrive(env);
+    databaseName = 'humancare_worldwide_dev';
+    expect((await publish(env)).results.map((r) => r.outcome)).toEqual(['published']);
+  });
+
+  test('a development configuration still refuses humancare_production and unknown databases', async () => {
     await arrive();
-    databaseName = 'humancare_prod';
-    expect(await publish()).toMatchObject({ code: 'database_not_humancare_dev', checked: 0 });
+    for (const db of ['humancare_prod', 'humancare_production', 'humancare_unknown', 'HUMANCARE_WORLDWIDE_DEV']) {
+      databaseName = db;
+      expect(await publish()).toMatchObject({ code: 'database_not_humancare_dev', checked: 0 });
+    }
   });
 });
 

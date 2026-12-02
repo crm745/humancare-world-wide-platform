@@ -19,8 +19,8 @@
 // The hooks are best-effort: they never throw and never change the outcome of the scan or the approval.
 //
 // SWITCH AND ACTOR: DOCUMENT_AUTO_SHARE must be exactly "true" (OFF by default), DOCUMENT_AUTO_SHARE_ADMIN_ID names the existing Admin the sharing acts as (re-verified on EVERY
-// run: role "admin", status "active", not disabled, not locked), and it works ONLY against the local development database: it refuses under NODE_ENV=production, and
-// unless DATABASE_URL names humancare_dev on a loopback host AND the database server itself answers SELECT DATABASE() = humancare_dev. Audit rows say actor type "system",
+// run: role "admin", status "active", not disabled, not locked), and it works ONLY against an approved local development database: it refuses under NODE_ENV=production, and
+// unless DATABASE_URL names humancare_dev or humancare_worldwide_dev on a loopback host AND the database server itself answers SELECT DATABASE() with that name. Audit rows say actor type "system",
 // source "document_auto_share". Nothing here calls Bitrix24 or changes or deletes a document.
 //
 // PRODUCTION Commercial Stretcher auto-share (sweepCommercialStretcherAutoShare, near the bottom of this file) is a SEPARATE mechanism, not a relaxation of the one above:
@@ -35,6 +35,7 @@
 // traceable and distinguishable from an Admin-authorized share (actor type "admin", source "admin_portal"). See COMMERCIAL-DEPLOYMENT-CHECKLIST.md section 1.
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
+const { DEVELOPMENT_DATABASES, isDevelopmentDatabase } = require('../../common/safety/development-databases');
 const { developmentDatabaseProblem } = require('../../common/safety/single-stage-runner');
 const { TEST_MARKER, isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
 const { COMMERCIAL_DEAL_FLAGS } = require('./bitrix-config');
@@ -44,7 +45,7 @@ const { PROFILE_ACTUAL, ACTUAL_PROFILE } = require('./bitrix-profiles');
 
 const CLOSED_STATUSES = ['completed', 'cancelled'];
 
-const REQUIRED_DATABASE = 'humancare_dev';
+const REQUIRED_DATABASES = DEVELOPMENT_DATABASES;
 const SWEEP_LIMIT = 20;
 const SAFE_CODE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const codeOf = (err) => (err && ((typeof err.publicCode === 'string' && SAFE_CODE.test(err.publicCode) && err.publicCode) || (typeof err.code === 'string' && SAFE_CODE.test(err.code) && err.code) || (typeof err.name === 'string' && SAFE_CODE.test(err.name) && err.name))) || 'error';
@@ -78,7 +79,7 @@ async function adminProblem(ctx, adminId) {
 async function databaseIsDevelopment(ctx) {
   try {
     const rows = await ctx.prisma.$queryRaw`SELECT DATABASE() AS db`;
-    return Boolean(rows && rows[0] && rows[0].db === REQUIRED_DATABASE);
+    return Boolean(rows && rows[0] && isDevelopmentDatabase(rows[0].db));
   } catch { return false; }
 }
 
@@ -252,6 +253,6 @@ const afterScanClean = (documentId, overrides) => autoShareDocument(documentId, 
 const afterRequestApproved = (requestId, overrides) => autoShareRequest(requestId, overrides).catch(() => ({ outcome: 'error', results: [] }));
 
 module.exports = {
-  readSettings, adminProblem, gate, autoShareDocument, autoShareRequest, sweep, afterScanClean, afterRequestApproved, REQUIRED_DATABASE, SWEEP_LIMIT,
+  readSettings, adminProblem, gate, autoShareDocument, autoShareRequest, sweep, afterScanClean, afterRequestApproved, REQUIRED_DATABASES, SWEEP_LIMIT,
   STRETCHER_SERVICE_KEY, PRODUCTION_STRETCHER_SWITCH, PRODUCTION_STRETCHER_ADMIN_ID, readProductionStretcherSettings, productionStretcherGate, sweepCommercialStretcherAutoShare,
 };

@@ -625,6 +625,7 @@ describe('Commercial Deal creation outside explicitly configured production need
     ['NODE_ENV production alone', { NODE_ENV: 'production', DATABASE_URL: PRODUCTION.DATABASE_URL }],
     ['the production switch alone', { BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: PRODUCTION.DATABASE_URL }],
     ['both, on a development database', { ...PRODUCTION, DATABASE_URL: 'mysql://u:p@127.0.0.1:3306/humancare_dev' }],
+    ['both, on humancare_worldwide_dev', { ...PRODUCTION, DATABASE_URL: 'mysql://u:p@127.0.0.1:3306/humancare_worldwide_dev' }],
   ])('%s: a real patient is neither claimed nor sent; the marked record is', async (_name, env) => {
     real(2, S); real(3, W); marked(4, S);
     await inDevelopment(env);

@@ -148,6 +148,9 @@ test('Deal step: check writes nothing; create dispatches once and reads the Deal
   assert.strictEqual(await runDeal(world, 'create'), 0);
   assert.deepStrictEqual(world.calls.dispatch, [false, true]);
   assert.deepStrictEqual(world.calls.worker, []);
+  const worldwide = dealWorld();
+  worldwide.prisma.$queryRaw = async () => [{ db: 'humancare_worldwide_dev' }];
+  assert.strictEqual(await runDeal(worldwide, 'check', { ...DEAL_ENV, DATABASE_URL: 'mysql://a:b@localhost:3306/humancare_worldwide_dev' }), 0);
   const wrong = dealWorld();
   wrong.deps.api.getDeal = async () => ({ status: 'ok', deal: { ...DEAL, UF_CRM_1795169868: 'Asha Rao' } });
   assert.strictEqual(await runDeal(wrong, 'create'), 2);
@@ -155,9 +158,17 @@ test('Deal step: check writes nothing; create dispatches once and reads the Deal
 
 test('Deal step refuses without the allowlist, HTTPS, the run id, development, the right database, travel type or patient name', async () => {
   for (const over of [{ BITRIX_ALLOWED_PORTAL_HOST: '' }, { BITRIX_ALLOWED_PORTAL_HOST: 'other.invalid' }, { BITRIX24_WEBHOOK_URL: 'http://portal.example.invalid/rest/' },
-    { BITRIX_COMMERCIAL_E2E_RUN_ID: '' }, { NODE_ENV: 'production' }, { BITRIX_PRODUCTION_DATA_ENABLED: 'true' }, { DATABASE_URL: 'mysql://a:b@localhost/humancare_test' }]) {
+    { BITRIX_COMMERCIAL_E2E_RUN_ID: '' }, { NODE_ENV: 'production' }, { NODE_ENV: 'production', DATABASE_URL: 'mysql://a:b@localhost:3306/humancare_worldwide_dev' },
+    { BITRIX_PRODUCTION_DATA_ENABLED: 'true' }, { DATABASE_URL: 'mysql://a:b@localhost/humancare_test' }, { DATABASE_URL: 'mysql://a:b@localhost/humancare_production' },
+    { DATABASE_URL: 'mysql://a:b@localhost/humancare_unknown' }, { DATABASE_URL: 'mysql://a:b@db.example.com/humancare_worldwide_dev' }]) {
     const world = dealWorld();
     assert.strictEqual(await runDeal(world, 'create', { ...DEAL_ENV, ...over }), 1, JSON.stringify(over));
+    assert.deepStrictEqual(world.calls.dispatch, []);
+  }
+  for (const db of ['humancare_production', 'humancare_test', 'humancare_unknown', 'HUMANCARE_WORLDWIDE_DEV']) {
+    const world = dealWorld();
+    world.prisma.$queryRaw = async () => [{ db }];
+    assert.strictEqual(await runDeal(world, 'create'), 1, db);
     assert.deepStrictEqual(world.calls.dispatch, []);
   }
   for (const world of [dealWorld({ patientName: 'E2E-TEST RUN-20261127-zzz999' })]) {

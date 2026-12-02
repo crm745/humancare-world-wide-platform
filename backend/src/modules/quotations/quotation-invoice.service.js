@@ -61,8 +61,8 @@ function exactAmountText(value) {
 
 function eligibility(q, caseRecord, { patientId }) {
   if (patientId != null && !['published', 'accepted', 'rejected', 'superseded'].includes(q.status)) throw notFound(); // not published to the patient: it does not exist for them
+  if (q.status === 'superseded' || q.supersededAt || q.supersededById) throw conflict('quotation_superseded', 'A newer quotation has replaced this one.');
   if (q.status !== 'accepted') throw conflict('quotation_not_accepted', 'An invoice can only be created for an accepted quotation.');
-  if (q.supersededAt || q.supersededById) throw conflict('quotation_superseded', 'A newer quotation has replaced this one.');
   if (!q.publishedAt || q.decidedByUserId == null || !q.decidedAt) throw conflict('quotation_ineligible', 'This quotation is not eligible for an invoice.');
   if (patientId != null && q.decidedByUserId !== patientId) throw conflict('quotation_ineligible', 'This quotation was not accepted by you.');
   if (q.scanStatus !== 'clean' || q.amount == null || q.currency == null || q.validationError) throw conflict('quotation_unavailable', 'This quotation is not available right now.');
@@ -80,11 +80,15 @@ function invoiceSummary(invoice) {
 }
 
 async function ensureInTransaction(ctx, { quotationId, patientId }) {
+  // Lock order is Case -> (invoice -> payment), the order every payment writer uses. The Case id is immutable, so it is read BEFORE the transaction
+  // (outside it, so no snapshot is taken yet): under MySQL REPEATABLE READ the first plain read inside a transaction fixes its snapshot, and a "re-read under the lock" made after
+  // such a read would still show the state from before the lock (a quotation replaced meanwhile would look live).
+  const first = await ctx.prisma.caseQuotation.findUnique({ where: { id: quotationId }, select: { caseId: true } });
+  if (!first) throw notFound();
   return ctx.prisma.$transaction(async (tx) => {
-    const first = await tx.caseQuotation.findUnique({ where: { id: quotationId } });
-    if (!first) throw notFound();
     await tx.$queryRaw`SELECT id FROM cases WHERE id = ${first.caseId} FOR UPDATE`;
-    const q = await tx.caseQuotation.findUnique({ where: { id: quotationId } }); // re-read under the lock
+    const q = await tx.caseQuotation.findUnique({ where: { id: quotationId } }); // first read of the transaction: taken AFTER the lock, so it is current
+    if (!q || q.caseId !== first.caseId) throw notFound();
     const caseRecord = await tx.case.findFirst({
       where: { id: q.caseId, ...(patientId != null ? { serviceRequest: { userId: patientId } } : {}) },
       include: { serviceRequest: true, bitrixDealLink: true },

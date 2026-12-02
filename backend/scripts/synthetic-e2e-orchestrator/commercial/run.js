@@ -26,6 +26,7 @@ const { assertGate, LIMITS } = require('./gate');
 const { replayOwnCapturedEvent } = require('./replay');
 const quotationPdf = require('./quotationPdf');
 const { MIN_SETTLE_SECONDS } = require('../../../src/modules/quotations/quotation-auto-publish.config');
+const { DEVELOPMENT_DATABASES } = require('../../../src/common/safety/development-databases');
 const { RESULT_NAME: DEAL_RESULT, readResult: readDealResult } = require('./dealStep');
 
 const BACKEND_ROOT = path.resolve(__dirname, '..', '..', '..');
@@ -423,7 +424,7 @@ function defaultDeps() {
       for (const key of Object.keys(envFileValues)) process.env[key] = '';
       for (const key of ORCHESTRATOR_KEEPS) if (envFileValues[key] !== undefined) process.env[key] = envFileValues[key];
       const { prisma } = require('../../../src/db/prisma');
-      await require('../config').checkDatabaseIdentity(prisma);
+      await require('../config').checkDatabaseIdentity(prisma, { allowedDatabases: DEVELOPMENT_DATABASES });
       return prisma;
     },
     createPolicy: async (envFileValues) => {

@@ -145,6 +145,7 @@ test('preflight: dedicated bucket, test mode, tunnel kind, allowlist, backup, ad
   const local = { ...LOCAL, tunnel: { type: 'quick', publicUrl: 'https://abc.trycloudflare.com/' }, backupFile: path.join(os.tmpdir(), 'dump.sql'), backupRestoreVerified: true };
   const check = (over = {}, env = {}, s = stat) => config.preflightProblems({ ...local, ...over }, { ...ENV_FILE, ...env }, { fsImpl: { statSync: () => s } });
   assert.deepStrictEqual(check(), []);
+  assert.deepStrictEqual(check({}, { DATABASE_URL: 'mysql://a:b@localhost:3306/humancare_worldwide_dev' }), []);
   assert.deepStrictEqual(check({ testBucket: 'the-env-bucket' }), ['test_bucket_is_the_env_bucket']);
   assert.deepStrictEqual(check({}, { RAZORPAY_KEY_ID: 'rzp_live_abc' }), ['razorpay_key_not_test_mode']);
   assert.deepStrictEqual(check({}, { PAYMENTS_LIVE_MODE: 'true' }), ['payments_live_mode_set']);
@@ -153,13 +154,29 @@ test('preflight: dedicated bucket, test mode, tunnel kind, allowlist, backup, ad
   assert.deepStrictEqual(check({ tunnel: { type: 'quick', publicUrl: 'http://localhost:4400/' } }), ['tunnel_public_url_invalid']);
   assert.deepStrictEqual(check({}, { BITRIX_ALLOWED_PORTAL_HOST: '' }), ['portal_allowlist_required']);
   assert.deepStrictEqual(check({}, { DATABASE_URL: 'mysql://a:b@db.example.com/humancare_dev' }), ['database_not_local_humancare_dev']);
+  assert.deepStrictEqual(check({}, { DATABASE_URL: 'mysql://a:b@db.example.com/humancare_worldwide_dev' }), ['database_not_local_humancare_dev']);
   assert.deepStrictEqual(check({}, { DATABASE_URL: 'mysql://a:b@localhost/humancare_test' }), ['database_not_local_humancare_dev']);
+  assert.deepStrictEqual(check({}, { DATABASE_URL: 'mysql://a:b@localhost/humancare_production' }), ['database_not_local_humancare_dev']);
+  assert.deepStrictEqual(check({}, { DATABASE_URL: 'mysql://a:b@localhost/humancare_unknown' }), ['database_not_local_humancare_dev']);
+  assert.deepStrictEqual(check({}, { DATABASE_URL: 'mysql://a:b@localhost/HUMANCARE_WORLDWIDE_DEV' }), ['database_not_local_humancare_dev']);
   assert.deepStrictEqual(check({}, {}, { size: 10, mtimeMs: Date.now() - 25 * 3600 * 1000 }), ['backup_older_than_24_hours']);
   assert.deepStrictEqual(check({}, {}, { size: 0, mtimeMs: Date.now() }), ['backup_file_empty']);
   assert.deepStrictEqual(check({ backupRestoreVerified: false }), ['backup_restore_not_confirmed']);
   assert.deepStrictEqual(check({ backupFile: path.join(BACKEND, 'dump.sql') }), ['backup_file_inside_repository']);
   assert.deepStrictEqual(check({ attachAdminId: 0 }), ['attach_admin_id_missing']);
   for (const bad of [0, undefined, '2']) assert.deepStrictEqual(check({ autoPublishAdminId: bad }), ['auto_publish_admin_id_missing']);
+});
+
+test('orchestrator live database identity check accepts DEVELOPMENT_DATABASES when passed, and rejects production/unknown names', async () => {
+  const orchestratorConfig = require(path.join(BACKEND, 'scripts', 'synthetic-e2e-orchestrator', 'config'));
+  const { DEVELOPMENT_DATABASES } = require(path.join(BACKEND, 'src', 'common', 'safety', 'development-databases'));
+  const fake = (db) => ({ $queryRaw: async () => [{ db }] });
+  assert.strictEqual(await orchestratorConfig.checkDatabaseIdentity(fake('humancare_dev'), { allowedDatabases: DEVELOPMENT_DATABASES }), 'humancare_dev');
+  assert.strictEqual(await orchestratorConfig.checkDatabaseIdentity(fake('humancare_worldwide_dev'), { allowedDatabases: DEVELOPMENT_DATABASES }), 'humancare_worldwide_dev');
+  for (const bad of ['humancare_production', 'humancare_test', 'humancare_unknown', 'HUMANCARE_WORLDWIDE_DEV', null, '']) {
+    await assert.rejects(orchestratorConfig.checkDatabaseIdentity(fake(bad), { allowedDatabases: DEVELOPMENT_DATABASES }), { code: 'database_wrong' });
+  }
+  await assert.rejects(orchestratorConfig.checkDatabaseIdentity(fake('humancare_worldwide_dev')), { code: 'database_wrong' });
 });
 
 test('backup restore waiver: only the exact file it names, nothing else waived, and never recorded as verified', () => {

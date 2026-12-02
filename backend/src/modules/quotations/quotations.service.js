@@ -199,11 +199,14 @@ async function findActivePublishedQuotation(db, caseId, now = new Date()) {
 
 // ---- the transaction every action runs in -----------------------------------------------------------------------------------------------
 async function inTransaction(ctx, quotationId, work) {
+  // The Case id never changes, so it is read BEFORE the transaction: the first plain read inside a MySQL REPEATABLE READ transaction fixes its snapshot, and a
+  // re-read after the lock would still show the state from before it (what the patient decision or the sync committed while this writer waited).
+  const first = await ctx.prisma.caseQuotation.findUnique({ where: { id: quotationId }, select: { caseId: true } });
+  if (!first) throw httpError(404, 'Quotation not found', 'quotation_not_found');
   return ctx.prisma.$transaction(async (tx) => {
-    const first = await tx.caseQuotation.findUnique({ where: { id: quotationId } });
-    if (!first) throw httpError(404, 'Quotation not found', 'quotation_not_found');
     await tx.$queryRaw`SELECT id FROM cases WHERE id = ${first.caseId} FOR UPDATE`; // serialises every quotation writer of this Case, the sync included
-    const q = await tx.caseQuotation.findUnique({ where: { id: quotationId } }); // re-read under the lock
+    const q = await tx.caseQuotation.findUnique({ where: { id: quotationId } }); // first read of the transaction, taken AFTER the lock
+    if (!q || q.caseId !== first.caseId) throw httpError(404, 'Quotation not found', 'quotation_not_found');
     const caseRecord = await loadCase(tx, q.caseId);
     return work({ tx, q, caseRecord });
   }, { timeout: 30000, maxWait: 10000 });

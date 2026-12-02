@@ -44,7 +44,7 @@ function checkConfigAtRest(envFileValues) {
 }
 
 // ---- live database identity, proven transitively (not merely asserted) ------------------------------
-async function checkDatabaseIdentity(prisma) {
+async function checkDatabaseIdentity(prisma, { allowedDatabases = [MARKER_LIMITS.DATABASE] } = {}) {
   let rows;
   try {
     rows = await prisma.$queryRaw`SELECT DATABASE() AS db`;
@@ -52,7 +52,7 @@ async function checkDatabaseIdentity(prisma) {
     throw new PreflightError(`could not confirm database identity: ${err.message}`, 'database_unreachable');
   }
   const db = rows && rows[0] && rows[0].db;
-  if (db !== MARKER_LIMITS.DATABASE) throw new PreflightError(`connected database is "${db}", expected "${MARKER_LIMITS.DATABASE}"`, 'database_wrong');
+  if (!allowedDatabases.includes(db)) throw new PreflightError(`connected database is "${db}", expected ${allowedDatabases.join(' or ')}`, 'database_wrong');
   return db;
 }
 

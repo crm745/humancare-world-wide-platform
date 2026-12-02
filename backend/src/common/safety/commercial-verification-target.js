@@ -6,9 +6,10 @@
 // Modes: readiness (default, writes nothing) or --once (ONE pass). --once also needs --ack-worker-stopped.
 //
 // Order of checks. A failure stops there, and nothing is written:
-//   arguments -> environment (development only) -> Bitrix portal allowlist -> stage configuration -> the database SERVER says humancare_dev
+//   arguments -> environment (development only) -> Bitrix portal allowlist -> stage configuration -> the database SERVER says an approved development database
 //   -> Case, request, patient and Deal link -> ONE crm.deal.get (Category 0, Case reference, Required Service) -> stage checks
 // Output is codes, ids and counts only. Exit codes: 0 fine, 1 refused, 2 the stage failed or something else changed.
+const { isDevelopmentDatabase } = require('./development-databases');
 const { developmentDatabaseProblem, confirmDatabase } = require('./single-stage-runner');
 
 const TRAVEL_TYPES = Object.freeze({ stretcher: 'commercialair_stretcher', wheelchair: 'commercialair_wheelchair' });
@@ -70,7 +71,7 @@ function parseArgs(argv, extra = {}) {
 }
 
 // ---- environment and portal ---------------------------------------------------------------------------------------------------------------------
-// null only for an unambiguous local development environment on humancare_dev. A code, never a value.
+// null only for an unambiguous local development environment on an approved development database. A code, never a value.
 function environmentProblem(env) {
   if (env.NODE_ENV === 'production') return 'refused_in_production';
   if (env.NODE_ENV === 'test') return 'node_env_test';
@@ -192,7 +193,7 @@ function secretParts(secret) {
   let url;
   try { url = new URL(secret); } catch { return [secret]; }
   const decoded = (part) => { try { return decodeURIComponent(part); } catch { return part; } };
-  return [secret, url.password, decoded(url.password), ...url.pathname.split('/').filter((segment) => segment !== 'humancare_dev')];
+  return [secret, url.password, decoded(url.password), ...url.pathname.split('/').filter((segment) => !isDevelopmentDatabase(segment))];
 }
 
 // Removes URLs (of any scheme) and every secret-looking environment value from a line.

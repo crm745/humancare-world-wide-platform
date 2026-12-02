@@ -171,10 +171,18 @@ describe('inspectTarget: the event must be exactly what the operator says', () =
     expect(await inspect(fakeDb({ row: null }))).toMatchObject({ ok: false, problems: ['event_not_found'] });
   });
 
-  test('refused: the database is not humancare_dev (checked by the server itself), or not on a loopback host', async () => {
+  test('accepts humancare_worldwide_dev when on a loopback host and confirmed by SELECT DATABASE()', async () => {
+    const result = await inspect(fakeDb({ database: 'humancare_worldwide_dev' }), { ...ENV, DATABASE_URL: 'mysql://u:p@127.0.0.1:3306/humancare_worldwide_dev' });
+    expect(result).toMatchObject({ ok: true, problems: [] });
+  });
+
+  test('refused: the database is not an approved development database (checked by the server itself), or not on a loopback host', async () => {
     expect((await inspect(fakeDb({ database: 'humancare_test' }))).problems).toEqual(['database_not_humancare_dev']);
     expect((await inspect(fakeDb({ database: 'humancare' }))).problems).toEqual(['database_not_humancare_dev']);
+    expect((await inspect(fakeDb({ database: 'humancare_production' }))).problems).toEqual(['database_not_humancare_dev']);
+    expect((await inspect(fakeDb({ database: 'HUMANCARE_WORLDWIDE_DEV' }))).problems).toEqual(['database_not_humancare_dev']);
     expect((await inspect(fakeDb(), { ...ENV, DATABASE_URL: 'mysql://u:p@db.example.com/humancare_dev' })).problems).toEqual(['database_not_loopback']);
+    expect((await inspect(fakeDb({ database: 'humancare_worldwide_dev' }), { ...ENV, DATABASE_URL: 'mysql://u:p@db.example.com/humancare_worldwide_dev' })).problems).toEqual(['database_not_loopback']);
     const db = fakeDb({ database: 'humancare_test' });
     await inspect(db);
     expect(db.queries.some((q) => q.sql.includes('integration_outbox'))).toBe(false); // refused before the event is even read

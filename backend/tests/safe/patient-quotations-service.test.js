@@ -368,3 +368,79 @@ describe('the Phase 1 and Phase 2 rules still hold after a patient decision', ()
     expect(source).not.toMatch(/bitrix-deal\.api|crm\.|fetch\(|razorpay|\.invoice\b|\.payment\b|notification\.create|caseQuotation\.create/i);
   });
 });
+
+describe('F3: a superseded version is never a decision target, whatever it was decided as before', () => {
+  const replace = (id) => Object.assign(row(id), { status: 'superseded', liveSlot: null, supersededAt: new Date(rig.world.clock - 1000), supersededById: 99 });
+
+  test('a previously ACCEPTED version that was then superseded: accepting it again is quotation_superseded, never alreadyAccepted', async () => {
+    const v1 = await seed({ status: 'accepted' });
+    replace(v1.id);
+    const err = await rejectsWith(accept(row(v1.id)), 409, 'quotation_superseded');
+    expect(err.alreadyAccepted).toBeUndefined();
+  });
+
+  test('the same holds in the window where the row is still marked accepted but already carries supersededAt', async () => {
+    const v1 = await seed({ status: 'accepted' });
+    Object.assign(row(v1.id), { supersededAt: new Date(rig.world.clock - 1000), supersededById: 99 }); // status not yet flipped
+    await rejectsWith(accept(row(v1.id)), 409, 'quotation_superseded');
+    await rejectsWith(reject(row(v1.id)), 409, 'quotation_superseded');
+  });
+
+  test('rejecting a superseded (previously accepted) version is refused, and nothing is written', async () => {
+    const v1 = await seed({ status: 'accepted' });
+    replace(v1.id);
+    const auditBefore = rig.world.audit.length;
+    await rejectsWith(reject(row(v1.id)), 409, 'quotation_superseded');
+    expect(rig.world.audit).toHaveLength(auditBefore);
+    expect(row(v1.id).rejectionReason ?? null).toBeNull();
+  });
+
+  test('the historical acceptance stays intact on the superseded row', async () => {
+    const v1 = await seed({ status: 'accepted' });
+    replace(v1.id);
+    const before = { decidedByUserId: row(v1.id).decidedByUserId, decidedAt: row(v1.id).decidedAt, revision: row(v1.id).revision };
+    await accept(row(v1.id)).catch(() => null);
+    await reject(row(v1.id)).catch(() => null);
+    expect(row(v1.id)).toMatchObject({ status: 'superseded', ...before });
+  });
+
+  test('the current published version stays the one valid target and can still be accepted', async () => {
+    const v1 = await seed({ status: 'accepted' });
+    replace(v1.id);
+    const v2 = await seed();
+    await rejectsWith(accept(row(v1.id)), 409, 'quotation_superseded');
+    await expect(accept(row(v2.id))).resolves.toMatchObject({ alreadyAccepted: false, quotation: { status: 'accepted' } });
+    expect(row(v1.id).status).toBe('superseded');
+  });
+});
+
+describe('lock order: the Case row is locked BEFORE the first quotation read of the transaction (MySQL REPEATABLE READ snapshot)', () => {
+  const lockOf = () => rig.prisma.$queryRaw.mock.invocationCallOrder[0];
+  const readsAfter = (lock) => rig.prisma.caseQuotation.findUnique.mock.invocationCallOrder.filter((o) => o > lock);
+  const readsBefore = (lock) => rig.prisma.caseQuotation.findUnique.mock.calls.filter((c, i) => rig.prisma.caseQuotation.findUnique.mock.invocationCallOrder[i] < lock);
+
+  test('a patient decision: the Case id is looked up first (select caseId), the Case is locked, and the quotation is read in full only after the lock', async () => {
+    const q = await seed();
+    rig.prisma.caseQuotation.findUnique.mockClear(); rig.prisma.$queryRaw.mockClear();
+    await accept(q);
+    const lock = lockOf();
+    expect(readsBefore(lock).length).toBeGreaterThanOrEqual(1);
+    expect(readsBefore(lock).every(([args]) => args.select && args.select.caseId === true && !args.include)).toBe(true); // nothing but the Case id before the lock
+    expect(readsAfter(lock).length).toBeGreaterThanOrEqual(1);
+    expect(String(rig.prisma.$queryRaw.mock.calls[0][0].join('?'))).toMatch(/FROM cases WHERE id = \? FOR UPDATE/);
+  });
+
+  test('an Admin publication (the supersession writer): same order, so it never works from a pre-lock snapshot', async () => {
+    const v1 = await seed();
+    const v2 = await seed({ status: 'confirmed' });
+    rig.prisma.caseQuotation.findUnique.mockClear(); rig.prisma.$queryRaw.mockClear();
+    await admin.publishQuotation({ quotationId: v2.id, revision: 5, adminId: 7, adminRole: 'admin' }, { ...deps(), push: jest.fn(async () => undefined) });
+    const lock = lockOf();
+    const firstAfter = rig.prisma.caseQuotation.findUnique.mock.calls[rig.prisma.caseQuotation.findUnique.mock.invocationCallOrder.findIndex((o) => o > lock)];
+    expect(firstAfter[0].select).toBeUndefined(); // the full read of the transaction comes after the lock
+    const before = readsBefore(lock);
+    expect(before[before.length - 1][0].select).toEqual({ caseId: true }); // the read just before the lock is only the Case-id lookup, not a full quotation read
+    expect(String(rig.prisma.$queryRaw.mock.calls[0][0].join('?'))).toMatch(/FROM cases WHERE id = \? FOR UPDATE/);
+    expect(row(v1.id).status).toBe('superseded');
+  });
+});

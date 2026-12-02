@@ -6,9 +6,12 @@
 // unfinished event of the same entity type and id; a separate entity type means quotation work never blocks, and is never blocked by,
 // Deal creation or document sharing.
 //
-// IDEMPOTENCY: one unique key per (Case, head version, file id, hash of the raw amount and currency). The same observation can be
-// queued only once, however many webhooks and reconciliation passes report it. The head version is part of the key so that going
-// back to an earlier value (A, then B, then A again) is a new event, not a refused duplicate.
+// IDEMPOTENCY: one unique key per (Case, head version, head revision, file id, hash of the raw amount and currency). The same observation
+// can be queued only once, however many webhooks and reconciliation passes report it. The head version AND revision are part of the key so
+// that going back to an earlier value (A, then B, then A, then B) is a new event, not a refused duplicate: an unpublished working version
+// is updated IN PLACE (same version number, revision + 1), so the version alone would repeat the key. Revision 0 keeps the original key format.
+// STALE EVENTS: an event carries identifiers only; the processor re-reads the live Deal and compares it with the head, so an old event can never
+// write older content over newer content.
 const crypto = require('crypto');
 const { rawText } = require('./quotation-money');
 
@@ -68,7 +71,7 @@ function sameAsHead(signature, head) {
 
 const moneyDigest = (s) => crypto.createHash('sha256').update(`${s.amountRaw ?? ''}|${s.currencyRaw ?? ''}`).digest('hex').slice(0, 16);
 
-const quotationSyncKey = (caseId, headVersion, signature) => `bitrix.quotation.sync:case:${caseId}:v${headVersion}:${signature.fileId}:${moneyDigest(signature)}`;
+const quotationSyncKey = (caseId, headVersion, signature, headRevision = 0) => `bitrix.quotation.sync:case:${caseId}:v${headVersion}${headRevision > 0 ? `:r${headRevision}` : ''}:${signature.fileId}:${moneyDigest(signature)}`;
 
 /**
  * -> { queued: boolean, reason }. `db` is the Prisma client (or a transaction). Safe to call any number of times.
@@ -85,14 +88,14 @@ async function detectAndEnqueueQuotationSync(db, caseRecord, deal, profile = nul
   if (signature.fileId === 'invalid') return { queued: false, reason: 'file_unreadable' };
   const head = await db.caseQuotation.findFirst({
     where: { caseId: caseRecord.id }, orderBy: { versionNumber: 'desc' },
-    select: { id: true, versionNumber: true, bitrixFileId: true, bitrixAmountRaw: true, bitrixCurrencyRaw: true },
+    select: { id: true, versionNumber: true, revision: true, bitrixFileId: true, bitrixAmountRaw: true, bitrixCurrencyRaw: true },
   });
   if (sameAsHead(signature, head)) return { queued: false, reason: 'unchanged' };
   try {
     await db.integrationOutbox.create({
       data: {
         eventType: QUOTATION_SYNC_EVENT, entityType: QUOTATION_ENTITY_TYPE, entityId: String(deal.ID), caseId: caseRecord.id,
-        idempotencyKey: quotationSyncKey(caseRecord.id, head ? head.versionNumber : 0, signature),
+        idempotencyKey: quotationSyncKey(caseRecord.id, head ? head.versionNumber : 0, signature, head && Number.isInteger(head.revision) ? head.revision : 0),
         payload: { caseId: caseRecord.id, dealId: String(deal.ID), fileId: signature.fileId, ...(profile ? { profile: profile.name } : {}) }, // identifiers only
         status: 'pending', nextAttemptAt: new Date(),
       },

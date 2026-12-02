@@ -116,20 +116,24 @@ async function decide({ userId, quotationId, decision, reason }, deps) {
   const user = userIdOf(userId);
   const id = idOf(quotationId);
   const why = decision === 'rejected' ? reasonOf(reason) : null;
+  // The Case id never changes, so it is read BEFORE the transaction: the first plain read inside a MySQL REPEATABLE READ transaction fixes its snapshot,
+  // and a re-read after the lock would still show the state from before it (a version replaced meanwhile would look live).
+  const first = await ctx.prisma.caseQuotation.findUnique({ where: { id }, select: { caseId: true } });
+  if (!first) throw notFound();
   const result = await ctx.prisma.$transaction(async (tx) => {
-    const first = await tx.caseQuotation.findUnique({ where: { id } });
-    if (!first) throw notFound();
     await tx.$queryRaw`SELECT id FROM cases WHERE id = ${first.caseId} FOR UPDATE`;
-    const q = await tx.caseQuotation.findUnique({ where: { id } }); // re-read under the lock
+    const q = await tx.caseQuotation.findUnique({ where: { id } }); // first read of the transaction, taken AFTER the lock
+    if (!q || q.caseId !== first.caseId) throw notFound();
     const caseRecord = await ownCaseOf(tx, user, q);
     if (!REACHABLE.has(q.status)) throw notFound(); // draft, confirmed, withdrawn: not the patient's to see
 
+    // A replaced version is never a decision target, whatever it was decided as before (its acceptance stays on the row as history).
+    if (q.status === 'superseded' || q.supersededAt || q.supersededById) throw conflict('quotation_superseded', 'A newer quotation has replaced this one. Please review the new quotation.');
     if (q.status === decision) {
       if (q.decidedByUserId === user) return { already: true, q, caseRecord };
       throw conflict('quotation_already_decided', `This quotation was already ${q.status}.`);
     }
     if (q.status === 'accepted' || q.status === 'rejected') throw conflict('quotation_already_decided', `This quotation was already ${q.status}. A decision cannot be changed.`);
-    if (q.status === 'superseded' || q.supersededAt) throw conflict('quotation_superseded', 'A newer quotation has replaced this one. Please review the new quotation.');
     if (isExpired(q, ctx.now())) throw conflict('quotation_expired', 'This quotation has expired and can no longer be accepted or rejected.');
     if (CLOSED_CASE_STATUSES.has(caseRecord.status)) throw conflict('case_closed', 'This request is closed.');
     // Commercial only: rejecting stays possible; only acceptance waits for the review of the Case's Deal.

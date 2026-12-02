@@ -58,6 +58,12 @@ describe('the environment', () => {
     refused({ BITRIX_PRODUCTION_DATA_ENABLED: 'true' });
   });
 
+  test('humancare_production on the confirmed RDS host remains classified as production when configured', () => {
+    const rdsEnv = { DATABASE_URL: 'mysql://u:p@humancare-production.cjoqmsqaqtj3.ap-southeast-2.rds.amazonaws.com:3306/humancare_production' };
+    expect(targets(rdsEnv)).toEqual([TARGET]);
+    expect(isTarget({}, rdsEnv)).toBe(true);
+  });
+
   test.each([
     ['missing', undefined],
     ['empty', ''],
@@ -70,11 +76,16 @@ describe('the environment', () => {
     ['another protocol', 'https://db.invalid/humancare_prod'],
     ['no host', 'mysql:humancare_prod'],
     ['the development database', url('humancare_dev')],
+    ['the approved local worldwide development database', url('humancare_worldwide_dev')],
     ['the test database', url('humancare_test')],
     ['the development database in capitals', url('HUMANCARE_DEV')],
+    ['the worldwide development database in capitals', url('HUMANCARE_WORLDWIDE_DEV')],
     ['the development database, encoded', url('humancare%5Fdev')],
+    ['the worldwide development database, encoded', url('humancare%5Fworldwide_dev')],
     ['the development database with a trailing slash', url('humancare_dev/')],
+    ['the worldwide development database with a trailing slash', url('humancare_worldwide_dev/')],
     ['the development database with a trailing space', url('humancare_dev%20')],
+    ['the worldwide development database with a trailing space', url('humancare_worldwide_dev%20')],
   ])('a database URL that is %s gives no target', (_name, value) => {
     refused({ DATABASE_URL: value });
   });

@@ -272,9 +272,11 @@ describe.each([[S, W], [W, S]])('single-event dispatch of %s', (key, otherKey) =
     noEffect();
   });
 
-  test('a database that is not the local humancare_dev is refused', async () => {
+  test('a database that is not an approved local development database is refused', async () => {
     const result = await dispatch(key, { execute: true, env: envFor(key, { DATABASE_URL: 'mysql://u:p@db.example.com/humancare_dev' }) });
     expect(result.problems).toEqual(['database_not_loopback']);
+    const remoteWorldwide = await dispatch(key, { execute: true, env: envFor(key, { DATABASE_URL: 'mysql://u:p@db.example.com/humancare_worldwide_dev' }) });
+    expect(remoteWorldwide.problems).toEqual(['database_not_loopback']);
     noEffect();
   });
 

@@ -18,7 +18,7 @@
 //     open (there is no review step), and the worker pass is scoped to that one service;
 //   * an event that is already completed (or its link already holds a Deal ID) is reported as already dispatched and nothing is run;
 //   * dispatch needs the process environment of a Deal worker (profile actual; for Private Charter both Bitrix switches and the review workflow,
-//     for a Commercial service the master switch and THAT service's own flag) and REFUSES while quotation synchronization is on. The database must be humancare_dev on a loopback host, confirmed by the server itself.
+//     for a Commercial service the master switch and THAT service's own flag) and REFUSES while quotation synchronization is on. The database must be an approved development database on a loopback host, confirmed by the server itself.
 // Without `execute` it is a read-only dry run: the same checks, no claim, no call.
 const os = require('os');
 const crypto = require('crypto');
@@ -29,10 +29,11 @@ const {
 } = require('./bitrix-config');
 const { resolveProfile } = require('./bitrix-profiles');
 const { e2eRecordProblem } = require('./commercial-e2e-identity');
+const { DEVELOPMENT_DATABASES, isDevelopmentDatabase } = require('../../common/safety/development-databases');
 const { testMarkerProblem } = require('../../common/safety/test-data-marker');
 
 const EVENT_TYPE = 'bitrix.deal.create';
-const EXPECTED_DATABASE = 'humancare_dev';
+const EXPECTED_DATABASES = DEVELOPMENT_DATABASES;
 const SYNTHETIC_IDENTITY_PREFIX = 'ZZ-SYNTHETIC'; // the same literal the candidate SQL uses (deal-outbox.store.js)
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const MAX_MINUTES = 30;
@@ -79,7 +80,7 @@ const toNumber = (v) => (typeof v === 'bigint' ? Number(v) : v);
 async function inspectTarget({ prisma, env = process.env, eventId, caseReference, requestReference }) {
   const problems = [];
   const database = await prisma.$queryRaw`SELECT DATABASE() AS db`;
-  if (!database || !database[0] || database[0].db !== EXPECTED_DATABASE) problems.push('database_not_humancare_dev');
+  if (!database || !database[0] || !isDevelopmentDatabase(database[0].db)) problems.push('database_not_humancare_dev');
   if (!loopback(env.DATABASE_URL)) problems.push('database_not_loopback');
   if (problems.length) return { ok: false, problems, alreadyDispatched: false, target: null };
 
@@ -223,5 +224,5 @@ async function dispatchSingleEvent(options) {
 }
 
 module.exports = {
-  EVENT_TYPE, EXPECTED_DATABASE, MAX_MINUTES, DEFAULT_MINUTES, MAX_PASSES, parseArgs, inspectTarget, environmentProblems, readState, othersTouched, dispatchSingleEvent,
+  EVENT_TYPE, EXPECTED_DATABASES, MAX_MINUTES, DEFAULT_MINUTES, MAX_PASSES, parseArgs, inspectTarget, environmentProblems, readState, othersTouched, dispatchSingleEvent,
 };

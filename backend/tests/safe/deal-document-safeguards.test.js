@@ -140,7 +140,7 @@ describe('Deal verification', () => {
 
 // ---- the environment ---------------------------------------------------------------------------------------------------------------------------
 describe('the E2E-TEST marker and what counts as production', () => {
-  const PROD = { NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@db.internal:3306/humancare' };
+  const PROD = { NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@humancare-production.cjoqmsqaqtj3.ap-southeast-2.rds.amazonaws.com:3306/humancare_production' };
 
   test('production needs NODE_ENV, the explicit switch AND a database that is not a development one', () => {
     expect(marker.isProductionDataEnvironment(PROD)).toBe(true);
@@ -153,6 +153,8 @@ describe('the E2E-TEST marker and what counts as production', () => {
     ['no NODE_ENV', { NODE_ENV: undefined }],
     ['a switch that is not exactly "true"', { BITRIX_PRODUCTION_DATA_ENABLED: 'TRUE' }],
     ['the development database', { DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_dev' }],
+    ['the approved local worldwide development database', { DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' }],
+    ['the worldwide development database in capitals', { DATABASE_URL: 'mysql://u:p@localhost:3306/HUMANCARE_WORLDWIDE_DEV' }],
     ['the test database', { DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_test' }],
   ])('%s is not production: the marker is required', (_name, over) => {
     const env = { ...PROD, ...over };

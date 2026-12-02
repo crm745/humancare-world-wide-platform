@@ -6,12 +6,14 @@
 //
 // It fails CLOSED: any problem with the environment, the expiry or ANY entry of the list means there is no target at all. Nothing is trimmed or repaired,
 // and nothing is logged. Pure: no database, no network.
+const { DEVELOPMENT_DATABASES } = require('./development-databases');
+
 const TARGETS_VARIABLE = 'BITRIX_COMMERCIAL_LIVE_E2E_TARGETS';
 const EXPIRES_VARIABLE = 'BITRIX_COMMERCIAL_LIVE_E2E_EXPIRES';
 const MAX_TARGETS = 3;
 const MAX_WINDOW_MS = 72 * 60 * 60 * 1000;
 const SERVICE_KEY = 'commercialair_stretcher';
-const NON_PRODUCTION_DATABASES = new Set(['humancare_dev', 'humancare_test']);
+const NON_PRODUCTION_DATABASES = new Set([...DEVELOPMENT_DATABASES, 'humancare_test']);
 const REFUSED_NAME_PREFIXES = ['E2E-TEST', 'ZZ-SYNTHETIC']; // those records keep their own rules
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const PAIR = /^([1-9]\d*):([1-9]\d*)$/;

@@ -341,3 +341,49 @@ describe('visibility in Request Details and the pending state', () => {
     expect(await inv.isInvoicePending({ userId: OWNER, requestId: 4672 }, deps())).toBeNull();
   });
 });
+
+describe('F4: invoice creation vs quotation replacement', () => {
+  const replace = (id) => Object.assign(rig.world.quotations.find((x) => x.id === id), { status: 'superseded', liveSlot: null, supersededAt: new Date(rig.world.clock - 1000), supersededById: 99 });
+
+  test('a previously accepted quotation that was superseded gets NO invoice (system and patient paths), and history is untouched', async () => {
+    const q = await seed({ status: 'accepted' });
+    replace(q.id);
+    await rejectsWith(ensure(q), 409, 'quotation_superseded');
+    await rejectsWith(inv.ensureInvoiceForQuotation({ quotationId: q.id }, deps()), 409, 'quotation_superseded');
+    expect(rig.world.invoices).toHaveLength(0);
+    expect(rig.world.quotations.find((x) => x.id === q.id)).toMatchObject({ status: 'superseded', decidedByUserId: OWNER });
+  });
+
+  test('a row still marked accepted but carrying supersededAt is refused as well', async () => {
+    const q = await seed({ status: 'accepted' });
+    Object.assign(rig.world.quotations.find((x) => x.id === q.id), { supersededAt: new Date(rig.world.clock - 1000), supersededById: 99 });
+    await rejectsWith(ensure(q), 409, 'quotation_superseded');
+    expect(rig.world.invoices).toHaveLength(0);
+  });
+
+  test('an invoice that already exists for a version is still returned (history); replacement never adds a second one', async () => {
+    const q = await seed({ status: 'accepted' });
+    const first = await ensure(q);
+    replace(q.id);
+    await expect(ensure(q)).resolves.toMatchObject({ created: false, invoice: { id: first.invoice.id } });
+    expect(rig.world.invoices).toHaveLength(1);
+  });
+
+  test('lock order: the id lookup happens outside the transaction, then the Case row lock, and only then the quotation read the decision relies on', async () => {
+    const q = await seed({ status: 'accepted' });
+    rig.prisma.caseQuotation.findUnique.mockClear();
+    rig.prisma.$queryRaw.mockClear();
+    await ensure(q);
+    const reads = rig.prisma.caseQuotation.findUnique.mock.invocationCallOrder;
+    const lock = rig.prisma.$queryRaw.mock.invocationCallOrder[0];
+    expect(reads.length).toBeGreaterThanOrEqual(2);
+    expect(reads[0]).toBeLessThan(lock);
+    expect(reads[1]).toBeGreaterThan(lock);
+    const locked = rig.prisma.$queryRaw.mock.calls.map((c) => c[0].join('?'));
+    expect(locked[0]).toMatch(/FROM cases/); // Case first; this path never takes an invoice or payment lock, so Case -> invoice -> payment cannot be reversed
+    expect(locked.some((t) => /FROM (invoices|payments)/.test(t))).toBe(false);
+  });
+
+  // True concurrency (two connections under MySQL REPEATABLE READ) cannot be proven by this in-memory fake. That needs a real MySQL TEST database
+  // (jest.integration.config.js) running ensure and a replacement in parallel. Not run here; no database was contacted.
+});

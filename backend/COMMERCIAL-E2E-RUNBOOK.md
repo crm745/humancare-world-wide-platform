@@ -92,7 +92,7 @@ The Deal ID is written the moment Bitrix24 answers, as `pending` verification. *
 
 ### Before a run (your actions)
 
-1. Take a `mysqldump` of `humancare_dev` outside the repository and verify that it restores. Set `backupFile`, and `backupRestoreVerified: true` only after a successful restore. See "Waiving the restore verification" below for the exception.
+1. Take a `mysqldump` of the active local development database (`humancare_dev` or `humancare_worldwide_dev`) outside the repository and verify that it restores. Set `backupFile`, and `backupRestoreVerified: true` only after a successful restore. See "Waiving the restore verification" below for the exception.
 2. Confirm both new migrations are applied (separate approval) and test accounts exist: an Admin of role `admin` with a passkey, and a Superadmin.
 3. Start ClamAV.
 4. Create the S3 test bucket and give the credentials in `backend/.env` access to it.
@@ -107,7 +107,7 @@ The Deal ID is written the moment Bitrix24 answers, as `pending` verification. *
 
 An exception that needs its own explicit approval. Keep `backupRestoreVerified: false` and set `backupRestoreWaivedFor` to **exactly** the same text as `backupFile`.
 
-**Recovery risk: a waived dump has never been shown to restore.** The run writes to `humancare_dev`. If the database is damaged, the dump may be incomplete or fail to load, and data could be lost for good. A dump that finished without errors is not proof that it restores.
+**Recovery risk: a waived dump has never been shown to restore.** The run writes to the local development database (`humancare_dev` or `humancare_worldwide_dev`). If the database is damaged, the dump may be incomplete or fail to load, and data could be lost for good. A dump that finished without errors is not proof that it restores.
 
 - Only the restore confirmation is waived. The file must still exist outside the repository, not be empty and be **less than 24 hours old**, and every other preflight check applies.
 - A different path, including a new dump, is not covered.

@@ -291,7 +291,13 @@ describe('the Admin and the environment are verified every time; production fail
   });
   test.each([
     [{ NODE_ENV: 'production' }, 'refused_in_production'], [{ NODE_ENV: 'test' }, 'node_env_test'],
-    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_test' }, 'database_not_humancare_dev'], [{ DATABASE_URL: 'mysql://u:p@db.example.com:3306/humancare_dev' }, 'database_host_not_local'],
+    [{ NODE_ENV: 'production', DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' }, 'refused_in_production'],
+    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_test' }, 'database_not_humancare_dev'],
+    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_production' }, 'database_not_humancare_dev'],
+    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_unknown' }, 'database_not_humancare_dev'],
+    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/HUMANCARE_WORLDWIDE_DEV' }, 'database_not_humancare_dev'],
+    [{ DATABASE_URL: 'mysql://u:p@db.example.com:3306/humancare_dev' }, 'database_host_not_local'],
+    [{ DATABASE_URL: 'mysql://u:p@db.example.com:3306/humancare_worldwide_dev' }, 'database_host_not_local'],
     [{ DATABASE_URL: undefined }, 'database_url_invalid'],
     [{ DOCUMENT_AUTO_SHARE_ADMIN_ID: undefined }, 'admin_id_missing_or_invalid'], [{ DOCUMENT_AUTO_SHARE_ADMIN_ID: '0' }, 'admin_id_missing_or_invalid'], [{ DOCUMENT_AUTO_SHARE_ADMIN_ID: '2 ' }, 'admin_id_missing_or_invalid'],
   ])('%j is refused (%s) before the database is touched', async (patch, code) => {
@@ -301,9 +307,16 @@ describe('the Admin and the environment are verified every time; production fail
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
     expect(world.writes).toBe(0);
   });
-  test('the database SERVER must answer humancare_dev, not only the URL', async () => {
-    databaseName = 'humancare_test';
-    expect(await auto.autoShareDocument(31, ctx())).toMatchObject({ outcome: 'disabled', code: 'database_not_humancare_dev' });
+  test('humancare_worldwide_dev is accepted under development conditions (both URL and SELECT DATABASE())', async () => {
+    databaseName = 'humancare_worldwide_dev';
+    const env = { ...ENV, DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' };
+    expect(await auto.autoShareDocument(31, ctx({ env }))).toMatchObject({ outcome: 'shared' });
+  });
+  test('the database SERVER must answer an approved development database, not only the URL', async () => {
+    for (const db of ['humancare_test', 'humancare_production', 'humancare_unknown', 'HUMANCARE_WORLDWIDE_DEV']) {
+      databaseName = db;
+      expect(await auto.autoShareDocument(31, ctx())).toMatchObject({ outcome: 'disabled', code: 'database_not_humancare_dev' });
+    }
     expect(world.writes).toBe(0);
   });
   test.each([

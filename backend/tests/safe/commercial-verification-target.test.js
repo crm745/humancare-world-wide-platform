@@ -58,8 +58,14 @@ describe('arguments', () => {
 describe('environment and portal: refused before the database or Bitrix is used', () => {
   test.each([
     [{ NODE_ENV: 'production' }, 'refused_in_production'], [{ NODE_ENV: 'test' }, 'node_env_test'], [{ NODE_ENV: 'staging' }, 'node_env_ambiguous'],
+    [{ NODE_ENV: 'production', DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' }, 'refused_in_production'],
     [{ BITRIX_PRODUCTION_DATA_ENABLED: 'true' }, 'production_data_switch_set'], [{ HUMANCARE_INTEGRATION_RUN: 'true' }, 'test_run_flag_set'],
-    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_test' }, 'database_not_humancare_dev'], [{ DATABASE_URL: 'mysql://u:p@db.example.com:3306/humancare_dev' }, 'database_host_not_local'],
+    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_test' }, 'database_not_humancare_dev'],
+    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_production' }, 'database_not_humancare_dev'],
+    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_unknown' }, 'database_not_humancare_dev'],
+    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/HUMANCARE_WORLDWIDE_DEV' }, 'database_not_humancare_dev'],
+    [{ DATABASE_URL: 'mysql://u:p@db.example.com:3306/humancare_dev' }, 'database_host_not_local'],
+    [{ DATABASE_URL: 'mysql://u:p@db.example.com:3306/humancare_worldwide_dev' }, 'database_host_not_local'],
     [{ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_dev?socket=/tmp/other.sock' }, 'database_url_ambiguous'], [{ DATABASE_URL: '' }, 'database_url_invalid'],
     [{ BITRIX_ALLOWED_PORTAL_HOST: '' }, 'portal_allowlist_required'], [{ BITRIX_ALLOWED_PORTAL_HOST: 'other.invalid' }, 'host_not_allowed'],
     [{ BITRIX_ALLOWED_PORTAL_HOST: '*.invalid' }, 'allowlist_invalid'], [{ BITRIX24_WEBHOOK_URL: '' }, 'webhook_host_invalid'],
@@ -68,9 +74,16 @@ describe('environment and portal: refused before the database or Bitrix is used'
     const t = await expectRefused({ env }, code);
     expect(t.api.getDeal).not.toHaveBeenCalled();
   });
-  test('the database SERVER must say humancare_dev, whatever the URL says', async () => {
-    const t = await expectRefused({ databaseName: 'humancare_test' }, 'database_not_humancare_dev');
-    expect(t.api.getDeal).not.toHaveBeenCalled();
+  test('humancare_worldwide_dev is accepted under development conditions (both URL and SELECT DATABASE())', async () => {
+    const t = setup({ env: { DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' }, databaseName: 'humancare_worldwide_dev' });
+    expect(await t.run()).toBe(0);
+    expect(t.api.getDeal).toHaveBeenCalledTimes(1);
+  });
+  test('the database SERVER must say an approved development database, whatever the URL says', async () => {
+    for (const databaseName of ['humancare_test', 'humancare_production', 'humancare_unknown', 'HUMANCARE_WORLDWIDE_DEV']) {
+      const t = await expectRefused({ databaseName }, 'database_not_humancare_dev');
+      expect(t.api.getDeal).not.toHaveBeenCalled();
+    }
   });
 });
 

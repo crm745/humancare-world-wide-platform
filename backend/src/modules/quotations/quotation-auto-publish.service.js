@@ -27,13 +27,14 @@ const { prisma: defaultPrisma } = require('../../db/prisma');
 const bitrixDealApi = require('../bitrix/bitrix-deal.api');
 const { isCommercialDealKey } = require('../bitrix/bitrix-config');
 const { quotationCaseProblem } = require('./quotation-eligibility');
+const { isDevelopmentDatabase } = require('../../common/safety/development-databases');
 const { testMarkerProblem, TEST_MARKER } = require('../../common/safety/test-data-marker');
 const { isUnderDealReview, REFUND_REVIEW } = require('../../common/constants/deal-review.constants');
 const { enqueuePushDeliveries } = require('../notifications/push-delivery-enqueue');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const quotations = require('./quotations.service');
 const { checkDeal } = require('./quotation-deal-check');
-const { readSettings, REQUIRED_DATABASE } = require('./quotation-auto-publish.config');
+const { readSettings } = require('./quotation-auto-publish.config');
 
 const BATCH = 10;
 const CLOSED_CASE_STATUSES = new Set(['completed', 'cancelled']);
@@ -67,7 +68,7 @@ async function adminProblem(ctx, adminId) {
 async function databaseIsDevelopment(ctx) {
   try {
     const rows = await ctx.prisma.$queryRaw`SELECT DATABASE() AS db`;
-    return Boolean(rows && rows[0] && rows[0].db === REQUIRED_DATABASE);
+    return Boolean(rows && rows[0] && isDevelopmentDatabase(rows[0].db));
   } catch { return false; }
 }
 

@@ -8,12 +8,13 @@
 //   QUOTATION_AUTO_PUBLISH_SETTLE_SECONDS   optional; how long a clean version must stay unchanged first. Default and minimum 120 (never lower)
 // It also needs BITRIX_DEAL_PROFILE=actual (Category 0) and at least one service whose quotation processing is on (quotation-eligibility.js).
 // WHERE IT MAY RUN:
-//   Private Charter  only the local development database: never under NODE_ENV=production, and only when DATABASE_URL names humancare_dev on a
-//                    loopback host (the sweep also asks the database server itself, see the service)
-//   Commercial       the same development database (E2E-TEST records only), or EXPLICITLY configured production (common/safety/test-data-marker.js:
+//   Private Charter  only an approved local development database: never under NODE_ENV=production, and only when DATABASE_URL names humancare_dev or
+//                    humancare_worldwide_dev on a loopback host (the sweep also asks the database server itself, see the service)
+//   Commercial       the same development databases (E2E-TEST records only), or EXPLICITLY configured production (common/safety/test-data-marker.js:
 //                    NODE_ENV, BITRIX_PRODUCTION_DATA_ENABLED and a non-development database together; NODE_ENV alone is refused)
 const { isQuotationSyncActive } = require('../bitrix/bitrix-config');
 const { commercialQuotationKeys } = require('./quotation-eligibility');
+const { DEVELOPMENT_DATABASES, isDevelopmentDatabase } = require('../../common/safety/development-databases');
 const { isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { resolveProfile, PROFILE_ACTUAL } = require('../bitrix/bitrix-profiles');
@@ -21,7 +22,7 @@ const { quotationFieldsForProfile } = require('../bitrix/quotation-outbox');
 
 // The Bitrix Category 0 stage the Deal must be in ("Quoted"). Fixed here on purpose: it is not configurable.
 const REQUIRED_STAGE_ID = 'UC_R55CKV';
-const REQUIRED_DATABASE = 'humancare_dev';
+const REQUIRED_DATABASES = DEVELOPMENT_DATABASES;
 const MIN_SETTLE_SECONDS = 120;
 const MAX_SETTLE_SECONDS = 86400;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
@@ -34,7 +35,7 @@ function databaseProblem(env) {
   try { url = new URL(env.DATABASE_URL); } catch { return 'database_url_invalid'; }
   if (url.protocol !== 'mysql:') return 'database_url_invalid';
   if (!LOOPBACK_HOSTS.has(url.hostname)) return 'database_host_not_local';
-  if (decodeURIComponent(url.pathname.replace(/^\//, '')) !== REQUIRED_DATABASE) return 'database_not_humancare_dev';
+  if (!isDevelopmentDatabase(decodeURIComponent(url.pathname.replace(/^\//, '')))) return 'database_not_humancare_dev';
   return null;
 }
 
@@ -66,4 +67,4 @@ function readSettings(env = process.env) {
   return { settings: { from: new Date(from), adminId: Number(adminText), settleSeconds, profile, serviceKeys, developmentOnly: !production } };
 }
 
-module.exports = { readSettings, isRequested, REQUIRED_STAGE_ID, REQUIRED_DATABASE, MIN_SETTLE_SECONDS, MAX_SETTLE_SECONDS };
+module.exports = { readSettings, isRequested, REQUIRED_STAGE_ID, REQUIRED_DATABASES, MIN_SETTLE_SECONDS, MAX_SETTLE_SECONDS };

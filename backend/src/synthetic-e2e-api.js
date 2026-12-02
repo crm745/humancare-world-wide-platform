@@ -6,15 +6,16 @@
 //   * the egress guard is really installed in this process (checked on the live socket hook, not just an env flag);
 //   * Bitrix is off and every Bitrix credential/webhook/token is empty; SMTP and payment credentials are empty;
 //   * the port is the isolated one (4400), never 4000 (normal dev API) or 4100 (payment E2E runner);
-//   * DATABASE_URL names humancare_dev on a loopback host, and the API's OWN Prisma connection answers
-//     SELECT DATABASE() with exactly "humancare_dev". The check runs before `./server` is required, so before app.listen.
+//   * DATABASE_URL names an approved development database (humancare_dev or humancare_worldwide_dev) on a loopback host, and the API's OWN Prisma connection answers
+//     SELECT DATABASE() with that exact development database. The check runs before `./server` is required, so before app.listen.
 // Only then does it hand over to the unmodified src/server.js. It starts no job runner and never requires src/worker.js or
 // src/jobs (the guard's module tripwire enforces that too).
 //
 //   node --require scripts/synthetic-e2e-orchestrator/egressGuard.preload.js src/synthetic-e2e-api.js   (orchestrator only)
 const fs = require('fs');
 const net = require('net');
-const { LIMITS, databaseOfUrl } = require('./common/safety/synthetic-e2e-marker');
+const { databaseOfUrl } = require('./common/safety/synthetic-e2e-marker');
+const { isDevelopmentDatabase } = require('./common/safety/development-databases');
 
 const ISOLATED_API_PORT = 4400;
 const FORBIDDEN_PORTS = [4000, 4100];
@@ -73,16 +74,16 @@ function apiConfigurationProblems(env = process.env) {
   if (String(env.SYNTHETIC_E2E_AUTO_APPROVE || '') === 'true') problems.push('auto_approve_enabled_in_api');
   // The synthetic approval secret belongs to the dedicated worker's approval engine only. The API must never hold it.
   if (String(env.SYNTHETIC_E2E_SECRET || '') !== '') problems.push('synthetic_secret_present_in_api');
-  if (databaseOfUrl(env.DATABASE_URL) !== LIMITS.DATABASE) problems.push('database_not_identified');
+  if (!isDevelopmentDatabase(databaseOfUrl(env.DATABASE_URL))) problems.push('database_not_identified');
   if (!LOOPBACK_HOSTS.includes(databaseHost(env.DATABASE_URL))) problems.push('database_host_not_loopback');
   return problems;
 }
 
-// The one check that needs the database: the API's own connection must answer exactly "humancare_dev".
+// The one check that needs the database: the API's own connection must answer an approved exact development database name.
 async function confirmDatabase(prisma) {
   try {
     const rows = await prisma.$queryRaw`SELECT DATABASE() AS db`;
-    return Boolean(rows && rows[0] && rows[0].db === LIMITS.DATABASE);
+    return Boolean(rows && rows[0] && isDevelopmentDatabase(rows[0].db));
   } catch {
     return false;
   }
@@ -110,7 +111,7 @@ async function main() {
     // A second look after Prisma has loaded: nothing may have changed the effective environment.
     const again = apiConfigurationProblems(process.env);
     if (again.length) throw Object.assign(new Error(`refused: ${again.join(', ')}`), { problems: again });
-    note({ kind: 'database_identity_ok', database: LIMITS.DATABASE });
+    note({ kind: 'database_identity_ok', database: databaseOfUrl(process.env.DATABASE_URL) });
   } catch (err) {
     note({ kind: 'identity_failed', problems: err.problems || ['error'] });
     console.error(`[synthetic-e2e-api] Could not start: ${err.message}`);

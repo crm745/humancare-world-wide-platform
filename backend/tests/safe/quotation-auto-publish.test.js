@@ -362,7 +362,12 @@ describe('configuration: everything OFF by default, fail closed, development dat
     [{ QUOTATION_AUTO_PUBLISH_ADMIN_ID: '0' }, 'admin_id_missing_or_invalid'],
     [{ QUOTATION_AUTO_PUBLISH_ADMIN_ID: '2 ' }, 'admin_id_missing_or_invalid'],
     [{ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_test' }, 'database_not_humancare_dev'],
+    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_production' }, 'database_not_humancare_dev'],
+    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_unknown' }, 'database_not_humancare_dev'],
+    [{ DATABASE_URL: 'mysql://u:p@localhost:3306/HUMANCARE_WORLDWIDE_DEV' }, 'database_not_humancare_dev'],
     [{ DATABASE_URL: 'mysql://u:p@db.example.com:3306/humancare_dev' }, 'database_host_not_local'],
+    [{ DATABASE_URL: 'mysql://u:p@db.example.com:3306/humancare_worldwide_dev' }, 'database_host_not_local'],
+    [{ NODE_ENV: 'production', DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' }, 'refused_in_production'],
     [{ DATABASE_URL: undefined }, 'database_url_invalid'],
     [{ BITRIX_DEAL_PROFILE: 'test' }, 'profile_not_actual'],
     [{ BITRIX_DEAL_PROFILE: undefined }, 'profile_not_actual'],
@@ -372,10 +377,19 @@ describe('configuration: everything OFF by default, fail closed, development dat
     const result = await auto.sweepQuotationAutoPublish({ prisma: prismaThatMustNotBeUsed, api, env, log: rig.log });
     expect(result).toMatchObject({ active: false, code });
   });
-  test('the database SERVER must confirm humancare_dev, not only the URL', async () => {
+  test('humancare_worldwide_dev is accepted under development conditions (both URL and SELECT DATABASE())', async () => {
     const q = await seed();
-    databaseName = 'humancare_test';
-    expect(await sweep()).toMatchObject({ active: false, code: 'database_not_humancare_dev' });
+    databaseName = 'humancare_worldwide_dev';
+    const env = { ...ENV, DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' };
+    expect(outcomes(await auto.sweepQuotationAutoPublish({ prisma: rig.prisma, api, storage: rig.storage, env, now: () => new Date(rig.world.clock), log: rig.log }))).toEqual(['published']);
+    expect(row(q.id).status).toBe('published');
+  });
+  test('the database SERVER must confirm an approved development database, not only the URL', async () => {
+    const q = await seed();
+    for (const db of ['humancare_test', 'humancare_production', 'humancare_unknown', 'HUMANCARE_WORLDWIDE_DEV']) {
+      databaseName = db;
+      expect(await sweep()).toMatchObject({ active: false, code: 'database_not_humancare_dev' });
+    }
     expect(row(q.id).status).toBe('draft');
     expect(api.getDeal).not.toHaveBeenCalled();
   });
