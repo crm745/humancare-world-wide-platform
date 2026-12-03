@@ -1,7 +1,7 @@
 // The PATIENT PUSH DELIVERY worker (Notification System, Phase 1: delivery infrastructure). It processes notification_deliveries rows only; it never
 // creates a notification and nothing creates delivery rows yet (no sender is migrated to it in this phase), so with an empty table a pass is a no-op.
 //
-// One pass (runPushDelivery, scheduled by jobs/push-delivery.job.js every 15 seconds):
+// One pass (runPushDelivery, scheduled by jobs/push-delivery.job.js every 5 seconds):
 //   0. Configuration (push-delivery.config.js). Off unless PUSH_DELIVERY_ENABLED=true AND the Expo access token is valid AND this is not a test or
 //      synthetic run. When off the pass returns at once: no database access, no Expo call.
 //   1. Recover expired leases, close stale deliveries (24 h) and receipt-less ones (24 h after acceptance).

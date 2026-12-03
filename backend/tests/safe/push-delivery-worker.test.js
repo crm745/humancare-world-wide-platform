@@ -53,14 +53,14 @@ describe('what the dedicated worker starts', () => {
     expect(jobs).toHaveLength(2);
     expect(jobs[0]).toBe(pushJob); // the same objects the job files export: no logic is duplicated here
     expect(jobs[1]).toBe(reconcileJob);
-    expect(jobs[0]).toMatchObject({ name: 'push-delivery', intervalMs: 15000, runOnStart: false });
+    expect(jobs[0]).toMatchObject({ name: 'push-delivery', intervalMs: 5000, runOnStart: false });
     expect(jobs[1]).toMatchObject({ name: 'case-stage-notification-reconcile', intervalMs: 180000, runOnStart: false });
     expect(h.runner.start).toHaveBeenCalledTimes(1);
     expect(instance.jobNames).toEqual(['push-delivery', 'case-stage-notification-reconcile']);
     expect(h.log.log).toHaveBeenCalledWith('[push-worker] Started jobs: push-delivery, case-stage-notification-reconcile');
   });
 
-  test('with the real job runner the recovery job is scheduled every 3 minutes, never on start, and the push job keeps its own 15 s schedule', async () => {
+  test('with the real job runner the recovery job is scheduled every 3 minutes, never on start, and the push job keeps its own 5 s schedule', async () => {
     jest.useFakeTimers();
     const push = jest.spyOn(pushJob, 'run').mockResolvedValue({ active: false });
     const reconcile = jest.spyOn(reconcileJob, 'run').mockResolvedValue({ active: true });
@@ -71,7 +71,7 @@ describe('what the dedicated worker starts', () => {
     expect(reconcile).not.toHaveBeenCalled();
     await jest.advanceTimersByTimeAsync(1000);
     expect(reconcile).toHaveBeenCalledTimes(1);
-    expect(push).toHaveBeenCalledTimes(12);
+    expect(push).toHaveBeenCalledTimes(36);
     await jest.advanceTimersByTimeAsync(180 * 1000);
     expect(reconcile).toHaveBeenCalledTimes(2);
     await pushWorker.main(h.deps).shutdown('SIGTERM');
@@ -83,11 +83,11 @@ describe('what the dedicated worker starts', () => {
     const h = harness({ createJobRunner });
     pushWorker.main(h.deps);
     expect(run).not.toHaveBeenCalled(); // runOnStart is false
-    await jest.advanceTimersByTimeAsync(14 * 1000);
+    await jest.advanceTimersByTimeAsync(4 * 1000);
     expect(run).not.toHaveBeenCalled();
     await jest.advanceTimersByTimeAsync(1000);
     expect(run).toHaveBeenCalledTimes(1);
-    await jest.advanceTimersByTimeAsync(30 * 1000);
+    await jest.advanceTimersByTimeAsync(10 * 1000);
     expect(run).toHaveBeenCalledTimes(3);
     await pushWorker.main(h.deps).shutdown('SIGTERM');
   });
@@ -179,7 +179,7 @@ describe('the kill-switch and the suppression rules are unchanged (decided by th
     delete h.deps.logStartup;
     pushWorker.main(h.deps);
     const run = jest.spyOn(pushJob, 'run');
-    await jest.advanceTimersByTimeAsync(16 * 1000); // the first scheduled run
+    await jest.advanceTimersByTimeAsync(6 * 1000); // the first scheduled run (5 s)
     expect(run).toHaveBeenCalledTimes(1);
     await expect(run.mock.results[0].value).resolves.toEqual({ active: false, problem: 'switch_off' });
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -228,7 +228,7 @@ describe('graceful shutdown', () => {
     let finishReconcile;
     const reconcileRun = jest.fn(() => new Promise((resolve) => { finishReconcile = resolve; }));
     const pushRun = jest.fn(async () => ({ active: false }));
-    const h = harness({ createJobRunner, job: { name: 'push-delivery', intervalMs: 15000, runOnStart: false, run: pushRun }, reconcileJob: { name: 'case-stage-notification-reconcile', intervalMs: 180000, runOnStart: true, run: reconcileRun } });
+    const h = harness({ createJobRunner, job: { name: 'push-delivery', intervalMs: 5000, runOnStart: false, run: pushRun }, reconcileJob: { name: 'case-stage-notification-reconcile', intervalMs: 180000, runOnStart: true, run: reconcileRun } });
     const instance = pushWorker.main(h.deps);
     expect(reconcileRun).toHaveBeenCalledTimes(1); // in progress
     let stopped = false;
@@ -248,7 +248,7 @@ describe('graceful shutdown', () => {
     jest.useFakeTimers();
     let finish;
     const run = jest.fn(() => new Promise((resolve) => { finish = resolve; }));
-    const job = { name: 'push-delivery', intervalMs: 15000, runOnStart: true, run };
+    const job = { name: 'push-delivery', intervalMs: 5000, runOnStart: true, run };
     const h = harness({ createJobRunner, job });
     const instance = pushWorker.main(h.deps);
     expect(run).toHaveBeenCalledTimes(1); // in progress

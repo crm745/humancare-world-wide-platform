@@ -430,7 +430,7 @@ describe('manual confirmation and publication are unchanged', () => {
 describe('wiring and what this feature must never do', () => {
   test('the job is registered, named and scheduled like the others, and is inert by default', async () => {
     const job = require('../../src/jobs/quotation-auto-publish.job');
-    expect(job).toMatchObject({ name: 'quotation-auto-publish', intervalMs: 60000, runOnStart: false });
+    expect(job).toMatchObject({ name: 'quotation-auto-publish', intervalMs: 10000, runOnStart: false });
     expect(require('../../src/jobs/index').jobs.map((j) => j.name)).toContain('quotation-auto-publish');
     const saved = process.env.QUOTATION_AUTO_PUBLISH;
     delete process.env.QUOTATION_AUTO_PUBLISH;

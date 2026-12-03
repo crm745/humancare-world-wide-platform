@@ -242,7 +242,7 @@ describe('registration with the worker process', () => {
     const { jobs } = require('../../src/jobs');
     expect(jobs.filter((j) => j.name === 'push-delivery')).toHaveLength(0);
     expect(new Set(jobs.map((j) => j.name)).size).toBe(jobs.length);
-    expect(require('../../src/jobs/push-delivery.job')).toMatchObject({ name: 'push-delivery', intervalMs: 15000, runOnStart: false });
+    expect(require('../../src/jobs/push-delivery.job')).toMatchObject({ name: 'push-delivery', intervalMs: 5000, runOnStart: false });
   });
 
   test('with the default environment the job does nothing', async () => {

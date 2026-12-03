@@ -5,7 +5,7 @@ const { sweepQuotationAutoPublish } = require('../modules/quotations/quotation-a
 
 module.exports = {
   name: 'quotation-auto-publish',
-  intervalMs: 60 * 1000,
+  intervalMs: 10 * 1000,
   runOnStart: false,
   run: () => sweepQuotationAutoPublish(),
 };

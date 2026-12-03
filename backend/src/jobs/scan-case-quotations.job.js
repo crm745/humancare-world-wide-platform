@@ -5,7 +5,7 @@ const { sweepPendingQuotationScans } = require('../modules/bitrix/quotation-scan
 
 module.exports = {
   name: 'scan-case-quotations',
-  intervalMs: 60 * 1000,
+  intervalMs: 10 * 1000,
   runOnStart: false,
   run: () => sweepPendingQuotationScans(),
 };

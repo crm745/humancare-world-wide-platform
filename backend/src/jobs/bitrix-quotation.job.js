@@ -6,7 +6,7 @@ const { runQuotationSync } = require('../modules/bitrix/quotation-sync.service')
 
 module.exports = {
   name: 'bitrix-quotation',
-  intervalMs: 30 * 1000,
+  intervalMs: 10 * 1000,
   runOnStart: false,
   run: () => runQuotationSync(),
 };

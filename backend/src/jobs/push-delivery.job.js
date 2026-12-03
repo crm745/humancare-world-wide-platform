@@ -7,7 +7,7 @@ const { runPushDelivery } = require('../modules/notifications/push-delivery.serv
 
 module.exports = {
   name: 'push-delivery',
-  intervalMs: 15 * 1000,
+  intervalMs: 5 * 1000,
   runOnStart: false,
   run: () => runPushDelivery(),
 };

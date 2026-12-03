@@ -20,7 +20,7 @@ async function reportWaiting(now = Date.now(), log = console) {
 
 module.exports = {
   name: 'bitrix-deal-inbox',
-  intervalMs: 30 * 1000,
+  intervalMs: 10 * 1000,
   runOnStart: false,
   run: async () => {
     const result = await runInboxWorker();

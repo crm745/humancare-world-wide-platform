@@ -48,8 +48,8 @@ describe('the jobs', () => {
   test('are registered exactly once, with distinct names, and not run at start', () => {
     expect(jobs.filter((j) => j.name === 'bitrix-quotation')).toHaveLength(1);
     expect(jobs.filter((j) => j.name === 'scan-case-quotations')).toHaveLength(1);
-    expect(jobs.find((j) => j.name === 'bitrix-quotation')).toMatchObject({ intervalMs: 30 * 1000, runOnStart: false });
-    expect(jobs.find((j) => j.name === 'scan-case-quotations')).toMatchObject({ intervalMs: 60 * 1000, runOnStart: false });
+    expect(jobs.find((j) => j.name === 'bitrix-quotation')).toMatchObject({ intervalMs: 10 * 1000, runOnStart: false });
+    expect(jobs.find((j) => j.name === 'scan-case-quotations')).toMatchObject({ intervalMs: 10 * 1000, runOnStart: false });
     expect(new Set(jobs.map((j) => j.name)).size).toBe(jobs.length);
   });
   test('the existing jobs are all still registered', () => {

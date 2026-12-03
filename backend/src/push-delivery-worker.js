@@ -1,7 +1,7 @@
 // Dedicated background worker for PATIENT PUSH DELIVERY: `npm run start:worker:push`.
 //
 // It schedules exactly TWO jobs, both existing and unchanged, each on its own schedule and never on start:
-//   * push-delivery (src/jobs/push-delivery.job.js), every 15 seconds: all delivery logic (claiming, re-checks, TTL, retries, receipts, the Expo
+//   * push-delivery (src/jobs/push-delivery.job.js), every 5 seconds: all delivery logic (claiming, re-checks, TTL, retries, receipts, the Expo
 //     authentication pause, monitoring) stays in that job's service;
 //   * case-stage-notification-reconcile (src/jobs/case-stage-notification-reconcile.job.js), every 3 minutes: creates the patient notification of an admin
 //     case stage change whose notification step failed (in-app notification and its push deliveries, idempotent; see its module).
@@ -17,7 +17,7 @@
 //
 // Safety is unchanged and decided by the job itself, on every run: push delivery stays OFF unless PUSH_DELIVERY_ENABLED is exactly "true" and a valid Expo
 // access token is configured, and it never runs in a test, scoped, integration or synthetic run. Starting this process builds no Expo client, makes no
-// network call and reads no database: the job first runs 15 seconds after start, and does nothing at all while delivery is off.
+// network call and reads no database: the job first runs 5 seconds after start, and does nothing at all while delivery is off.
 //
 // dotenv is loaded inside main() only, so this file can be required (by the tests) without reading the real backend/.env.
 // `deps` exists for the unit tests: { skipDotenv, prisma, job, reconcileJob, createJobRunner, logStartup, log, exit, signals: false }.
