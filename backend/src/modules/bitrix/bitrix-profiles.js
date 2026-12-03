@@ -114,7 +114,8 @@ const ACTUAL_FIELD = Object.freeze({
 const ACTUAL_OPTIONS = Object.freeze({
   GENDER: Object.freeze({ male: 6038, female: 6040, other: 6042 }),
   TRAVEL_TYPE: Object.freeze({ patient_transfer: 6044, organ_transfer: 6046 }),
-  CRITICAL_LEVEL: Object.freeze({ icu: 6048, ventilated: 6050, tracheostomy: 6052, ecmo: 6054 }),
+  // ecmo is no longer offered but older requests still sync. ward / inotropic / home have no verified Bitrix option yet: null = refused (enum_pending) until it is added.
+  CRITICAL_LEVEL: Object.freeze({ icu: 6048, ventilated: 6050, tracheostomy: 6052, ecmo: 6054, ward: null, inotropic: null, home: null }),
   OXYGEN_REQUIRED: Object.freeze({ yes: 6056, no: 6058 }),
 });
 

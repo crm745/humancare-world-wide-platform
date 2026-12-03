@@ -66,7 +66,7 @@ function services() {
   out.commercialair = wrap({
     serviceType: 'Medical Escort (Commercial Airlines) — Stretcher (CAS)', serviceKey: 'commercialair_stretcher', patientName: 'John Doe', patientAge: 70, patientGender: 'Male',
     patientContact: '+91 98765 43210', origin: 'Mumbai', destination: 'Dubai', preferredDate: new Date('2026-12-01T00:00:00.000Z'), careLevel: 'crit_ventilated', equipOxygen: true, equipOxygenLpm: 3,
-    equipCardiacMonitor: true, urgency: 'planned', description: 'Needs a medical escort on the flight.',
+    urgency: 'planned', description: 'Needs a medical escort on the flight.',
   });
   out.ground = wrap({
     serviceType: 'Ground Ambulance', serviceKey: 'ground', patientName: 'Ravi Kumar', patientAge: 55, patientGender: 'Male', patientContact: '+91 98765 11111', origin: 'Flat 4B, Rose Villa, Pune',

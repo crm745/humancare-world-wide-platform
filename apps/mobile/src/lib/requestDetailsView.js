@@ -141,7 +141,8 @@ export const mobilityLabel = (value, t) => {
 
 // Private Charter (revised form): the answers read in the app's language. A value we do not know is shown as stored; nothing is invented.
 const TRAVEL_TYPE_KEYS = ['patient_transfer', 'organ_transfer'];
-const CRITICAL_LEVEL_KEYS = ['icu', 'ventilated', 'tracheostomy', 'ecmo'];
+// Every key a request may hold, for display. 'ecmo' is no longer offered, but older requests still read translated.
+const CRITICAL_LEVEL_KEYS = ['icu', 'ventilated', 'tracheostomy', 'ecmo', 'ward', 'inotropic', 'home'];
 export const charterTravelLabel = (value, t) => { const v = textOf(value); return TRAVEL_TYPE_KEYS.includes(v) ? t(`travel_${v}`) : v; };
 // Critical Level is a multi-select: a list of keys (the server sends a list; one stored before the multi-select is a list of one), or keys joined with commas.
 // Each known key is translated, in the order of the form; a value we do not know is shown as stored.
@@ -163,8 +164,8 @@ export function careChips(value, t) {
   return textOf(text) ? text.split(',').map((piece) => piece.trim()).filter(Boolean) : [];
 }
 
-const EQUIPMENT = [['equipOxygen', 'equip_oxygen'], ['equipCardiacMonitor', 'equip_cardiac_monitor'], ['equipVentilator', 'equip_ventilator']];
-// What is needed on board: the labels of the true ones; none:true when all three are false; null (hide the row) when
+const EQUIPMENT = [['equipOxygen', 'equip_oxygen'], ['equipVentilator', 'equip_ventilator']];
+// What is needed on board: the labels of the true ones; none:true when both are false; null (hide the row) when
 // none of them was asked, as on older requests.
 export function equipmentView(request, t) {
   const values = EQUIPMENT.map(([field]) => request && request[field]);

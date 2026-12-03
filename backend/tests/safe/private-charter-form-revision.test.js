@@ -49,7 +49,7 @@ describe('a valid revised request', () => {
 
   it('the allowed values are exactly the ones on the form', () => {
     expect(TRAVEL_TYPES).toEqual(['patient_transfer', 'organ_transfer']);
-    expect(CRITICAL_LEVELS).toEqual(['icu', 'ventilated', 'tracheostomy', 'ecmo']);
+    expect(CRITICAL_LEVELS).toEqual(['icu', 'ventilated', 'tracheostomy', 'ward', 'inotropic', 'home']);
   });
 });
 
@@ -72,11 +72,11 @@ describe('Critical Level (multi-select)', () => {
   it.each([['stable'], ['ICU'], ['care_icu'], [1], [null], [['icu']], [{}], ['icu', 'stable'], ['icu', '']])('refuses an invalid value in the list: %j', (...levels) => {
     expect(run(valid({ criticalLevel: levels })).fields.criticalLevel).toMatch(/must only contain/);
   });
-  it.each([['icu', 'icu'], ['ecmo', 'icu', 'ecmo'], ['icu', 'ventilated', 'tracheostomy', 'ecmo', 'ecmo']])('refuses a repeated choice: %j', (...levels) => {
+  it.each([['icu', 'icu'], ['ward', 'icu', 'ward'], ['icu', 'ventilated', 'tracheostomy', 'ward', 'inotropic', 'home', 'home']])('refuses a repeated choice: %j', (...levels) => {
     expect(run(valid({ criticalLevel: levels })).fields.criticalLevel).toMatch(/repeat|at most/);
   });
-  it('accepts any combination of the four and returns it in the order of the form', () => {
-    for (let mask = 1; mask < 16; mask += 1) {
+  it('accepts any combination of the choices and returns it in the order of the form', () => {
+    for (let mask = 1; mask < 64; mask += 1) {
       const chosen = CRITICAL_LEVELS.filter((_, i) => mask & (1 << i));
       const { fields, data } = run(valid({ criticalLevel: [...chosen].reverse() }));
       expect(fields).toEqual({});
@@ -268,11 +268,11 @@ describe('fields that stay as they were', () => {
 
 describe('what is stored and what the patient is sent', () => {
   it('stores the four new columns for a revised request, and null for the older ones', () => {
-    const record = requestRecordData(7, run(valid({ criticalLevel: ['ecmo', 'icu'] })).data);
-    expect(record.criticalLevel).toBe('icu,ecmo'); // several choices: one column, keys joined by commas
+    const record = requestRecordData(7, run(valid({ criticalLevel: ['ward', 'icu'] })).data);
+    expect(record.criticalLevel).toBe('icu,ward'); // several choices: one column, keys joined by commas
     expect(record).toMatchObject({
-      travelType: 'patient_transfer', criticalLevel: 'icu,ecmo', oxygenRequired: true, oxygenFlowLpm: 4, description: 'Post-angioplasty',
-      careLevel: null, mobility: null, urgency: null, equipOxygen: null, equipCardiacMonitor: null, equipVentilator: null,
+      travelType: 'patient_transfer', criticalLevel: 'icu,ward', oxygenRequired: true, oxygenFlowLpm: 4, description: 'Post-angioplasty',
+      careLevel: null, mobility: null, urgency: null, equipOxygen: null, equipVentilator: null,
     });
   });
   it('stores oxygenRequired false with no flow rate', () => {

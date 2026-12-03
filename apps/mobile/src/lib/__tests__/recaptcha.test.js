@@ -70,7 +70,7 @@ describe('the notice Google asks for', () => {
       expect(i18n[lang].recaptcha_notice).toContain('{{privacy}}');
       expect(i18n[lang].recaptcha_notice).toContain('{{terms}}');
     }
-    for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) expect(i18n[lang].recaptcha_privacy).not.toBe(i18n.EN.recaptcha_privacy);
+    for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) expect(i18n[lang].recaptcha_privacy).not.toBe(i18n.EN.recaptcha_privacy);
   });
   test('the links go to Google\'s pages, and the component shows only on the web', () => {
     expect(R.RECAPTCHA_PRIVACY_URL).toBe('https://policies.google.com/privacy');

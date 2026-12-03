@@ -669,16 +669,16 @@ describe('the translations of the card', () => {
     'req_pending_not_found',
   ];
   test('every key exists, translated, in all six languages (nothing else of any language changed in size)', () => {
-    for (const lang of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) for (const key of KEYS) {
+    for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) for (const key of KEYS) {
       expect(typeof I18N[lang][key]).toBe('string');
       expect(I18N[lang][key].trim().length).toBeGreaterThan(0);
       if (lang !== 'EN') expect(I18N[lang][key]).not.toBe(I18N.EN[key]);
     }
     expect(Object.keys(I18N.EN).length).toBeGreaterThanOrEqual(867); // English only grows; the other five must hold exactly the same keys (translationParity.test.js) // + the 15 draft keys of Phase 6 (draftPersistence.test.js)
-    for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) expect(Object.keys(I18N[lang]).length).toBe(Object.keys(I18N.EN).length);
+    for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) expect(Object.keys(I18N[lang]).length).toBe(Object.keys(I18N.EN).length);
   });
   test('the reference placeholder survives in every language', () => {
-    for (const lang of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) for (const key of ['req_status_received', 'req_status_received_files', 'req_edited_found']) expect(I18N[lang][key]).toContain('{{reference}}');
+    for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) for (const key of ['req_status_received', 'req_status_received_files', 'req_edited_found']) expect(I18N[lang][key]).toContain('{{reference}}');
   });
   test('the English message is exactly the wording that was asked for', () => {
     expect(I18N.EN.req_unconfirmed_title).toBe("We couldn't confirm whether your request was received");

@@ -17,9 +17,9 @@ const ERROR_KEYS = [...read('../quotationView.js').matchAll(/'(quotation_(?:err|
 const ALL_KEYS = [...new Set([...USED_KEYS, ...STATE_KEYS, ...ERROR_KEYS, 'quotation_title', 'quotation_done_already', 'quotation_downloading'])];
 
 describe('strings', () => {
-  test('every quotation string the card, the states and the errors use exists as non-empty text in EN, HI, MR, GU, TE and AR', () => {
+  test('every quotation string the card, the states and the errors use exists as non-empty text in EN, HI, AR, DE, JA and ZH-CN', () => {
     expect(ALL_KEYS.length).toBeGreaterThan(30);
-    for (const code of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) {
+    for (const code of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
       for (const key of ALL_KEYS) {
         expect(typeof i18n[code][key]).toBe('string');
         expect(i18n[code][key].length).toBeGreaterThan(0);
@@ -29,7 +29,7 @@ describe('strings', () => {
 
   test('the strings with a value in them keep every placeholder in every language', () => {
     const needs = { quotation_version: ['{n}'], quotation_accept_body: ['{n}', '{amount}'], quotation_reject_confirm_body: ['{n}', '{amount}'], quotation_accepted_msg: ['{date}'], quotation_rejected_msg: ['{n}'] };
-    for (const code of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) {
+    for (const code of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
       for (const [key, holes] of Object.entries(needs)) for (const hole of holes) expect(i18n[code][key]).toContain(hole);
     }
   });

@@ -1,5 +1,5 @@
 // The words of a refusal the SERVER sent, in the person's language. The backend adds a stable `code` (and `field`, `params`, `fieldCodes`) to every refusal of the request and document-upload API
-// (backend/src/common/errors/error-codes.js) and leaves its English `error` text as it was. This turns the code into the dictionary text of the current language (EN, HI, MR, GU, TE, AR), using
+// (backend/src/common/errors/error-codes.js) and leaves its English `error` text as it was. This turns the code into the dictionary text of the current language (EN, HI, AR, DE, JA, ZH-CN), using
 // the existing translations where there are any (req_required, err_valid_date, err_number_for_country, req_file_type, req_file_big, req_file_max, ...) and the srv_* keys added for the rest.
 //
 //   localizedServerError(err, t)                      text for an error that carries a known `code`, else null (the caller then shows err.message, the English fallback)

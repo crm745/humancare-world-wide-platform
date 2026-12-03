@@ -54,19 +54,19 @@ describe('POST /requests: a structured Marine Medical Safety request', () => {
   it('is saved in the existing columns, with a Case, no urgency, and the scope in transfer_scope; the phone gets only what it may see', async () => {
     const { token } = await createPatient();
     const day = inDays(9);
-    const res = await post(token, body({ preferredDate: day, utcOffsetMinutes: 0, careLevel: 'crit_icu,crit_ecmo', equipOxygen: true, equipOxygenLpm: 4, medicalHistory: 'Chest pain since 04:00.' }));
+    const res = await post(token, body({ preferredDate: day, utcOffsetMinutes: 0, careLevel: 'crit_icu,crit_ward', equipOxygen: true, equipOxygenLpm: 4, medicalHistory: 'Chest pain since 04:00.' }));
     expect(res.status).toBe(201);
     expect(res.body.request).toMatchObject({
       serviceKey: 'marine', serviceType: 'Marine Medical Safety', status: 'submitted', transferScope: 'international', patientName: 'Asha Nair', patientAge: 61, patientGender: 'Female',
       country: 'India', patientContact: '+919876543210', origin: 'Mumbai, Maharashtra, India', destination: 'Dubai, Dubai, United Arab Emirates', urgency: null,
-      originCityName: 'Mumbai', originCountryCode: 'IN', destinationCityName: 'Dubai', destinationCountryCode: 'AE', careLevel: 'crit_icu,crit_ecmo', equipOxygen: true, equipOxygenLpm: 4,
+      originCityName: 'Mumbai', originCountryCode: 'IN', destinationCityName: 'Dubai', destinationCountryCode: 'AE', careLevel: 'crit_icu,crit_ward', equipOxygen: true, equipOxygenLpm: 4,
       description: 'Marine Medical Safety v1 (history 23)\nMedical History:\nChest pain since 04:00.',
     });
     for (const hidden of ['originGeonameId', 'destinationGeonameId', 'originTimezone', 'userId', 'bitrixLeadId']) expect(res.body.request).not.toHaveProperty(hidden);
     const row = await rowOf(res.body.request.id);
     expect(row).toMatchObject({
-      transferScope: 'international', transportMode: null, urgency: null, mobility: null, equipCardiacMonitor: null, equipVentilator: null, patientLocation: 'Mumbai, Maharashtra, India',
-      originGeonameId: 1, originTimezone: 'Asia/Kolkata', destinationGeonameId: 3, patientContact: '+919876543210', country: 'India', careLevel: 'crit_icu,crit_ecmo', equipOxygen: true, equipOxygenLpm: 4,
+      transferScope: 'international', transportMode: null, urgency: null, mobility: null, equipVentilator: null, patientLocation: 'Mumbai, Maharashtra, India',
+      originGeonameId: 1, originTimezone: 'Asia/Kolkata', destinationGeonameId: 3, patientContact: '+919876543210', country: 'India', careLevel: 'crit_icu,crit_ward', equipOxygen: true, equipOxygenLpm: 4,
     });
     expect(row.case).toBeTruthy();
     expect(row.case.urgency).toBe('routine'); // no urgency was given: the Case keeps its own default
@@ -167,8 +167,8 @@ describe('Critical Level: optional, several allowed', () => {
     ['none', {}, null],
     ['an empty list', { careLevel: [] }, null],
     ['one key', { careLevel: 'crit_tracheostomy' }, 'crit_tracheostomy'],
-    ['several as text', { careLevel: 'crit_icu,crit_ecmo' }, 'crit_icu,crit_ecmo'],
-    ['all four as a list, in the order chosen', { careLevel: ['crit_ecmo', 'crit_icu', 'crit_ventilated', 'crit_tracheostomy'] }, 'crit_ecmo,crit_icu,crit_ventilated,crit_tracheostomy'],
+    ['several as text', { careLevel: 'crit_icu,crit_ward' }, 'crit_icu,crit_ward'],
+    ['all four as a list, in the order chosen', { careLevel: ['crit_ward', 'crit_icu', 'crit_ventilated', 'crit_tracheostomy'] }, 'crit_ward,crit_icu,crit_ventilated,crit_tracheostomy'],
   ])('%s is stored in care_level and returned', async (_n, extra, expected) => {
     const { token } = await createPatient();
     const res = await post(token, body(extra));
@@ -263,14 +263,14 @@ describe('Medical Reports', () => {
 describe('the PDF of a structured Marine request', () => {
   it('prints the Service scope, Origin, Destination, Date of service, Critical level, Oxygen with its flow rate and the Medical History', async () => {
     const { token } = await createPatient();
-    const res = await post(token, body({ preferredDate: inDays(12), utcOffsetMinutes: 0, careLevel: 'crit_icu,crit_ecmo', equipOxygen: true, equipOxygenLpm: 4, medicalHistory: 'Chest pain.' }));
+    const res = await post(token, body({ preferredDate: inDays(12), utcOffsetMinutes: 0, careLevel: 'crit_icu,crit_ward', equipOxygen: true, equipOxygenLpm: 4, medicalHistory: 'Chest pain.' }));
     expect(res.status).toBe(201);
     const lines = await renderPdfLines(await rowOf(res.body.request.id));
     expect(valueAfter(lines, 'Service scope:')).toBe('International');
     expect(valueAfter(lines, 'Origin:')).toBe('Mumbai, Maharashtra, India');
     expect(valueAfter(lines, 'Destination:')).toBe('Dubai, Dubai, United Arab Emirates');
     expect(valueAfter(lines, 'Date of service:')).toBeTruthy();
-    expect(valueAfter(lines, 'Critical level:')).toBe('ICU, ECMO');
+    expect(valueAfter(lines, 'Critical level:')).toBe('ICU, Ward');
     expect(valueAfter(lines, 'Oxygen:')).toBe('Yes (4 LPM)');
     expect(valueAfter(lines, 'Medical History:')).toBe('Chest pain.');
     for (const label of ['Urgency:', 'Patient mobility:', 'Required on board:', 'Care level:', 'Condition & diagnosis:', 'Transfer scope:', 'Treatment scope:']) {

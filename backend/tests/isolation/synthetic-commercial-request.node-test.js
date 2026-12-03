@@ -29,7 +29,7 @@ const SHA = crypto.createHash('sha256').update(fs.readFileSync(PDF)).digest('hex
 const request = (over = {}) => ({
   id: 7, userId: 42, referenceNumber: 'REQ-1300', serviceKey: 'commercialair_stretcher', patientName: NAME, patientAge: 45, patientGender: 'Male', patientContact: '+91 7000000001',
   origin: 'Mumbai', destination: 'Delhi', country: 'India', preferredDate: new Date('2026-12-11T00:00:00Z'), description: 'SYNTHETIC TEST - no real medical information.',
-  careLevel: 'crit_icu', urgency: 'planned', equipOxygen: false, equipCardiacMonitor: false, bitrixLeadId: null, createdAt: new Date('2026-11-27T10:03:00Z'), ...over,
+  careLevel: 'crit_icu', urgency: 'planned', equipOxygen: false, bitrixLeadId: null, createdAt: new Date('2026-11-27T10:03:00Z'), ...over,
 });
 const document = (over = {}) => ({ id: 1, scanStatus: 'clean', uploadedByUserId: 42, sha256: SHA, fileUrl: 'case-documents/2026/11/0123456789abcdef0123456789abcdef.pdf', ...over });
 const caseRecord = (over = {}) => ({ id: 300, referenceNumber: 'REQ-1300', patientName: NAME, bitrixDealLink: { bitrixDealId: null, profile: 'actual' }, documents: [document()], ...over });

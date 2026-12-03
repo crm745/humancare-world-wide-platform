@@ -620,7 +620,7 @@ describe('nothing sensitive or invented reaches the model', () => {
     notes: 'INTERNAL-NOTE-SECRET', additionalInfo: 'ADDITIONAL-SECRET', specialRequirements: 'SPECIAL-SECRET', referralSource: 'REFERRAL-SECRET',
     policyReference: 'POLICY-SECRET', description: 'DESCRIPTION-SECRET', careLevel: 'care_icu', urgency: 'critical_6h',
     patientName: 'PATIENT-NAME-SECRET', patientAge: 61, patientGender: 'male', patientContact: '+919000000000', patientLocation: 'LOCATION-SECRET',
-    mobility: 'bedridden', equipOxygen: true, equipVentilator: true, equipCardiacMonitor: true,
+    mobility: 'bedridden', equipOxygen: true, equipVentilator: true,
     originGeonameId: 1275339, destinationGeonameId: 292223, originTimezone: 'Asia/Kolkata',
     preferredDate: '2026-12-25', userId: 77, user: { email: 'USER-EMAIL-SECRET' },
     updatedAt: '2026-12-30T00:00:00.000Z',

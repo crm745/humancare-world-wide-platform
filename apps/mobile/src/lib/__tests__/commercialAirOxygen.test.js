@@ -18,7 +18,7 @@ const t = (key, values) => {
   return values ? text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, n) => (values[n] == null ? '' : String(values[n]))) : text;
 };
 
-const commercial = (extra = {}) => ({ service: 'commercialair', airlineMode: 'stretcher', equipOxygen: false, oxygenLpm: '', equipCardiac: false, equipVentilator: false, ...extra });
+const commercial = (extra = {}) => ({ service: 'commercialair', airlineMode: 'stretcher', equipOxygen: false, oxygenLpm: '', equipVentilator: false, ...extra });
 
 describe('which service asks for the flow rate', () => {
   test('Commercial Air and Ground only (never Private Charter, the older air key or any other service)', () => {
@@ -95,13 +95,13 @@ describe('the review page', () => {
   test.each(['commercialair_stretcher', 'commercialair_wheelchair'])('%s: Oxygen shows its flow rate', (key) => {
     expect(reviewView(filled, svc(key), t).medical.equipment.items).toEqual(['Oxygen (4 LPM)']);
   });
-  test('Cardiac monitor follows Oxygen; the Ventilator is no longer a Required-on-board item for Commercial Air (it is the care level "Ventilated")', () => {
-    const v = reviewView({ ...filled, equipCardiac: true, equipVentilator: true, oxygenLpm: '2.5' }, svc('commercialair_stretcher'), t);
-    expect(v.medical.equipment.items).toEqual(['Oxygen (2.5 LPM)', 'Cardiac monitor']);
+  test('only Oxygen is listed: the Ventilator is no longer a Required-on-board item for Commercial Air (it is the care level "Ventilated")', () => {
+    const v = reviewView({ ...filled, equipVentilator: true, oxygenLpm: '2.5' }, svc('commercialair_stretcher'), t);
+    expect(v.medical.equipment.items).toEqual(['Oxygen (2.5 LPM)']);
   });
   test('Oxygen off: no Oxygen and no flow rate, even if one is left in the draft', () => {
-    const v = reviewView({ ...filled, equipOxygen: false, equipCardiac: true }, svc('commercialair_stretcher'), t);
-    expect(v.medical.equipment.items).toEqual(['Cardiac monitor']);
+    const v = reviewView({ ...filled, equipOxygen: false, oxygenLpm: '3' }, svc('commercialair_stretcher'), t);
+    expect(v.medical.equipment).toBe(null);
   });
   test('any other service shows plain Oxygen', () => {
     for (const key of ['privatecharter', 'air']) {
@@ -112,16 +112,16 @@ describe('the review page', () => {
 
 describe('request details (what the server saved)', () => {
   test('the flow rate follows Oxygen', () => {
-    expect(equipmentView({ equipOxygen: true, equipOxygenLpm: 4, equipCardiacMonitor: false, equipVentilator: false }, t)).toEqual({ items: ['Oxygen (4 LPM)'], none: false });
-    expect(equipmentView({ equipOxygen: true, equipOxygenLpm: 2.5, equipCardiacMonitor: true, equipVentilator: false }, t).items).toEqual(['Oxygen (2.5 LPM)', 'Cardiac monitor']);
+    expect(equipmentView({ equipOxygen: true, equipOxygenLpm: 4, equipVentilator: false }, t)).toEqual({ items: ['Oxygen (4 LPM)'], none: false });
+    expect(equipmentView({ equipOxygen: true, equipOxygenLpm: 2.5, equipVentilator: false }, t).items).toEqual(['Oxygen (2.5 LPM)']);
   });
   test('older requests and other services (no flow rate) show plain Oxygen, exactly as before', () => {
     for (const lpm of [undefined, null]) {
-      expect(equipmentView({ equipOxygen: true, equipOxygenLpm: lpm, equipCardiacMonitor: false, equipVentilator: false }, t)).toEqual({ items: ['Oxygen'], none: false });
+      expect(equipmentView({ equipOxygen: true, equipOxygenLpm: lpm, equipVentilator: false }, t)).toEqual({ items: ['Oxygen'], none: false });
     }
   });
   test('Oxygen off: nothing about oxygen', () => {
-    expect(equipmentView({ equipOxygen: false, equipOxygenLpm: null, equipCardiacMonitor: false, equipVentilator: false }, t)).toEqual({ items: [], none: true });
+    expect(equipmentView({ equipOxygen: false, equipOxygenLpm: null, equipVentilator: false }, t)).toEqual({ items: [], none: true });
   });
 });
 
@@ -150,17 +150,17 @@ describe('Step 2', () => {
     expect(step2).toMatch(/\{askLpm && \(\s*<Anchor id="oxygenLpm">[\s\S]*?required label=\{t\('req_oxygen_lpm'\)\}/);
   });
   test('turning Oxygen off clears the value; the other two switches are untouched', () => {
-    expect(step2).toContain("updateDraft(field === 'equipOxygen' && !on ? { equipOxygen: false, oxygenLpm: '' } : { [field]: on })");
+    expect(step2).toContain("updateDraft(v === 'yes' ? { equipOxygen: true } : { equipOxygen: v === 'no' ? false : null, oxygenLpm: '' })");
   });
   test('Continue is blocked while the flow rate is missing or invalid, in page order (after the other medical answers, before the reports)', () => {
-    expect(step2).toMatch(/\['mobility', askMobility && !singleChoice\(mobility\)\],\n\s*\['oxygenLpm', lpmProblem !== null\],\n\s*\['files', needsDocument\(draft\)\],/);
+    expect(step2).toMatch(/\['mobility', askMobility && !singleChoice\(mobility\)\],\n\s*\['equipment', transport && typeof draft\.equipOxygen !== 'boolean'\],\n\s*\['oxygenLpm', lpmProblem !== null\],\n\s*\['files', needsDocument\(draft\)\],/);
   });
   test('only numbers and a decimal point are accepted while typing', () => {
     expect(step2).toContain("text.replace(/[^0-9.,]/g, '')");
     expect(step2).toContain('keyboardType="decimal-pad"');
   });
-  test('Required on board still has exactly Oxygen, Cardiac monitor and Ventilator', () => {
-    expect(read('data/mock.js')).toMatch(/EQUIPMENT_OPTIONS = \[\s*\['equipOxygen', 'equipOxygen', 'equip_oxygen'\],\s*\['equipCardiac', 'equipCardiacMonitor', 'equip_cardiac_monitor'\],\s*\['equipVentilator', 'equipVentilator', 'equip_ventilator'\],\s*\];/);
+  test('Required on board has exactly Oxygen and Ventilator', () => {
+    expect(read('data/mock.js')).toMatch(/EQUIPMENT_OPTIONS = \[\s*\['equipOxygen', 'equipOxygen', 'equip_oxygen'\],\s*\['equipVentilator', 'equipVentilator', 'equip_ventilator'\],\s*\];/);
   });
   test('the words exist (English; the other languages fall back to it like their other missing keys)', () => {
     for (const key of ['equip_oxygen_lpm', 'req_oxygen_lpm', 'req_oxygen_lpm_placeholder', 'req_oxygen_lpm_required', 'req_oxygen_lpm_invalid']) expect(i18n.EN[key]).toBeTruthy();

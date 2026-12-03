@@ -175,7 +175,7 @@ describe('verified enum option ids', () => {
     expect(ACTUAL_OPTIONS).toEqual({
       GENDER: { male: 6038, female: 6040, other: 6042 },
       TRAVEL_TYPE: { patient_transfer: 6044, organ_transfer: 6046 },
-      CRITICAL_LEVEL: { icu: 6048, ventilated: 6050, tracheostomy: 6052, ecmo: 6054 },
+      CRITICAL_LEVEL: { icu: 6048, ventilated: 6050, tracheostomy: 6052, ecmo: 6054, ward: null, inotropic: null, home: null },
       OXYGEN_REQUIRED: { yes: 6056, no: 6058 },
     });
     expect(ACTUAL_CRITICAL_LEVEL_MULTIPLE).toBe(true);
@@ -188,6 +188,10 @@ describe('verified enum option ids', () => {
   });
   test.each([['icu', 6048], ['ventilated', 6050], ['tracheostomy', 6052], ['ecmo', 6054]])('critical level %s -> [%i] on UF_CRM_1795171046', (value, id) => {
     expect(build({ criticalLevel: [value] })[ACTUAL_FIELD.CRITICAL_LEVEL]).toEqual([id]);
+  });
+  test.each(['ward', 'inotropic', 'home'])('critical level %s has no verified Bitrix option yet: nothing is built', (value) => {
+    expect(codeOf(() => build({ criticalLevel: [value] }))).toBe('enum_pending');
+    expect(codeOf(() => build({ criticalLevel: ['icu', value] }))).toBe('enum_pending'); // never sent with the choice dropped
   });
   test('oxygen Yes -> 6056 and No -> 6058 on UF_CRM_1795171108', () => {
     expect(build({ oxygenRequired: true })[ACTUAL_FIELD.OXYGEN_REQUIRED]).toBe(6056);

@@ -9,7 +9,7 @@ const { timelineRows, mirrorStyle, MODEL_TEXT_KEYS } = require('../tracking/priv
 const { buildTrackingDetails } = require('../trackingDetailsView');
 
 const I18N = JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/i18n.json'), 'utf8'));
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 const tIn = (lang) => (key, values) => {
   const text = (I18N[lang] && I18N[lang][key]) || I18N.EN[key] || key;
   return values ? text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, n) => (values[n] == null ? '' : String(values[n]))) : text;
@@ -168,7 +168,7 @@ describe('the Tracking details screen uses the same stages', () => {
   });
 });
 
-describe('translations: English, Hindi, Marathi, Gujarati, Telugu, Arabic', () => {
+describe('translations: English, Hindi, Arabic, German, Japanese, Simplified Chinese', () => {
   const KEYS = ACTUAL_STAGE_KEYS.flatMap((k) => [`acs_${k}`, `acs_${k}_sub`]);
   test.each(LANGS)('%s has all five stages and their supporting text, non-empty', (lang) => {
     for (const key of KEYS) {
@@ -181,7 +181,7 @@ describe('translations: English, Hindi, Marathi, Gujarati, Telugu, Arabic', () =
       for (const key of KEYS) expect(I18N[lang][key]).not.toBe(I18N.EN[key]);
     }
   });
-  test.each([['HI', /[ऀ-ॿ]/], ['MR', /[ऀ-ॿ]/], ['GU', /[઀-૿]/], ['TE', /[ఀ-౿]/], ['AR', /[؀-ۿ]/]])('%s is written in its own script', (lang, script) => {
+  test.each([['HI', /[ऀ-ॿ]/], ['AR', /[؀-ۿ]/], ['JA', /[぀-ヿ一-鿿]/], ['ZH-CN', /[一-鿿]/]])('%s is written in its own script', (lang, script) => {
     for (const key of KEYS) expect(I18N[lang][key]).toMatch(script);
   });
   test('the five labels are distinct in every language', () => {

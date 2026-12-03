@@ -606,12 +606,13 @@ model ServiceRequest {
   mobility          String?   @db.VarChar(191) // one or more of "bedridden" | "wheelchair" | "walking", joined with commas (Private Charter is multi-select)
   equipOxygen       Boolean?  @map("equip_oxygen")
   equipOxygenLpm    Float?    @map("equip_oxygen_lpm") // litres per minute; Commercial Air only, and only while equipOxygen is true
+  // Retired: the "Cardiac monitor" item was removed from the app. Kept so that what older requests saved is not lost; never written, and omitted from every read (src/db/prisma.js).
   equipCardiacMonitor Boolean? @map("equip_cardiac_monitor")
   equipVentilator   Boolean?  @map("equip_ventilator")
   urgency           String?   @db.VarChar(16) // "critical_6h" | "urgent_24h" | "planned"
   // Private Charter only (revised form; null for every other service and for older requests, which keep
   // their care level / mobility / equipment / urgency above): "patient_transfer" | "organ_transfer",
-  // "icu" | "ventilated" | "tracheostomy" | "ecmo", whether oxygen is needed, and its flow in litres/minute
+  // "icu" | "ventilated" | "tracheostomy" | "ward" | "inotropic" | "home" ("ecmo" on older requests), whether oxygen is needed, and its flow in litres/minute
   // (set only when oxygen is required).
   travelType        String?   @map("travel_type") @db.VarChar(24)
   criticalLevel     String?   @map("critical_level") @db.VarChar(64)

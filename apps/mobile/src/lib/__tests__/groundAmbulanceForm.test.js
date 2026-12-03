@@ -1,7 +1,7 @@
 /* global describe, test, expect, __dirname */
 // Ground Ambulance (serviceKey "ground"): Step 1 unchanged; Step 2 is Present medical issue (REQUIRED), Care level (optional, multi-select: ICU, Ventilated,
 // Tracheostomy, ECMO), Required on board = Oxygen only, Oxygen flow rate (mandatory while Oxygen is on), Reports, Urgency (required). No Patient
-// mobility, Cardiac monitor or Ventilator. Every other service, Commercial Air and Private Charter keep their forms.
+// mobility or Ventilator. Every other service, Commercial Air and Private Charter keep their forms.
 const fs = require('fs');
 const path = require('path');
 const {
@@ -22,7 +22,7 @@ const t = (key, values) => {
 };
 const anchors = (source) => [...source.matchAll(/<Anchor id="(\w+)"/g)].map((m) => m[1]);
 const ORIGINAL = ['care_icu', 'care_stable', 'care_ambulatory', 'care_na'];
-const ground = (extra = {}) => ({ service: 'ground', equipOxygen: false, oxygenLpm: '', equipCardiac: false, equipVentilator: false, care: [], mobility: '', ...extra });
+const ground = (extra = {}) => ({ service: 'ground', equipOxygen: false, oxygenLpm: '', equipVentilator: false, care: [], mobility: '', ...extra });
 
 describe('Step 1 is untouched', () => {
   const step1 = read('app/request/step1.js');
@@ -79,9 +79,9 @@ describe('Step 2 for Ground', () => {
 });
 
 describe('Care level', () => {
-  test('the four options, in order', () => {
-    expect(careLevelOptionsFor('ground', ORIGINAL)).toEqual(['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo']);
-    expect(careLevelOptionsFor('ground', ORIGINAL).map(t)).toEqual(['ICU', 'Ventilated', 'Tracheostomy', 'ECMO']);
+  test('the options, in order', () => {
+    expect(careLevelOptionsFor('ground', ORIGINAL)).toEqual(['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ward', 'crit_inotropic', 'crit_home']);
+    expect(careLevelOptionsFor('ground', ORIGINAL).map(t)).toEqual(['ICU', 'Ventilated', 'Tracheostomy', 'Ward', 'Inotropic', 'Home']);
     expect(careLevelOptionsFor('ground', ORIGINAL)).toEqual(COMMERCIAL_AIR_CARE_LEVELS);
   });
   test('multi-select and optional (only Private Charter requires one)', () => {
@@ -107,16 +107,14 @@ describe('Required on board: Oxygen only', () => {
   });
   test('asksEquipment', () => {
     expect(asksEquipment('ground', 'equipOxygen')).toBe(true);
-    expect(asksEquipment('ground', 'equipCardiac')).toBe(false);
     expect(asksEquipment('ground', 'equipVentilator')).toBe(false);
-    // Commercial Air is as it was (Oxygen and Cardiac monitor)
-    expect(asksEquipment('commercialair', 'equipCardiac')).toBe(true);
+    // Commercial Air asks Oxygen
+    expect(asksEquipment('commercialair', 'equipOxygen')).toBe(true);
     expect(asksEquipment('commercialair', 'equipVentilator')).toBe(false);
-    for (const field of ['equipOxygen', 'equipCardiac', 'equipVentilator']) expect(asksEquipment('privatecharter', field)).toBe(true);
+    for (const field of ['equipOxygen', 'equipVentilator']) expect(asksEquipment('privatecharter', field)).toBe(true);
   });
   test('the submitted body sends each item only when the service asks it', () => {
     const review = read('app/request/review.js');
-    expect(review).toContain("...(asksEquipment(d.service, 'equipCardiac') ? { equipCardiacMonitor: d.equipCardiac } : {}),");
     expect(review).toContain("...(asksEquipment(d.service, 'equipVentilator') ? { equipVentilator: d.equipVentilator } : {}),");
   });
 });
@@ -142,7 +140,7 @@ describe('Oxygen flow rate', () => {
   });
   test('turning Oxygen off clears the value (the shared Step 2 rule), and Continue is blocked while it is missing', () => {
     const step2 = read('app/request/step2.js');
-    expect(step2).toContain("updateDraft(field === 'equipOxygen' && !on ? { equipOxygen: false, oxygenLpm: '' } : { [field]: on })");
+    expect(step2).toContain("updateDraft(v === 'yes' ? { equipOxygen: true } : { equipOxygen: v === 'no' ? false : null, oxygenLpm: '' })");
     expect(step2).toContain("['oxygenLpm', lpmProblem !== null],");
   });
   test('the flow rate is sent as a number only while Oxygen is on, for Ground too', () => {
@@ -151,10 +149,10 @@ describe('Oxygen flow rate', () => {
 });
 
 describe('swapping the service inside the form', () => {
-  const INITIAL = { service: 'air', mobility: '', equipCardiac: false, equipVentilator: false, care: [] };
-  test('into Ground: mobility, Cardiac monitor and Ventilator typed for another service are not carried in; Oxygen and the patient are kept', () => {
-    const swapped = draftForService({ changingService: true, service: 'privatecharter', mobility: 'bedridden', equipCardiac: true, equipVentilator: true, equipOxygen: true, name: 'Asha', care: ['care_icu'] }, 'ground', INITIAL);
-    expect(swapped).toMatchObject({ service: 'ground', mobility: '', equipCardiac: false, equipVentilator: false, equipOxygen: true, name: 'Asha', care: [] });
+  const INITIAL = { service: 'air', mobility: '', equipVentilator: false, care: [] };
+  test('into Ground: mobility and Ventilator typed for another service are not carried in; Oxygen and the patient are kept', () => {
+    const swapped = draftForService({ changingService: true, service: 'privatecharter', mobility: 'bedridden', equipVentilator: true, equipOxygen: true, name: 'Asha', care: ['care_icu'] }, 'ground', INITIAL);
+    expect(swapped).toMatchObject({ service: 'ground', mobility: '', equipVentilator: false, equipOxygen: true, name: 'Asha', care: [] });
   });
   test('into Ground with Oxygen already on asks for the flow rate', () => {
     expect(oxygenLpmProblem(draftForService({ changingService: true, service: 'privatecharter', equipOxygen: true }, 'ground', INITIAL))).toBe('required');
@@ -169,9 +167,9 @@ describe('the review page for Ground', () => {
   const FILLED = {
     service: 'ground', name: 'Asha Nair', age: '61', gender: 'Female', cc: '+91', phone: '9876543210', country: 'India', location: 'Pune', dest: 'Mumbai', date: '2026-11-20',
     urgency: 'critical_6h', desc: 'Needs monitoring.', care: ['crit_tracheostomy', 'crit_icu'], mobility: 'bedridden', equipOxygen: true, oxygenLpm: '3',
-    equipCardiac: true, equipVentilator: true, files: [{ uri: 'file:///x/a.pdf', name: 'a.pdf', mimeType: 'application/pdf', size: 1000 }],
+    equipVentilator: true, files: [{ uri: 'file:///x/a.pdf', name: 'a.pdf', mimeType: 'application/pdf', size: 1000 }],
   };
-  test('the Medical details: condition, care levels in the order chosen, Oxygen with its flow rate, no mobility, no Cardiac monitor or Ventilator', () => {
+  test('the Medical details: condition, care levels in the order chosen, Oxygen with its flow rate, no mobility or Ventilator', () => {
     const v = reviewView(FILLED, svc, t);
     expect(v.medical.condition).toBe('Needs monitoring.');
     expect(v.medical.care).toEqual(['Tracheostomy', 'ICU']);
@@ -184,16 +182,16 @@ describe('the review page for Ground', () => {
   test('Oxygen off: no equipment row at all', () => {
     expect(reviewView({ ...FILLED, equipOxygen: false }, svc, t).medical.equipment).toBe(null);
   });
-  test('the fields it collects: no mobility, Cardiac monitor or Ventilator; the flow rate is a medical field', () => {
+  test('the fields it collects: no mobility or Ventilator; the flow rate is a medical field', () => {
     const fields = fieldsFor('ground');
-    for (const gone of ['mobility', 'equipCardiac', 'equipVentilator']) expect(fields).not.toHaveProperty(gone);
+    for (const gone of ['mobility', 'equipVentilator']) expect(fields).not.toHaveProperty(gone);
     expect(fields).toMatchObject({ care: 'medical', equipOxygen: 'medical', oxygenLpm: 'medical', urgency: 'medical' });
   });
   test('the other transport services review as before', () => {
     for (const key of ['privatecharter', 'air']) {
       const v = reviewView({ ...FILLED, service: key }, { key, title: 'x' }, t);
       expect(v.medical.mobility).toBe('Bedridden');
-      expect(v.medical.equipment.items).toEqual(['Oxygen', 'Cardiac monitor', 'Ventilator']);
+      expect(v.medical.equipment.items).toEqual(['Oxygen', 'Ventilator']);
     }
   });
 });
@@ -207,9 +205,9 @@ describe('historical Ground requests still read as they were', () => {
   test('new ones (keys) read as the four names', () => {
     expect(careChips('crit_icu,crit_ecmo', t)).toEqual(['ICU', 'ECMO']);
   });
-  test('an older request with Cardiac monitor and Ventilator still lists them, and Oxygen without a flow rate reads plain', () => {
-    expect(equipmentView({ equipOxygen: true, equipOxygenLpm: null, equipCardiacMonitor: true, equipVentilator: true }, t)).toEqual({ items: ['Oxygen', 'Cardiac monitor', 'Ventilator'], none: false });
-    expect(equipmentView({ equipOxygen: true, equipOxygenLpm: 4, equipCardiacMonitor: null, equipVentilator: null }, t)).toEqual({ items: ['Oxygen (4 LPM)'], none: false });
+  test('an older request with a Ventilator still lists it, and Oxygen without a flow rate reads plain', () => {
+    expect(equipmentView({ equipOxygen: true, equipOxygenLpm: null, equipVentilator: true }, t)).toEqual({ items: ['Oxygen', 'Ventilator'], none: false });
+    expect(equipmentView({ equipOxygen: true, equipOxygenLpm: 4, equipVentilator: null }, t)).toEqual({ items: ['Oxygen (4 LPM)'], none: false });
   });
 });
 

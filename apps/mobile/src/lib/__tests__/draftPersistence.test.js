@@ -35,7 +35,7 @@ const nodeCipher = {
 const INITIAL = {
   service: 'air', name: '', age: '', gender: '', location: '', sentRequest: null, uploaded: [], uploadErrors: {}, originCity: null, destCity: null, country: '', countryIso: '', cc: '+91',
   phoneCountry: 'IN', ccEdited: false, phone: '', care: [], airlineMode: '', homeAddress: '', homeCaretakers: [], desc: '', dest: '', date: '', files: [], mobility: '', equipOxygen: false,
-  equipCardiac: false, equipVentilator: false, urgency: '', changingService: false, oxygenLpm: '',
+  equipVentilator: false, urgency: '', changingService: false, oxygenLpm: '',
 };
 
 function rig(start = 1_700_000_000_000) {
@@ -588,7 +588,7 @@ describe('restore validation', () => {
     ['a number where text belongs', { name: 5 }],
     ['text over the length limit', { desc: 'x'.repeat(4001) }],
     ['a care level that is not known', { care: ['made_up'] }],
-    ['two care levels where one is allowed', { care: ['crit_icu', 'crit_ecmo'] }],
+    ['two care levels where one is allowed', { care: ['crit_icu', 'crit_ward'] }],
     ['a city that is not a verified pick', { originCity: { geonameId: 1, name: 'A', label: 'B', countryCode: 'india' } }],
     ['a boolean that is a string', { equipOxygen: 'true' }],
   ])('refuses %s (nothing is repaired)', (_why, bad) => {
@@ -619,7 +619,7 @@ describe('all services are covered', () => {
   const samples = {
     air: { name: 'A', desc: 'd', location: 'Mumbai', dest: 'Delhi' },
     privatecharter: { name: 'A', desc: 'd', location: 'Mumbai', dest: 'Delhi' },
-    commercialair: { name: 'A', airlineMode: 'stretcher', care: ['crit_ecmo'] },
+    commercialair: { name: 'A', airlineMode: 'stretcher', care: ['crit_ward'] },
     ground: { name: 'A', care: ['crit_icu'], oxygenLpm: '6' },
     mortal: { name: 'A', relation: 'Spouse', deathPlace: 'Pune', deathDate: '2026-11-01', transferScope: 'domestic', transportMode: 'ground_transportation' },
     homecare: { name: 'A', homeAddress: '12 Street', homeCaretakers: ['nurse'], homeCareHours: '24_hours', homeCareLevel: 'semi_icu', homeOxygen: 'yes', oxygenLpm: '3' },

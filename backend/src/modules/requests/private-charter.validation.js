@@ -39,7 +39,6 @@ const SPECIFIC_FIELD_MESSAGES = {
   mobility: 'Mobility is no longer accepted for Private Charter requests.',
   urgency: 'Urgency is no longer accepted for Private Charter requests.',
   equipOxygen: 'Send oxygenRequired (and oxygenFlowLpm) instead of equipOxygen.',
-  equipCardiacMonitor: 'On-board equipment is no longer accepted for Private Charter requests.',
   equipVentilator: 'On-board equipment is no longer accepted for Private Charter requests.',
 };
 

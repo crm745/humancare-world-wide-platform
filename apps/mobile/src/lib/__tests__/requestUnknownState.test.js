@@ -530,13 +530,13 @@ describe('9. a 404 after a restart shows the corrected Home message', () => {
     expect(I18N.EN.req_pending_not_found).not.toMatch(/submit again|safely|guarantee|will not be sent twice/i);
   });
   test('it exists, translated, in all six languages; no language lost or changed anything else, and the other not-found text is untouched', () => {
-    for (const lang of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) {
+    for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
       expect(typeof I18N[lang].req_pending_not_found).toBe('string');
       expect(I18N[lang].req_pending_not_found.trim().length).toBeGreaterThan(60);
       if (lang !== 'EN') expect(I18N[lang].req_pending_not_found).not.toBe(I18N.EN.req_pending_not_found);
       expect(I18N[lang].req_status_not_found).toBeDefined();
     }
-    expect(Object.keys(I18N)).toEqual(['EN', 'HI', 'MR', 'GU', 'TE', 'AR']);
+    expect(Object.keys(I18N)).toEqual(['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']);
   });
   test('Home no longer shows the card, so it can neither read nor send anything; the stored key is untouched', () => {
     expect(fs.existsSync(path.join(__dirname, '../../components/home/PendingSubmissionNotice.js'))).toBe(false);

@@ -44,7 +44,7 @@ describe('the eight top-level services, in the approved order', () => {
   test('every title exists in all six languages, and the other five are translated', () => {
     for (const s of HOME_SERVICES) {
       for (const lang of Object.keys(i18n)) expect(i18n[lang][s.title]).toBeTruthy();
-      for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) expect(i18n[lang][s.title]).not.toBe(i18n.EN[s.title]);
+      for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) expect(i18n[lang][s.title]).not.toBe(i18n.EN[s.title]);
     }
   });
 });
@@ -166,7 +166,7 @@ describe('Marine Medical Safety and Medical Value Travel are full services, with
     for (const [key] of NEW) {
       const tile = SERVICE_TILES.find((s) => s.key === key);
       for (const lang of Object.keys(i18n)) { expect(i18n[lang][tile.title]).toBeTruthy(); expect(i18n[lang][tile.sub]).toBeTruthy(); }
-      for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) { expect(i18n[lang][tile.title]).not.toBe(i18n.EN[tile.title]); expect(i18n[lang][tile.sub]).not.toBe(i18n.EN[tile.sub]); }
+      for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) { expect(i18n[lang][tile.title]).not.toBe(i18n.EN[tile.title]); expect(i18n[lang][tile.sub]).not.toBe(i18n.EN[tile.sub]); }
     }
     expect(i18n.EN.svc_marine_sub).toBe('Care at Sea & Evacuation');
     expect(i18n.EN.svc_medvalue_sub).toBe('Treatment Abroad, Arranged');

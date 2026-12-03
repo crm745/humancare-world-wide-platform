@@ -75,7 +75,7 @@ function commentLines(pairs) {
   return lines.length ? lines.join('\n') : '-'; // "-" = the requester gave no details
 }
 
-// "Oxygen, Cardiac monitor" for the equipment asked for on board; nothing when none was.
+// "Oxygen, Ventilator" for the equipment asked for on board; nothing when none was.
 function equipmentOnBoard(request) {
   return EQUIPMENT.filter(([field]) => request[field] === true).map(([, label]) => label).join(', ');
 }

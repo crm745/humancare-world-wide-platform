@@ -212,9 +212,9 @@ describe('translations', () => {
     }
   });
   test('the six languages are all still there, and no language lost or gained anything but the nine keys', () => {
-    expect(Object.keys(I18N)).toEqual(['EN', 'HI', 'MR', 'GU', 'TE', 'AR']);
+    expect(Object.keys(I18N)).toEqual(['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']);
     expect(Object.keys(I18N.EN).length).toBeGreaterThanOrEqual(867); // English only grows; the other five must hold exactly the same keys (translationParity.test.js) // + the 22 request-status keys of Phase 4, its follow-up and its final fix (requestIdempotency.test.js), + the 15 draft keys of Phase 6
-    for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) expect(Object.keys(I18N[lang]).length).toBe(Object.keys(I18N.EN).length);
+    for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) expect(Object.keys(I18N[lang]).length).toBe(Object.keys(I18N.EN).length);
   });
   test('the English texts are exactly the wording that was requested', () => {
     expect(I18N.EN.net_offline).toBe('No internet connection');
@@ -223,7 +223,7 @@ describe('translations', () => {
     expect(I18N.EN.net_restored).toBe('Back online');
   });
   test('the other languages are translated, not copies of English', () => {
-    for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) {
+    for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
       for (const key of NET_KEYS) expect(I18N[lang][key]).not.toBe(I18N.EN[key]);
     }
   });
@@ -237,10 +237,10 @@ describe('translations', () => {
     const KNOWN = {
       EN: ['Try again', "Couldn't refresh. Pull down to try again."],
       HI: ['फिर कोशिश करें', 'रीफ़्रेश नहीं हो सका। फिर कोशिश करने के लिए नीचे खींचें।'],
-      MR: ['पुन्हा प्रयत्न करा', 'रिफ्रेश होऊ शकले नाही. पुन्हा प्रयत्न करण्यासाठी खाली ओढा.'],
-      GU: ['ફરી પ્રયાસ કરો', 'રિફ્રેશ થઈ શક્યું નહીં. ફરી પ્રયાસ કરવા નીચે ખેંચો.'],
-      TE: ['మళ్లీ ప్రయత్నించండి', 'రిఫ్రెష్ కాలేదు. మళ్లీ ప్రయత్నించడానికి కిందికి లాగండి.'],
       AR: ['حاول مرة أخرى', 'تعذر التحديث. اسحب للأسفل للمحاولة مرة أخرى.'],
+      DE: ["Erneut versuchen", "Aktualisierung fehlgeschlagen. Zum erneuten Versuch nach unten ziehen."],
+      JA: ["再試行", "更新できませんでした。下に引いて再試行してください。"],
+      'ZH-CN': ["重试", "无法刷新。请下拉重试。"],
     };
     for (const [lang, [retry, refresh]] of Object.entries(KNOWN)) {
       expect(I18N[lang].sk_try_again).toBe(retry);

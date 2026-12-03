@@ -102,10 +102,11 @@ describe('POST /requests: Commercial Air oxygen flow rate', () => {
 
   it('still takes the other Required-on-board items and the medical report upload', async () => {
     const { token } = await createPatient();
-    const res = await post(token, body('commercialair_wheelchair', { equipOxygen: true, equipOxygenLpm: 3, equipCardiacMonitor: true, equipVentilator: false }));
+    const res = await post(token, body('commercialair_wheelchair', { equipOxygen: true, equipOxygenLpm: 3, equipCardiacMonitor: true, equipVentilator: false })); // an older build still sends it
     expect(res.status).toBe(201);
     // equipVentilator: false (all that older builds send) is tolerated but never stored for Commercial Air
-    expect(res.body.request).toMatchObject({ equipCardiacMonitor: true, equipVentilator: null });
+    expect(res.body.request).toMatchObject({ equipVentilator: null });
+    expect(res.body.request).not.toHaveProperty('equipCardiacMonitor');
     const upload = await request(app)
       .post(`/requests/me/${res.body.request.id}/documents`)
       .set('Authorization', `Bearer ${token}`)

@@ -17,11 +17,11 @@ const base = {
   id: 7, referenceNumber: 'REQ-1066', serviceType: 'Home Healthcare', serviceKey: 'homecare', status: 'submitted',
   patientName: 'Asha Rao', patientAge: 64, patientGender: 'Female', patientContact: '+91 9876543210', country: 'India',
   origin: 'Pune, India', destination: 'Mumbai, India', preferredDate: '2026-11-14T00:00:00.000Z', createdAt: '2026-11-13T09:30:00.000Z',
-  description: 'Needs a nurse', urgency: 'planned', mobility: null, equipOxygen: null, equipCardiacMonitor: null, equipVentilator: null, careLevel: null, case: null,
+  description: 'Needs a nurse', urgency: 'planned', mobility: null, equipOxygen: null, equipVentilator: null, careLevel: null, case: null,
 };
 const charter = {
   ...base, serviceType: 'Private Charter Air Ambulance Service', serviceKey: 'privatecharter', patientGender: 'male', country: 'IN', patientContact: '+919876543210',
-  careLevel: 'care_icu,care_stable', mobility: 'bedridden', equipOxygen: true, equipCardiacMonitor: false, equipVentilator: false, urgency: 'critical_6h',
+  careLevel: 'care_icu,care_stable', mobility: 'bedridden', equipOxygen: true, equipVentilator: false, urgency: 'critical_6h',
   reviewStatus: 'approved',
 };
 const caseOf = (status, stages = []) => ({ id: 3, status, stageEvents: stages.map(([stage, occurredAt]) => ({ stage, occurredAt, note: null })), documents: [] });
@@ -126,12 +126,12 @@ describe('urgency, mobility, equipment, care level', () => {
     expect(V.careChips('care_icu', tHi)).toEqual([i18n.HI.care_icu]);
     expect(V.careChips(null, t)).toEqual([]);
   });
-  test('equipment: a chip for each one that is true; None when all three are false; nothing when none was asked', () => {
-    expect(V.equipmentView({ equipOxygen: true, equipCardiacMonitor: true, equipVentilator: false }, t)).toEqual({ items: ['Oxygen', 'Cardiac monitor'], none: false });
-    expect(V.equipmentView({ equipOxygen: false, equipCardiacMonitor: false, equipVentilator: false }, t)).toEqual({ items: [], none: true });
-    expect(V.equipmentView({ equipOxygen: null, equipCardiacMonitor: null, equipVentilator: null }, t)).toBeNull();
+  test('equipment: a chip for each one that is true; None when both are false; nothing when none was asked', () => {
+    expect(V.equipmentView({ equipOxygen: true, equipVentilator: true }, t)).toEqual({ items: ['Oxygen', 'Ventilator'], none: false });
+    expect(V.equipmentView({ equipOxygen: false, equipVentilator: false }, t)).toEqual({ items: [], none: true });
+    expect(V.equipmentView({ equipOxygen: null, equipVentilator: null }, t)).toBeNull();
     expect(V.equipmentView({}, t)).toBeNull();
-    expect(V.equipmentView({ equipOxygen: true, equipCardiacMonitor: null, equipVentilator: null }, t)).toEqual({ items: ['Oxygen'], none: false });
+    expect(V.equipmentView({ equipOxygen: true, equipVentilator: null }, t)).toEqual({ items: ['Oxygen'], none: false });
   });
 });
 
@@ -290,7 +290,7 @@ describe('the whole screen model', () => {
     expect(view.trip.rows.map((r) => r.value)).toEqual(['14 Nov 2026', 'Wheelchair']);
   });
   test('an older request with no mobility, equipment or urgency still builds', () => {
-    const view = V.detailsView({ ...charter, mobility: null, equipOxygen: null, equipCardiacMonitor: null, equipVentilator: null, urgency: null, careLevel: null, description: null }, t);
+    const view = V.detailsView({ ...charter, mobility: null, equipOxygen: null, equipVentilator: null, urgency: null, careLevel: null, description: null }, t);
     expect(view.medical).toMatchObject({ urgency: null, condition: '', care: [], mobility: '', equipment: null });
   });
   test('long text is passed through whole', () => {

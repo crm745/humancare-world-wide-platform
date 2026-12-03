@@ -201,7 +201,7 @@ describe('the splash tagline: 16 / 23, 28 under the logo, 44 above the loading l
   });
   test('"Humancare World Wide" is joined with non-breaking spaces, in the English line and in every language', () => {
     expect(keepBrandTogether('Through Humancare World Wide')).toBe('Through Humancare\u00A0World\u00A0Wide');
-    for (const lang of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) {
+    for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
       const out = keepBrandTogether(I18N[lang].splash_tagline);
       expect({ lang, kept: out.includes('Humancare\u00A0World\u00A0Wide'), split: /Humancare World Wide/.test(out) }).toEqual({ lang, kept: true, split: false });
     }

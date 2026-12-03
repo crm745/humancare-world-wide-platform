@@ -101,7 +101,7 @@ export function MarineStep1() {
 
       <Anchor id="location">
         <CityField
-          required label={marineText(t, 'marine_origin')} testID="origin-city" structured={false}
+          required label={marineText(t, 'marine_origin')} testID="origin-city" structured={false} localized
           value={draft.location} city={draft.originCity}
           countryIso={draft.countryIso} countryName={draft.country} restrictToCountry
           onChangeText={(location) => updateDraft({ location, originCity: null })}
@@ -112,7 +112,7 @@ export function MarineStep1() {
 
       <Anchor id="dest">
         <CityField
-          required label={marineText(t, 'marine_destination')} testID="destination-city" structured={false}
+          required label={marineText(t, 'marine_destination')} testID="destination-city" structured={false} localized
           value={draft.dest} city={draft.destCity}
           // A Domestic destination is held to the selected country (only its cities are suggested); an International one may be anywhere else.
           {...(draft.serviceScope === 'domestic' ? { countryIso: draft.countryIso, countryName: draft.country, restrictToCountry: true } : {})}

@@ -14,8 +14,8 @@ const i18n = JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/i18n.js
 const read = (rel) => fs.readFileSync(path.join(__dirname, '../..', rel), 'utf8').replace(/\r\n/g, '\n');
 // The source without its comments: the checks are about what the code does, not what its comments say.
 const code = (rel) => read(rel).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
-const OTHERS = ['HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
+const OTHERS = ['HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 
 describe('Profile: About HumanCare, Delete account, Log out', () => {
   const profile = code('app/(tabs)/profile.js');

@@ -70,21 +70,21 @@ const stored = () => mockStore.rows[mockStore.rows.length - 1];
 describe('a structured Marine request through the controller', () => {
   test('is saved in the existing columns, with a Case, and the response carries only what a phone may see', async () => {
     const day = inDays(9);
-    const r = await post(marine({ preferredDate: day, utcOffsetMinutes: 0, careLevel: 'crit_icu,crit_ecmo', equipOxygen: true, equipOxygenLpm: 4, medicalHistory: 'Chest pain since 04:00.' }));
+    const r = await post(marine({ preferredDate: day, utcOffsetMinutes: 0, careLevel: 'crit_icu,crit_ward', equipOxygen: true, equipOxygenLpm: 4, medicalHistory: 'Chest pain since 04:00.' }));
     expect(r.status).toBe(201);
     expect(mockStore.rows).toHaveLength(1);
     expect(stored()).toMatchObject({
       userId: 7, serviceType: 'Marine Medical Safety', serviceKey: 'marine', transferScope: 'international', patientName: 'Asha Nair', patientAge: 61, patientGender: 'Female',
       country: 'India', patientContact: '+919876543210', origin: mockCities[1].label, patientLocation: mockCities[1].label, destination: mockCities[3].label,
       originGeonameId: 1, originCityName: 'Mumbai', originCountryCode: 'IN', originTimezone: 'Asia/Kolkata', destinationGeonameId: 3, destinationCityName: 'Dubai', destinationCountryCode: 'AE',
-      careLevel: 'crit_icu,crit_ecmo', equipOxygen: true, equipOxygenLpm: 4, urgency: null, mobility: null, equipCardiacMonitor: null, equipVentilator: null,
+      careLevel: 'crit_icu,crit_ward', equipOxygen: true, equipOxygenLpm: 4, urgency: null, mobility: null, equipVentilator: null,
       description: 'Marine Medical Safety v1 (history 23)\nMedical History:\nChest pain since 04:00.', status: 'submitted', referenceNumber: 'REQ-1100',
     });
     expect(stored().preferredDate.toISOString().slice(0, 10)).toBe(day);
     expect(mockStore.cases).toHaveLength(1);
     expect(mockStore.cases[0]).toMatchObject({ serviceRequestId: stored().id, serviceType: 'Marine Medical Safety', origin: mockCities[1].label, destination: mockCities[3].label, country: 'India' });
     expect(mockStore.cases[0]).not.toHaveProperty('urgency'); // no urgency was given: the Case keeps its own default
-    expect(r.body.request).toMatchObject({ transferScope: 'international', careLevel: 'crit_icu,crit_ecmo', equipOxygen: true, equipOxygenLpm: 4, urgency: null, originCityName: 'Mumbai', destinationCountryCode: 'AE' });
+    expect(r.body.request).toMatchObject({ transferScope: 'international', careLevel: 'crit_icu,crit_ward', equipOxygen: true, equipOxygenLpm: 4, urgency: null, originCityName: 'Mumbai', destinationCountryCode: 'AE' });
     for (const hidden of ['originGeonameId', 'destinationGeonameId', 'originTimezone', 'userId', 'bitrixLeadId']) expect(r.body.request).not.toHaveProperty(hidden);
   });
 
@@ -191,8 +191,8 @@ describe('Critical Level: optional, several allowed, stored in care_level', () =
     ['an empty text', { careLevel: '' }, null],
     ['an empty list', { careLevel: [] }, null],
     ['one key', { careLevel: 'crit_ventilated' }, 'crit_ventilated'],
-    ['two keys as text', { careLevel: 'crit_icu,crit_ecmo' }, 'crit_icu,crit_ecmo'],
-    ['all four as a list, in the order chosen', { careLevel: ['crit_tracheostomy', 'crit_icu', 'crit_ecmo', 'crit_ventilated'] }, 'crit_tracheostomy,crit_icu,crit_ecmo,crit_ventilated'],
+    ['two keys as text', { careLevel: 'crit_icu,crit_ward' }, 'crit_icu,crit_ward'],
+    ['all four as a list, in the order chosen', { careLevel: ['crit_tracheostomy', 'crit_icu', 'crit_ward', 'crit_ventilated'] }, 'crit_tracheostomy,crit_icu,crit_ward,crit_ventilated'],
   ])('%s -> care_level %p', async (_n, extra, expected) => {
     const r = await post(marine(extra));
     expect(r.status).toBe(201);

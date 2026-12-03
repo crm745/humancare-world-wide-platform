@@ -19,12 +19,12 @@
 // A value that is not a string (null, undefined) is returned as it is.
 
 const {
-  CARE_LEVEL_KEYS, CARE_LEVEL_LEGACY_LABELS, CARE_LEVEL_LABEL_EN, COMMERCIAL_AIR_CARE_LEVEL_KEYS, COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN,
+  CARE_LEVEL_KEYS, CARE_LEVEL_LEGACY_LABELS, CARE_LEVEL_LABEL_EN, COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN,
 } = require('../constants/request.constants');
 
-// Commercial Air's own four keys (ICU, Ventilated, Tracheostomy, ECMO) read the same way as the original ones. Private Charter and
+// The critical level keys (including ECMO, which older requests hold) read the same way as the original ones. Private Charter and
 // older requests never hold them, so what they show does not change.
-const KNOWN_KEYS = [...CARE_LEVEL_KEYS, ...COMMERCIAL_AIR_CARE_LEVEL_KEYS];
+const KNOWN_KEYS = [...CARE_LEVEL_KEYS, ...Object.keys(COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN)];
 const LABEL_EN = { ...CARE_LEVEL_LABEL_EN, ...COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN };
 
 const LABEL_TO_KEY = new Map(

@@ -18,7 +18,7 @@
 //   destinationCity   { geonameId } (picked) or { text } (typed city or port)                  -> destination (+ the destination_* columns for a picked city)
 //   preferredDate     optional "YYYY-MM-DD", today or later by the PATIENT's own calendar (utcOffsetMinutes, minutes east of UTC) -> preferred_date (the Date of Service)
 //   utcOffsetMinutes  required with preferredDate; never stored
-//   careLevel         optional Critical Level: one or more of crit_icu, crit_ventilated, crit_tracheostomy, crit_ecmo (a comma-separated text, or a list), each once,
+//   careLevel         optional Critical Level: one or more of crit_icu, crit_ventilated, crit_tracheostomy, crit_ward, crit_inotropic, crit_home (a comma-separated text, or a list), each once,
 //                     stored in the order chosen as a comma-separated text                     -> care_level
 //   equipOxygen       optional three-state: absent or null = not answered (stored NULL), true = Yes, false = No   -> equip_oxygen
 //   equipOxygenLpm    required when equipOxygen is true (a number, > 0 and <= 15, one decimal); refused otherwise -> equip_oxygen_lpm (NULL for No and for not answered)
@@ -29,10 +29,10 @@
 // can trust and none is invented for it: it is kept EXACTLY as typed, every GeoNames column stays NULL (that is how an unverified location is recognised), and the
 // rules are not claimed for it.
 //
-// Never accepted (a clear 400 each, like every field this format does not carry): urgency, mobility, cardiac monitor, ventilator equipment, emergency contact,
+// Never accepted (a clear 400 each, like every field this format does not carry): urgency, mobility, ventilator equipment, emergency contact,
 // vessel or ship name, GPS coordinates, and the generic description / origin / destination / patientLocation / transferScope fields (the structured format has its own:
 // medicalHistory, originCity, destinationCity, serviceScope). createRequest itself needs only serviceType and serviceKey from the client besides these, and both are
-// allowed. Urgency, mobility and the two equipment flags are stored NULL.
+// allowed. Urgency, mobility and the equipment flags are stored NULL.
 //
 // The description is composed HERE, in a versioned, length-framed format, so patient text can never be mistaken for system text and is never searched for markers.
 // The scope is NOT repeated in it (it is in transfer_scope). The header is ALWAYS written, with or without a Medical History:
@@ -202,7 +202,7 @@ function cityRefOf(raw) {
 }
 
 // The Critical Level the body names, as the canonical stored text, or { error }, or { value: null } for no selection. Absent, null, an empty text and an empty list
-// are all "no selection" (valid). A text is comma-separated ("crit_icu,crit_ecmo"); a list holds the keys. The shared rule decides what is acceptable: only the four
+// are all "no selection" (valid). A text is comma-separated ("crit_icu,crit_ward"); a list holds the keys. The shared rule decides what is acceptable: only the offered
 // keys, each at most once. The order chosen is kept.
 function criticalLevelOf(raw) {
   if (missing(raw)) return { value: null };

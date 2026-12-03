@@ -14,7 +14,7 @@ const { buildTrackingDetails } = require('../trackingDetailsView');
 const SHARED = require('./fixtures/fiveStageCases.json').cases;
 
 const I18N = JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/i18n.json'), 'utf8'));
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 const tIn = (lang) => (key, values) => {
   const text = (I18N[lang] && I18N[lang][key]) || I18N.EN[key] || key;
   return values ? text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, n) => (values[n] == null ? '' : String(values[n]))) : text;

@@ -46,13 +46,15 @@ function GenericStep2() {
   const charter = isPrivateCharter(draft.service);
   const mobility = mobilityList(draft.mobility);
   const mortal = isMortal(draft.service);
-  // Commercial Air only: Oxygen under "Required on board" asks for its flow rate (LPM), mandatory while Oxygen is on.
+  // Commercial Air only: Oxygen "Yes" asks for its flow rate (LPM), mandatory while it is Yes.
   const lpmProblem = oxygenLpmProblem(draft);
   const askLpm = needsOxygenRate(draft.service) && draft.equipOxygen;
   // Commercial Air: Travel type is asked here (it was on Step 1), and Patient mobility is not asked.
   const askTravel = needsTravelType(draft.service);
   const askMobility = asksPatientMobility(draft.service);
   const equipment = equipmentOptionsFor(draft.service, EQUIPMENT_OPTIONS);
+  // What is left as switches under "Required on board" (the Ventilator): Oxygen is its own Yes / No question.
+  const onBoard = equipment.filter(([field]) => field !== 'equipOxygen');
   const [attempted, setAttempted] = useState(false);
   // Ground Ambulance: the description is its mandatory "Present medical issue" (every other service keeps "Condition & diagnosis", optional).
   const ground = isGroundService(draft.service);
@@ -68,6 +70,7 @@ function GenericStep2() {
     ['desc', presentIssueMissing(draft)],
     ['travel', askTravel && !draft.airlineMode],
     ['mobility', askMobility && !singleChoice(mobility)],
+    ['equipment', transport && typeof draft.equipOxygen !== 'boolean'],
     ['oxygenLpm', lpmProblem !== null],
     ['files', needsDocument(draft)],
     ['urgency', !draft.urgency],
@@ -163,13 +166,26 @@ function GenericStep2() {
 
       {transport && !charter && (
         <Anchor id="equipment">
-          <FieldHeader title={t('req_on_board')} />
-          <View className="rounded-2xl border border-line bg-white px-4">
-            {equipment.map(([field, , labelKey], i) => (
-              <SwitchRow key={field} label={t(labelKey)} value={draft[field]} onChange={(on) => updateDraft(field === 'equipOxygen' && !on ? { equipOxygen: false, oxygenLpm: '' } : { [field]: on })} last={i === equipment.length - 1} />
-            ))}
-          </View>
-          <FieldError>{serverError('equipOxygen') || serverError('equipCardiacMonitor') || serverError('equipVentilator')}</FieldError>
+          {/* Oxygen is asked as on Private Charter: Yes or No, which the person must answer. */}
+          <FieldHeader title={t('req_oxygen_required')} required />
+          <ChoiceChips
+            columns={2} label={t('req_oxygen_required')} value={draft.equipOxygen === true ? 'yes' : draft.equipOxygen === false ? 'no' : ''}
+            // Choosing No hides the flow rate and forgets what was typed, so it can never be sent with "No".
+            onChange={(v) => updateDraft(v === 'yes' ? { equipOxygen: true } : { equipOxygen: v === 'no' ? false : null, oxygenLpm: '' })}
+            options={[{ value: 'yes', label: t('req_yes') }, { value: 'no', label: t('req_no') }]}
+          />
+          <FieldError>{attempted && typeof draft.equipOxygen !== 'boolean' ? t('req_required') : serverError('equipOxygen')}</FieldError>
+          {onBoard.length > 0 && (
+            <View className="mt-3">
+              <FieldHeader title={t('req_on_board')} />
+              <View className="rounded-2xl border border-line bg-white px-4">
+                {onBoard.map(([field, , labelKey], i) => (
+                  <SwitchRow key={field} label={t(labelKey)} value={draft[field]} onChange={(on) => updateDraft({ [field]: on })} last={i === onBoard.length - 1} />
+                ))}
+              </View>
+              <FieldError>{serverError('equipVentilator')}</FieldError>
+            </View>
+          )}
         </Anchor>
       )}
 

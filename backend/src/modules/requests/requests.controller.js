@@ -83,13 +83,12 @@ function groundIssueError(body) {
   return 'description (the Present Medical Issue) is required for Ground Ambulance requests';
 }
 
-// Commercial Air's Required on board is Oxygen and Cardiac monitor. The Ventilator is the care level "Ventilated", so a new Commercial Air
+// Commercial Air's Required on board is Oxygen. The Ventilator is the care level "Ventilated", so a new Commercial Air
 // request cannot ask for it as equipment. (false is tolerated, as older app builds always sent it; it is not stored.)
 function onBoardEquipmentError(body) {
   if (isGroundKey(body.serviceKey)) {
-    // Ground Ambulance: Required on board is Oxygen only. Cardiac monitor and Ventilator (a care level) are refused when asked for; false is tolerated
+    // Ground Ambulance: Required on board is Oxygen only. A Ventilator (a care level) is refused when asked for; false is tolerated
     // (older builds always sent it) and is not stored.
-    if (body.equipCardiacMonitor === true) return 'equipCardiacMonitor is not accepted for Ground Ambulance requests (Required on board is Oxygen only)';
     if (body.equipVentilator === true) return 'equipVentilator is not accepted for Ground Ambulance requests (Ventilated is a care level)';
     return null;
   }
@@ -99,7 +98,7 @@ function onBoardEquipmentError(body) {
     : null;
 }
 
-// Commercial Air and Ground Ambulance have their own care levels (ICU, Ventilated, Tracheostomy, ECMO), checked on the server. Every other
+// Commercial Air and Ground Ambulance have their own care levels (ICU, Ventilated, Tracheostomy, Ward, Inotropic, Home), checked on the server. Every other
 // service keeps its careLevel exactly as before; Private Charter never gets here (its own validator, above, is untouched).
 function criticalLevelCareError(body) {
   if (!usesCriticalLevelPage(body.serviceKey) || !present(body.careLevel)) return null;

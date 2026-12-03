@@ -47,7 +47,7 @@ function toDeal(over) {
 describe('from the app request to the Deal payload', () => {
   test('several care levels, several mobility options and equipment all arrive as arrays of the right option ids', () => {
     const { row, payload } = toDeal({ careLevel: ['care_stable', 'care_icu'], mobility: ['walking', 'bedridden'], equipOxygen: true, equipCardiacMonitor: false, equipVentilator: true, urgency: 'critical_6h' });
-    expect(row).toMatchObject({ careLevel: 'care_icu,care_stable', mobility: 'bedridden,walking', equipOxygen: true, equipCardiacMonitor: false, equipVentilator: true });
+    expect(row).toMatchObject({ careLevel: 'care_icu,care_stable', mobility: 'bedridden,walking', equipOxygen: true, equipVentilator: true });
     expect(payload).toMatchObject({
       UF_CRM_1794548015097: [5880, 5882],
       UF_CRM_1794830631: [6012, 6016],
