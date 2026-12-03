@@ -12,6 +12,8 @@
 // VERSIONING (quotation-versioning.js, decided under the Case row lock with the head version re-read inside the transaction):
 //   no version yet -> draft v1 | head unpublished (draft/confirmed) and changed -> that version is updated in place
 //   head published/accepted/rejected/withdrawn/superseded and changed -> a NEW draft version | identical content -> nothing.
+//   EXCEPT a Commercial Case (Stretcher, Wheelchair) with an accepted quotation or an invoice: no version is written at all (commercialProtection(),
+//   checked right after the Case lock); the event completes with the protection code and an audit row. Private Charter is not affected.
 //
 // RETRIES: a read or storage problem that may pass is retried with a growing delay, up to MAX_ATTEMPTS, then the event fails with an
 // audit row and an [ALERT] line. A definitive problem (not a PDF, too large, the Deal is not this Case's) fails at once. A corrected
@@ -37,6 +39,7 @@ const { parseQuotationMoney } = require('./quotation-money');
 const { contentFingerprint, decideVersion } = require('./quotation-versioning');
 const { readQuotationSignature, sameAsHead, quotationFieldsForProfile, NO_FILE } = require('./quotation-outbox');
 const { createQuotationStorage, keyFor } = require('./quotation-storage');
+const { commercialProtection } = require('../quotations/commercial-quotation-protection');
 
 const LEASE_SECONDS = 120;
 const MAX_ATTEMPTS = 8;
@@ -118,6 +121,17 @@ async function writeVersion(ctx, claim, link, caseRecord, content) {
   let stagedUnused = false;
   const result = await ctx.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM cases WHERE id = ${caseRecord.id} FOR UPDATE`; // serialises every quotation writer of this Case
+    // A Commercial Case whose quotation was accepted, or that has an invoice, takes no new or changed version. Decided under the same lock as the write.
+    if (isCommercialDealKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey)) {
+      const protectedBy = await commercialProtection(tx, caseRecord.id);
+      if (protectedBy) {
+        const done = await ctx.store.writeResult(tx, claim, { status: 'completed', lastError: protectedBy.code });
+        if (done !== 1) throw new LeaseLostError();
+        await appendAuditLog(tx, eventAudit('quotation.sync_blocked_by_protection', claim, caseRecord, protectedBy.code));
+        stagedUnused = true; // the newly staged file is removed below unless some version refers to it
+        return { outcome: 'protected', code: protectedBy.code };
+      }
+    }
     const written = await ctx.store.writeResult(tx, claim, { status: 'completed', lastError: null });
     if (written !== 1) throw new LeaseLostError();
     const head = await tx.caseQuotation.findFirst({ where: { caseId: caseRecord.id }, orderBy: { versionNumber: 'desc' } });
