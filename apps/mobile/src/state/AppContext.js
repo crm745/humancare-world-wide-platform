@@ -68,6 +68,9 @@ export const INITIAL_DRAFT = {
   homeCareLevel: '', // 'full_icu' | 'semi_icu' | ''
   homeOxygen: '', // 'yes' | 'no' | '' (not answered)
   relation: '', // the requester's relation to the deceased
+  patientRelationship: '', // Relationship to Patient (Ground, Tele, Home, MVT, Marine only): one of lib/patientRelationship.js PATIENT_RELATIONSHIPS, or ''
+  destCountry: '', // Destination Country (Ground, MVT, Marine only): the country's name,
+  destCountryIso: '', // and its ISO code (lib/destinationCountry.js)
   deathPlace: '',
   deathDate: '', // YYYY-MM-DD
   desc: '', // "Condition & diagnosis" ("Details" for Mortal Remains); saved as the request's description

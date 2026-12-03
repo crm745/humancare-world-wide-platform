@@ -18,7 +18,7 @@ const t = (key, values) => {
 
 // A full draft, with a recognisable value in every field.
 const FULL = {
-  service: 'air', name: 'Ananya Sharma', age: '34', gender: 'Female', cc: '+91', phone: '9876543210', country: 'India',
+  service: 'air', name: 'Ananya Sharma', age: '34', gender: 'Female', patientRelationship: 'Self', destCountry: 'United Arab Emirates', destCountryIso: 'AE', cc: '+91', phone: '9876543210', country: 'India',
   location: 'City General Hospital, Andheri West, Mumbai, Maharashtra, India', dest: 'Sunrise Heart Institute, Baner, Pune, Maharashtra, India',
   date: '2026-11-15', urgency: 'urgent_24h', desc: 'Post-operative cardiac patient needing monitoring during the transfer.',
   care: ['care_stable'], mobility: 'wheelchair', equipOxygen: true, oxygenLpm: '4', equipVentilator: false,
@@ -113,7 +113,7 @@ describe('empty fields and empty sections are hidden', () => {
     expect(reviewView({ ...base, age: '0' }, svc('ground'), t).patient.fields.find((f) => f.key === 'age')).toMatchObject({ value: '0' });
   });
   test('a whole section is hidden when everything in it is empty', () => {
-    const v = reviewView({ ...base, location: '', dest: '', date: '', urgency: '', desc: '', care: [], mobility: '', equipOxygen: false }, svc('ground'), t);
+    const v = reviewView({ ...base, location: '', dest: '', destCountry: '', destCountryIso: '', date: '', urgency: '', desc: '', care: [], mobility: '', equipOxygen: false }, svc('ground'), t);
     expect(v.show.trip).toBe(false);
     expect(v.show.medical).toBe(false);
     expect(v.show.documents).toBe(false);
@@ -212,6 +212,8 @@ describe('every service shows every field its form collects', () => {
     transferScope: (v) => v.patient.fields.some((f) => f.key === 'scope' && f.value === 'Domestic'),
     transportMode: (v) => v.patient.fields.some((f) => f.key === 'mode' && f.value === 'Private Charter'),
     relation: (v) => v.patient.fields.some((f) => f.key === 'relation'),
+    patientRelationship: (v) => v.patient.fields.some((f) => f.key === 'relationship' && f.value === 'Self'),
+    destCountry: (v) => v.trip.rows.some((r) => r.key === 'destinationCountry' && r.value === 'United Arab Emirates'),
     deathPlace: (v) => v.patient.fields.some((f) => f.key === 'deathPlace' && f.value === FULL.deathPlace),
     deathDate: (v) => v.patient.fields.some((f) => f.key === 'deathDate' && f.value === '01 Oct 2026'),
     // Corporate Medical Solutions: the company and the employee count are patient details; the programmes and the two requirements are medical ones
@@ -245,7 +247,7 @@ describe('every service shows every field its form collects', () => {
     const ground = reviewView(FULL, svc('ground'), t);
     expect(ground.medical.criticalLevel).toBe('');
     expect(ground.medical.oxygen).toBe('');
-    expect(ground.trip.rows.map((r) => r.key)).toEqual(['date']);
+    expect(ground.trip.rows.map((r) => r.key)).toEqual(['destinationCountry', 'date']); // Ground Ambulance also shows its Destination Country (FULL carries one)
   });
 
   test('a field of another service is not drawn (no care level on a hospital request, no death fields on an ambulance)', () => {
@@ -354,7 +356,10 @@ describe('Edit and Change go to the right step; Submit is unchanged', () => {
     // Re-recorded for the merge of the notification / Private Charter redesign branch with the login-frontend branch: the only change to this block is the generic body's `mobility` line, which keeps the
     // draft's list shape (singleChoice(mobilityList(d.mobility)): at most one key is sent) next to Commercial Air's and Ground's no-mobility rule (asksPatientMobility).
     // Re-recorded for the removal of the Cardiac monitor item: the only change to this block is that the generic body's line for it is gone (cardiacMonitorRemoved.test.js).
-    expect(crypto.createHash('sha256').update(review.slice(a, b)).digest('hex')).toBe('5a994531563abadc4da382187b2313c8ef91bf880c7dd9df232a23d605983725');
+    // Re-recorded for Relationship to Patient (Phase 2): one line in the generic body, `...(isGroundService(d.service) ? patientRelationshipPayload(d) : {})`, right after `patientGender`
+    // (checked in patientRelationship.test.js). Re-recorded for Destination Country: one line in the generic body, `...(isGroundService(d.service) ? destinationCountryPayload(d, 'ground') : {})`,
+    // right after `country`. Private Charter, Commercial Airline and every other service's body and branch are otherwise untouched.
+    expect(crypto.createHash('sha256').update(review.slice(a, b)).digest('hex')).toBe('780eb2b1ad3ec6d51f0e8cacafdec94e35e504764f5078a223d9316c9f1fb46d');
   });
   test('the payload bodies are still there', () => {
     expect(review).toContain('buildPrivateCharterPayload(charterDraft)');

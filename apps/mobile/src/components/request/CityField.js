@@ -32,7 +32,7 @@ import { COLORS } from '../../theme/colors';
 // The "problem" kept while offline: it makes the field try again when the connection returns, and is never shown.
 const QUIET_OFFLINE = Object.freeze({ kind: 'network', retry: true, message: '' });
 
-export default function CityField({ label, required, value = '', city = null, onChangeText, onSelect, error, testID, structured = false, countryIso = '', countryName = '', restrictToCountry = false, onManual, localized = false }) {
+export default function CityField({ label, required, value = '', city = null, onChangeText, onSelect, error, testID, structured = false, countryIso = '', countryName = '', restrictToCountry = false, onManual, localized = false, placeholderKey = 'ph_city_country' }) {
   const { t } = useApp();
   const { isOffline } = useNetwork();
   // Offline (or when the search cannot reach the server) the person just types: no search is made and nothing is shown about it. The field is a normal text field; the form says what it needs
@@ -153,7 +153,7 @@ export default function CityField({ label, required, value = '', city = null, on
       <FieldLabel required={required}>{label}</FieldLabel>
       <Input
         value={value} onChangeText={onType} onFocus={onFocus} onBlur={onBlur}
-        placeholder={t('ph_city_country')} autoCorrect={false} autoCapitalize="words" maxLength={80}
+        placeholder={t(placeholderKey)} autoCorrect={false} autoCapitalize="words" maxLength={80}
         accessibilityLabel={label} autoComplete="off"
       />
       {error ? <Text className="mt-1 text-[12px] text-danger">{error}</Text> : null}

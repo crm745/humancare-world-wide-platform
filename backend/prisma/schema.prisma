@@ -563,6 +563,9 @@ model ServiceRequest {
   patientName       String   @map("patient_name")
   patientAge        Int?     @map("patient_age")
   patientGender     String?  @map("patient_gender")
+  // Who the person asking is, to the patient: Self, Father, Mother, Brother, Sister, Spouse, Son, Daughter, Friend or Other (validated by the API). Optional: only Ground Ambulance,
+  // Teleconsultation, Home Healthcare, Medical Value Travel and Marine Medical Safety requests ask for it; NULL on every other service and on requests made before this column.
+  patientRelationship String? @db.VarChar(32) @map("patient_relationship")
   patientLocation   String?  @map("patient_location")
   patientContact    String?  @map("patient_contact")
   // VARCHAR(2000): a Corporate Medical Solutions request keeps the company's complete Office Address here (up to 2,000 characters, never cut). Every other service
@@ -570,6 +573,8 @@ model ServiceRequest {
   origin            String   @db.VarChar(2000)
   destination       String
   country           String?
+  // The country the trip goes TO (Ground Ambulance, Medical Value Travel, Marine Medical Safety only): its display name, as country holds the origin country. NULL on every other service and before this column.
+  destinationCountry String? @map("destination_country")
   // A calendar day, no time of day (SQL DATE). Written as a "YYYY-MM-DD" date at 00:00 UTC, which
   // Prisma stores as exactly that day and reads back as 00:00 UTC of it: never shifted by a timezone.
   preferredDate     DateTime? @map("preferred_date") @db.Date

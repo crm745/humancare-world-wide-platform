@@ -1,5 +1,6 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { isValidMobileNumber, isValidName } from './validators';
+import { patientRelationshipPayload, patientRelationshipProblem } from './patientRelationship';
 
 // Pure rules of the Teleconsultation request (no React, no native modules), kept apart so they can be unit-tested: which options exist, what is
 // valid, the date the visit can be asked for, what is sent, and how an older request is told from a new one.
@@ -72,6 +73,7 @@ export function teleStep1Problems(d) {
     ['scope', asksScope(d) && !TELE_SCOPES.includes(d.teleScope)],
     ['name', !isValidName(d.name)],
     ['age', !isValidTeleAge(d.age) || !d.gender],
+    ['patientRelationship', patientRelationshipProblem(d)],
     ['country', !d.country],
     ['phone', !isValidMobileNumber(d.phone, d.cc)],
     ['address', !String(d.address || '').trim() || codePointLength(d.address) > ADDRESS_MAX],
@@ -112,6 +114,7 @@ export function buildTelePayload(draft, now = new Date()) {
     patientName: d.name,
     patientAge: Number(String(d.age).trim()),
     patientGender: d.gender,
+    ...patientRelationshipPayload(d),
     country: d.country,
     patientContact: contactNumber(d.cc, d.phone),
     currentAddress: d.address,

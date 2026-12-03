@@ -41,7 +41,7 @@ const REPO = path.join(__dirname, '..', '..', '..');
 const MOBILE = path.join(REPO, 'apps', 'mobile', 'src');
 const SERVER_KEYS = JSON.parse(fs.readFileSync(path.join(MOBILE, 'data', 'serverErrorKeys.json'), 'utf8'));
 const I18N = JSON.parse(fs.readFileSync(path.join(MOBILE, 'data', 'i18n.json'), 'utf8'));
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']; // SDK 58's six supported languages
 
 describe('classifyMessage: the code is picked from the SHAPE of the message', () => {
   const CASES = [

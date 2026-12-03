@@ -213,7 +213,7 @@ describe('the splash tagline: 16 / 23, 28 under the logo, 44 above the loading l
   test('the boot screen and the browser boot splash keep the same room, so the logo does not move when the splash appears', () => {
     expect(read('components/BootScreen.js')).toContain('const TAGLINE_SPACE = 118;');
     const html = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'public', 'index.html'), 'utf8');
-    expect(html).toContain('margin-top: 28px; padding: 0 24px; text-align: center; font: 16px/23px');
+    expect(html).toContain('margin-top: 28px; padding: 0 24px; text-align: center; color: #0D2340; font: 16px/23px');
     expect(html).toContain('height: 3px; margin-top: 44px');
   });
 });

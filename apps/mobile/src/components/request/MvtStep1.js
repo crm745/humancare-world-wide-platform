@@ -14,6 +14,8 @@ import {
 import { CountryPicker } from '../NationalityPhone';
 import CityField from './CityField';
 import { Anchor, RequestFrame } from './RequestFrame';
+import { PatientRelationshipField } from './PatientRelationshipField';
+import { DestinationCountryField } from './DestinationCountryField';
 import { Field, FieldLabel, Input, Text } from '../ui';
 import { Select } from '../widgets';
 
@@ -84,10 +86,12 @@ export function MvtStep1() {
         </View>
       </Anchor>
 
+      <PatientRelationshipField attempted={attempted} />
+
       <Anchor id="country">
-        <FieldLabel required>{t('field_country')}</FieldLabel>
+        <FieldLabel required>{t('field_origin_country')}</FieldLabel>
         <Pressable
-          onPress={() => setPicking('country')} accessibilityRole="button" accessibilityLabel={`${t('field_country')}, ${countryDisplay(draft.countryIso, draft.country) || t('ph_select_country')}`}
+          onPress={() => setPicking('country')} accessibilityRole="button" accessibilityLabel={`${t('field_origin_country')}, ${countryDisplay(draft.countryIso, draft.country) || t('ph_select_country')}`}
           className="min-h-[48px] flex-row items-center justify-between gap-2 rounded-[10px] border-[1.5px] border-field bg-input px-3 py-3 active:opacity-80"
         >
           <Text className={`flex-1 text-[15px] ${draft.country ? '' : 'text-faint'}`} numberOfLines={1}>{countryDisplay(draft.countryIso, draft.country) || t('ph_select_country')}</Text>
@@ -114,7 +118,7 @@ export function MvtStep1() {
 
       <Anchor id="location">
         <CityField
-          required label={mvtText(t, 'mvt_current_city')} testID="origin-city" structured={false} localized
+          required label={mvtText(t, 'mvt_current_city')} testID="origin-city" structured={false} localized placeholderKey="ph_city"
           value={draft.location} city={draft.originCity}
           countryIso={draft.countryIso} countryName={draft.country} restrictToCountry
           onChangeText={(location) => updateDraft({ location, originCity: null })}
@@ -123,9 +127,11 @@ export function MvtStep1() {
         />
       </Anchor>
 
+      <DestinationCountryField attempted={attempted} />
+
       <Anchor id="dest">
         <CityField
-          required label={mvtText(t, 'mvt_destination_city')} testID="destination-city" structured={false} localized
+          required label={t('field_destination_location')} testID="destination-city" structured={false} localized placeholderKey="ph_city"
           value={draft.dest} city={draft.destCity}
           // A Domestic destination is held to the selected country (only its cities are suggested); an International one may be anywhere else.
           {...(draft.treatmentScope === 'domestic' ? { countryIso: draft.countryIso, countryName: draft.country, restrictToCountry: true } : {})}
@@ -136,7 +142,7 @@ export function MvtStep1() {
       </Anchor>
 
       <CountryPicker
-        visible={picking === 'country'} title={t('field_country')} selected={draft.countryIso}
+        visible={picking === 'country'} title={t('field_origin_country')} selected={draft.countryIso}
         onPick={(code) => { setPicking(null); updateDraft(pickRequestCountry(draft, code)); }} onClose={() => setPicking(null)}
       />
       <CountryPicker

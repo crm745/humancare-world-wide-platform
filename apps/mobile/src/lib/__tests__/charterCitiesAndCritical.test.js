@@ -54,7 +54,7 @@ describe('Origin City / Destination City labels', () => {
     expect(read('components/request/DetailsBlocks.js')).toContain("t(trip.charter ? 'field_origin_city' : 'lbl_from')");
     expect(read('components/request/DetailsBlocks.js')).toContain("t(trip.charter ? 'field_destination_city' : 'lbl_to')");
     expect(read('app/request/step1.js')).toContain("t(charter ? 'field_origin_city' : 'field_location')");
-    expect(read('app/request/step1.js')).toContain("t(charter ? 'field_destination_city' : 'field_destination')");
+    expect(read('app/request/step1.js')).toContain("t(charter ? 'field_destination_city' : ground ? 'field_destination_location' : 'field_destination')"); // Ground Ambulance's Destination Location (login-frontend) sits beside the charter label
     expect(read('components/tracking/PrivateCharterTracking.js')).toContain("t('field_origin_city')");
     expect(i18n.EN.field_location).toBe('Current location'); // the other services are untouched
     expect(i18n.EN.field_destination).toBe('Destination');
