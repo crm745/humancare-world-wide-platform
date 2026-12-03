@@ -34,7 +34,11 @@ const { MANUAL_REVIEW_PREFIX, commercialDealEligibilityProblem } = require('./de
 const { isCommercialDealKey } = require('./bitrix-config');
 const { dealServiceFor, dealServiceStatus } = require('./deal-services');
 const { isLiveTarget } = require('../../common/safety/commercial-live-targets');
+const { isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
+const { cutoffProblem } = require('./commercial-activation-cutoff');
 const { isGuardedRecord, e2eRecordProblem, e2eRunProblem, e2eDealProblem, needsAdoptionCheck, adoptionProblem } = require('./commercial-e2e-identity');
+
+const WHEELCHAIR_SERVICE_KEY = 'commercialair_wheelchair';
 
 const MODES = ['requeue', 'confirm_no_deal', 'adopt_deal'];
 const REASON_CODES = ['data_corrected', 'bitrix_issue_resolved', 'checked_in_bitrix', 'deal_found_in_bitrix'];
@@ -78,6 +82,17 @@ function liveTargetChanged(verifiedCase, lockedCase, env) {
     || typeof before.patientName !== 'string'
     || after.patientName.trim() !== before.patientName.trim()
     || lockedCase.referenceNumber !== verifiedCase.referenceNumber;
+}
+
+function wheelchairCutoffError(request, env) {
+  if (!request || request.serviceKey !== WHEELCHAIR_SERVICE_KEY) return null;
+  if (!isProductionDataEnvironment(env)) return null;
+  const problem = cutoffProblem(request, env);
+  if (!problem) return null;
+  const message = problem === 'commercial_wheelchair_activation_cutoff_missing_or_invalid'
+    ? 'Commercial Wheelchair activation cutoff is not configured with a valid UTC timestamp.'
+    : 'Commercial Wheelchair request was created before the configured activation cutoff.';
+  return refuse(409, problem, message);
 }
 
 function writeAudit(tx, action, ctx) {
@@ -226,6 +241,10 @@ async function recoverDealEvent({ prisma, api, env = process.env, actor, caseId,
         throw refuse(409, 'not_recoverable', 'This event cannot be replaced: reconciliation has not finished, or a Deal may exist.');
       }
     }
+
+    // Production-data Wheelchair recovery modes that create a replacement Deal event fail closed before mapping or outbox writes.
+    const cutoffError = wheelchairCutoffError(request, env);
+    if (cutoffError) throw cutoffError;
 
     // The original problem must be gone: the CURRENT Case data must now map to a valid Deal.
     try {

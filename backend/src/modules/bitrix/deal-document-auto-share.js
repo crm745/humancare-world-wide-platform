@@ -42,6 +42,7 @@ const { COMMERCIAL_DEAL_FLAGS } = require('./bitrix-config');
 const { serviceCapabilityStatus } = require('./deal-services');
 const { MEDICAL_REPORT_TYPE } = require('./deal-document-safeguards');
 const { PROFILE_ACTUAL, ACTUAL_PROFILE } = require('./bitrix-profiles');
+const { cutoffEnforced, activationCutoffFor } = require('./commercial-activation-cutoff');
 
 const CLOSED_STATUSES = ['completed', 'cancelled'];
 
@@ -152,7 +153,20 @@ async function autoShareRequest(requestId, overrides = {}) {
 async function commercialCandidates(ctx, { requestIds, limit, services } = {}) {
   const candidateKeys = services || Object.keys(COMMERCIAL_DEAL_FLAGS);
   const serviceKeys = candidateKeys.filter((key) => serviceCapabilityStatus(key, 'documents_share', ctx.env).allowed);
-  if (!serviceKeys.length) return [];
+  // PRODUCTION-DATA activation cutoff (commercial-activation-cutoff.js), per service and independent: only a request created on/after that service's
+  // BITRIX_COMMERCIAL_<SERVICE>_LIVE_FROM instant is a candidate. A service whose cutoff is missing or invalid is dropped (fail closed); the other services are
+  // unaffected. Outside production-data mode nothing here changes. Anchor: service_requests.created_at (never changed after creation).
+  const groups = []; // [{ keys, createdAtGte }], one per distinct cutoff
+  const unrestricted = [];
+  for (const key of serviceKeys) {
+    if (!cutoffEnforced(key, ctx.env)) { unrestricted.push(key); continue; }
+    const cutoff = activationCutoffFor(key, ctx.env);
+    if (cutoff) groups.push({ keys: [key], createdAtGte: new Date(cutoff) });
+  }
+  if (unrestricted.length) groups.unshift({ keys: unrestricted, createdAtGte: null });
+  if (!groups.length) return [];
+  const requestScope = (group) => ({ serviceKey: { in: group.keys }, ...(group.createdAtGte ? { createdAt: { gte: group.createdAtGte } } : {}) });
+  const serviceFilter = groups.length === 1 ? requestScope(groups[0]) : { OR: groups.map(requestScope) };
   const documents = await ctx.prisma.document.findMany({
     where: {
       type: MEDICAL_REPORT_TYPE, scanStatus: 'clean', sha256: { not: null }, uploadedByUserId: { not: null }, dealShares: { none: {} },
@@ -162,7 +176,7 @@ async function commercialCandidates(ctx, { requestIds, limit, services } = {}) {
           bitrixDealLink: { is: { profile: PROFILE_ACTUAL, categoryId: String(ACTUAL_PROFILE.categoryId), bitrixDealId: { not: null } } },
           serviceRequest: {
             is: {
-              serviceKey: { in: serviceKeys }, status: { notIn: CLOSED_STATUSES }, bitrixLeadId: null,
+              ...serviceFilter, status: { notIn: CLOSED_STATUSES }, bitrixLeadId: null,
               ...(isProductionDataEnvironment(ctx.env) ? {} : { patientName: { startsWith: TEST_MARKER } }),
               ...(requestIds ? { id: { in: requestIds } } : {}),
             },

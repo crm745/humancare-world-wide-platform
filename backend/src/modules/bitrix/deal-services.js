@@ -19,6 +19,8 @@ const { buildProfileDealFields } = require('./bitrix-profile-runtime');
 const { buildActualCommercialFields } = require('./bitrix-deal-commercial');
 const { DealMappingError } = require('./bitrix-deal');
 const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
+const { isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
+const { SERVICE_CUTOFFS, activationCutoffFor } = require('./commercial-activation-cutoff');
 
 const definition = ({ pipeline, ...rest }) => Object.freeze({
   entityType: 'deal', ...rest, pipeline: Object.freeze({ supportedProfiles: Object.freeze([...pipeline.supportedProfiles]) }),
@@ -121,6 +123,15 @@ function reportCommercialDealConfiguration(env = process.env, log = console) {
   }
   for (const flag of Object.values(COMMERCIAL_CAPABILITY_FLAGS)) {
     if (dealFlagState(flag, env) === 'invalid') log.error(`[ALERT] Bitrix24 Commercial configuration: ${flag} has an invalid value and is treated as off.`);
+  }
+  // Production-data mode only: a Commercial service whose activation cutoff is missing or invalid creates no new Deal and auto-shares no document (fail closed,
+  // enforced elsewhere). This only REPORTS it, per service, by service key and variable NAME: never the configured value. Non-fatal, like everything above.
+  if (isProductionDataEnvironment(env)) {
+    for (const [serviceKey, { envKey }] of Object.entries(SERVICE_CUTOFFS)) {
+      if (!activationCutoffFor(serviceKey, env)) {
+        log.error(`[ALERT] Bitrix24 Commercial configuration: ${serviceKey} activation cutoff is missing or invalid, so no new Deal or document share is allowed for it; check ${envKey}.`);
+      }
+    }
   }
   return reported;
 }

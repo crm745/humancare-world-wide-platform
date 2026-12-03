@@ -20,14 +20,16 @@ const W = 'commercialair_wheelchair';
 const S_FLAG = 'BITRIX_COMMERCIAL_STRETCHER_DEAL_ENABLED';
 const W_FLAG = 'BITRIX_COMMERCIAL_WHEELCHAIR_DEAL_ENABLED';
 const CUTOFF_VAR = 'BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM';
+const WHEELCHAIR_CUTOFF_VAR = 'BITRIX_COMMERCIAL_WHEELCHAIR_LIVE_FROM';
 // Unless a test says otherwise this is explicitly configured production with real patient names: the NORMAL (non-E2E) behaviour, many events at once. The E2E rules
 // (one run, one record) are in commercial-e2e-identity.test.js.
-// The Stretcher activation cutoff (commercial-stretcher-cutoff.js) is set here, well before every fixture's default createdAt (2029-01-01), so existing
-// tests that are not about the cutoff itself keep exercising "a Stretcher request is eligible" unchanged. The cutoff's own rules are in the dedicated
-// 'the Commercial Stretcher activation cutoff' describe block below.
+// Both Commercial activation cutoffs (commercial-activation-cutoff.js) are set here, well before every fixture's default createdAt (2029-01-01), so existing
+// tests that are not about the cutoffs themselves keep exercising "a Commercial request is eligible" unchanged. Each cutoff's own rules are in the dedicated
+// describe blocks below.
 const NORMAL_PRODUCTION = {
   NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@db.invalid:3306/humancare_prod',
   BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM: '2020-01-01T00:00:00.000Z',
+  BITRIX_COMMERCIAL_WHEELCHAIR_LIVE_FROM: '2020-01-01T00:00:00.000Z',
 };
 const BASE = { BITRIX_SYNC_ENABLED: 'true', BITRIX_DEAL_PROFILE: 'actual', ...NORMAL_PRODUCTION };
 const PC_ON = { BITRIX_PRIVATE_CHARTER_DEAL_ENABLED: 'true', PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true' };
@@ -230,13 +232,12 @@ describe('which services are served', () => {
 
 // ---- the backlog -----------------------------------------------------------------------------------------------------------------------------
 describe('the Commercial backlog', () => {
-  test('an old pending Wheelchair request is still offered: age is never a reason, and the cutoff clause is always inert for it', async () => {
-    add(3, W, { createdAt: new Date('2019-01-01') });
-    await run();
+  test('an old pending Wheelchair request on/after its own cutoff is still offered: age is never a reason, and Stretcher\'s cutoff never blocks it', async () => {
+    add(3, W, { createdAt: new Date('2020-06-01') });
+    await run({ ...ALL_ON, [CUTOFF_VAR]: '2029-06-01T00:00:00.000Z', [WHEELCHAIR_CUTOFF_VAR]: '2020-01-01T00:00:00.000Z' });
     expect(sentReferences()).toEqual([refOf(3)]);
-    // The candidate statement is shared with Stretcher (so it always carries the cutoff clause), but Wheelchair's own value for it (enforceCutoff) is
-    // always 0, whatever BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM is set to: the clause can never block a Wheelchair event.
-    expect(queries.find((q) => q.values.includes(W)).values.slice(-4, -1)).toEqual([0, null, null]);
+    // Wheelchair binds its own BITRIX_COMMERCIAL_WHEELCHAIR_LIVE_FROM cutoff in production-data mode and is unaffected by BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM.
+    expect(queries.find((q) => q.values.includes(W)).values.slice(-4, -1)).toEqual([1, new Date('2020-01-01T00:00:00.000Z'), new Date('2020-01-01T00:00:00.000Z')]);
   });
 
   const CLOSED = [
@@ -305,8 +306,8 @@ describe('the Commercial backlog', () => {
       expect(sql).toContain(part);
     }
     expect(sql).not.toContain('review_status');
-    // Last three before the limit are the Stretcher activation cutoff (enforceCutoff, cutoff, cutoff); 0/null/null here because productionData defaults
-    // to false and serviceKey is Wheelchair, so the cutoff is never enforced by this call regardless of what is configured.
+    // Last three before the limit are the Commercial activation cutoff (enforceCutoff, cutoff, cutoff); 0/null/null here because productionData defaults
+    // to false, so no cutoff is enforced outside production-data mode regardless of what is configured.
     expect(values).toEqual(['bitrix.deal.create', 'case', 'pending', W, 'manual_review_required%', 'actual', 'ZZ-SYNTHETIC%', 0, 'E2E-TEST%', 0, null, 0, null, null, 5]);
   });
 
@@ -393,6 +394,85 @@ describe('the Commercial Stretcher activation cutoff', () => {
     // Claimed (the lease is taken) but nothing is sent or written: the event is left as it is, so it returns to pending once the lease expires.
     expect(eventOf(2)).toMatchObject({ status: 'processing', attempts: 1 });
     expect(log.warn.mock.calls.some((c) => c[0].includes('commercial_stretcher'))).toBe(true);
+  });
+});
+
+// ---- the Commercial Wheelchair activation cutoff (Wheelchair only; Stretcher and Private Charter are unaffected) ----------------------------
+describe('the Commercial Wheelchair activation cutoff', () => {
+  const noWheelchairCutoff = { ...ALL_ON, [WHEELCHAIR_CUTOFF_VAR]: undefined };
+
+  test('missing cutoff: a production-data Wheelchair pending event fails closed; Stretcher is unaffected', async () => {
+    add(2, S); add(3, W);
+    expect(await run(noWheelchairCutoff)).toEqual({ active: true, claimed: 1 });
+    expect(claimedIds()).toEqual([2]); // the Wheelchair event is never even claimed: the candidate query already excludes it
+    expect(sentReferences()).toEqual([refOf(2)]);
+    expect(eventOf(3)).toMatchObject({ status: 'pending', attempts: 0, lastError: null, callStartedAt: null });
+  });
+
+  test.each([
+    [''],
+    ['2020-01-01'],
+    ['2020-01-01T00:00:00Z'],
+  ])('an invalid cutoff value (%j) fails closed the same as a missing one', async (badValue) => {
+    add(3, W);
+    await run({ ...ALL_ON, [WHEELCHAIR_CUTOFF_VAR]: badValue });
+    expect(api.createDeal).not.toHaveBeenCalled();
+    expect(eventOf(3)).toMatchObject({ status: 'pending', attempts: 0 });
+  });
+
+  test('a Wheelchair request created before the cutoff is blocked; requests at or after the cutoff are eligible', async () => {
+    const env = { ...ALL_ON, [WHEELCHAIR_CUTOFF_VAR]: '2025-06-01T00:00:00.000Z' };
+    add(3, W, { createdAt: new Date('2025-05-31T23:59:59.999Z') });
+    expect(await run(env)).toEqual({ active: true, claimed: 0 });
+    expect(api.createDeal).not.toHaveBeenCalled();
+    expect(eventOf(3)).toMatchObject({ status: 'pending', attempts: 0 });
+
+    events = []; cases = new Map();
+    add(3, W, { createdAt: new Date('2025-06-01T00:00:00.000Z') }); // exactly at cutoff
+    await run(env);
+    expect(sentReferences()).toEqual([refOf(3)]);
+
+    events = []; cases = new Map();
+    api.createDeal.mockClear();
+    add(4, W, { createdAt: new Date('2025-06-01T00:00:00.001Z') }); // after cutoff
+    await run(env);
+    expect(sentReferences()).toEqual([refOf(4)]);
+  });
+
+  test('an ambiguous Wheelchair event remains reconciliation-only, cutoff configured or not and even if pre-cutoff', async () => {
+    add(3, W, { status: 'ambiguous', callStartedAt: 1, createdAt: new Date('2000-01-01') });
+    api.findDealsByReference.mockImplementation(async (reference) => ({ status: 'single', dealIds: [`90${reference.slice(3)}`], stageId: 'NEW' }));
+    await run(noWheelchairCutoff);
+    expect(eventOf(3).status).toBe('completed');
+    expect(cases.get(3).link.bitrixDealId).toBe('903');
+    expect(api.createDeal).not.toHaveBeenCalled();
+  });
+
+  test('outside production-data mode the Wheelchair cutoff is never enforced, missing or not: non-production E2E behavior is unchanged', async () => {
+    add(3, W, { patientName: 'E2E-TEST RUN-20261127-001', createdAt: new Date('2000-01-01') });
+    const dev = { ...BASE, [W_FLAG]: 'true', NODE_ENV: undefined, BITRIX_PRODUCTION_DATA_ENABLED: undefined, DATABASE_URL: undefined, [WHEELCHAIR_CUTOFF_VAR]: undefined, BITRIX_COMMERCIAL_E2E_RUN_ID: 'RUN-20261127-001' };
+    await run(dev);
+    expect(sentReferences()).toEqual([refOf(3)]);
+    expect(queries.find((q) => q.values.includes(W)).values.slice(-4, -1)).toEqual([0, null, null]);
+  });
+
+  test('the scoped (single-event dispatch) candidate statement for Wheelchair carries the same cutoff clause and parameters', async () => {
+    const db = { $queryRawUnsafe: jest.fn(async () => []) };
+    await realStore.findCandidateIds(db, 'pending', 5, { caseIds: [3], eventIds: [3] }, 'actual', W, true, null, [], { [WHEELCHAIR_CUTOFF_VAR]: '2025-06-01T00:00:00.000Z' });
+    const [sql, ...values] = db.$queryRawUnsafe.mock.calls[0];
+    expect(sql).toContain("AND (o.status = 'ambiguous' OR ? = 0 OR (? IS NOT NULL AND sr.created_at >= ?))");
+    expect(values.slice(11, 14)).toEqual([1, new Date('2025-06-01T00:00:00.000Z'), new Date('2025-06-01T00:00:00.000Z')]);
+  });
+
+  test('createFlow revalidates the Wheelchair cutoff before crm.deal.add even if a pre-cutoff event is somehow claimed (defence in depth)', async () => {
+    add(3, W, { createdAt: new Date('2000-01-01') });
+    store.findCandidateIds = jest.fn(async (_db, status, _limit, _scope, _profile, serviceKey) => (status === 'pending' && serviceKey === W ? [3] : []));
+    expect(await run({ ...ALL_ON, [WHEELCHAIR_CUTOFF_VAR]: '2025-06-01T00:00:00.000Z' })).toEqual({ active: true, claimed: 1 });
+    expect(api.createDeal).not.toHaveBeenCalled();
+    expect(store.markExternalCallStarted).not.toHaveBeenCalled();
+    expect(store.writeResult).not.toHaveBeenCalled();
+    expect(eventOf(3)).toMatchObject({ status: 'processing', attempts: 1 });
+    expect(log.warn.mock.calls.some((c) => c[0].includes('commercial_wheelchair'))).toBe(true);
   });
 });
 
@@ -612,6 +692,7 @@ describe('Commercial Deal creation outside explicitly configured production need
   const PRODUCTION = {
     NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@db.invalid:3306/humancare_prod',
     BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM: '2020-01-01T00:00:00.000Z',
+    BITRIX_COMMERCIAL_WHEELCHAIR_LIVE_FROM: '2020-01-01T00:00:00.000Z',
   };
   const real = (id, key, over = {}) => add(id, key, { patientName: REAL, ...over });
   // A development environment (no production settings) with the server-side identity of one E2E run, and the record that carries it.

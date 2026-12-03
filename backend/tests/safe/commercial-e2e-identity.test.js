@@ -33,9 +33,10 @@ const DEV = Object.freeze({
 });
 const PRODUCTION = Object.freeze({
   ...DEV, BITRIX_COMMERCIAL_E2E_RUN_ID: undefined, NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@db.invalid:3306/humancare_prod',
-  // The Stretcher activation cutoff (commercial-stretcher-cutoff.js), set well before every fixture's createdAt below so these E2E-identity safeguard
-  // tests (not about the cutoff itself) are unaffected by it. The cutoff's own rules are covered in commercial-deal-worker.test.js.
+  // The Commercial activation cutoffs (commercial-activation-cutoff.js), set well before every fixture's createdAt below so these E2E-identity safeguard
+  // tests (not about the cutoff itself) are unaffected by them. The cutoffs' own rules are covered in commercial-deal-worker.test.js and commercial-activation-cutoff.test.js.
   BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM: '2020-01-01T00:00:00.000Z',
+  BITRIX_COMMERCIAL_WHEELCHAIR_LIVE_FROM: '2020-01-01T00:00:00.000Z',
 });
 
 const dealFor = (key, over = {}) => ({ ID: '9001', CATEGORY_ID: '0', STAGE_ID: 'NEW', [REFERENCE_FIELD]: REFERENCE, [SERVICE_FIELD]: [VALUE[key]], [NAME_FIELD]: RUN_NAME, ...over });

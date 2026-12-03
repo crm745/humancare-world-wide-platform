@@ -11,25 +11,35 @@ const S = 'commercialair_stretcher';
 const W = 'commercialair_wheelchair';
 const FLAGS = { [S]: 'BITRIX_COMMERCIAL_STRETCHER_DEAL_ENABLED', [W]: 'BITRIX_COMMERCIAL_WHEELCHAIR_DEAL_ENABLED' };
 // Explicitly configured production with real patient names: the NORMAL (non-E2E) recovery behaviour. The E2E rules are in commercial-e2e-identity.test.js.
+// The Wheelchair activation cutoff (commercial-activation-cutoff.js) is set here, well before every fixture's default createdAt (2029-01-01), so existing
+// tests that are not about the cutoff itself keep exercising normal recovery unchanged. The cutoff's own rules are tested in the dedicated block below.
 const PRODUCTION_DATA = { NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@db.invalid:3306/humancare_prod' };
-const ENV = { BITRIX_SYNC_ENABLED: 'true', BITRIX_DEAL_PROFILE: 'actual', [FLAGS[S]]: 'true', [FLAGS[W]]: 'true', ...PRODUCTION_DATA };
+const WHEELCHAIR_CUTOFF_VAR = 'BITRIX_COMMERCIAL_WHEELCHAIR_LIVE_FROM';
+const ENV = {
+  BITRIX_SYNC_ENABLED: 'true',
+  BITRIX_DEAL_PROFILE: 'actual',
+  [FLAGS[S]]: 'true',
+  [FLAGS[W]]: 'true',
+  [WHEELCHAIR_CUTOFF_VAR]: '2020-01-01T00:00:00.000Z',
+  ...PRODUCTION_DATA,
+};
 const REF = 'HC-000123';
 const SUPERADMIN = { id: 9, role: 'superadmin' };
 
-let event; let kase; let link; let created; let audit; let prisma; let api;
+let event; let kase; let link; let created; let audit; let prisma; let api; let tx;
 
 function setUp(serviceKey) {
   event = { id: 1, status: 'ambiguous', case_id: 7, last_error: 'manual_review_required:no_match_after_waiting_period', external_call_started_at: new Date(), locked_by: null, idempotency_key: 'bitrix.deal.create:case:7' };
   kase = {
     id: 7, referenceNumber: REF, serviceRequestId: 3, status: 'submitted',
     serviceRequest: {
-      id: 3, userId: 12, serviceKey, status: 'submitted', bitrixLeadId: null, patientName: 'Asha Rao', patientContact: '+919812345678', preferredDate: new Date('2030-03-05T00:00:00Z'),
+      id: 3, userId: 12, serviceKey, status: 'submitted', bitrixLeadId: null, patientName: 'Asha Rao', patientContact: '+919812345678', preferredDate: new Date('2030-03-05T00:00:00Z'), createdAt: new Date('2029-01-01T00:00:00.000Z'),
       ...(serviceKey === PC && { reviewStatus: 'approved', patientAge: 54, patientGender: 'female', travelType: 'patient_transfer', origin: 'Mumbai', destination: 'Delhi', criticalLevel: 'icu', oxygenRequired: false, country: 'IN' }),
     },
   };
   link = { caseId: 7, bitrixDealId: null, profile: 'actual', syncStatus: 'error' };
   created = []; audit = [];
-  const tx = {
+  tx = {
     $queryRaw: jest.fn(async () => [{ ...event, event_type: 'bitrix.deal.create' }]),
     $executeRaw: jest.fn(async () => 1),
     case: { findUnique: jest.fn(async () => ({ ...kase, bitrixDealLink: link })) },
@@ -395,5 +405,170 @@ describe('live production E2E allowlist in recovery', () => {
       expect(link.bitrixDealId).toBe('55');
       expect(audit).toHaveLength(1);
     });
+  });
+});
+
+// ---- Commercial Wheelchair activation cutoff in recovery -----------------------------------------------------------------------------------------
+describe('Commercial Wheelchair activation cutoff in recovery', () => {
+  const CUTOFF = '2025-06-01T00:00:00.000Z';
+  const BEFORE_CUTOFF = new Date('2025-05-31T23:59:59.999Z');
+  const AT_CUTOFF = new Date(CUTOFF);
+  const AFTER_CUTOFF = new Date('2025-06-01T00:00:00.001Z');
+
+  const envWithCutoff = (value) => ({ ...ENV, [WHEELCHAIR_CUTOFF_VAR]: value });
+  const prepareMode = (mode) => {
+    if (mode === 'requeue') {
+      Object.assign(event, { status: 'failed', last_error: 'mapping:mobile_not_e164', external_call_started_at: null });
+      return { mode: 'requeue', reasonCode: 'data_corrected' };
+    }
+    return { mode: 'confirm_no_deal', reasonCode: 'checked_in_bitrix' };
+  };
+  const noMutationsWritten = () => {
+    expect(created).toHaveLength(0);
+    expect(audit).toHaveLength(0);
+    expect(link.syncStatus).toBe('error');
+    expect(link.bitrixDealId).toBeNull();
+    expect(tx.integrationOutbox.create).not.toHaveBeenCalled();
+    expect(tx.bitrixDealLink.update).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+  };
+
+  test.each([['requeue'], ['confirm_no_deal']])(
+    'production-data Wheelchair %s refuses a request created before the cutoff before any mutation',
+    async (mode) => {
+      setUp(W);
+      kase.serviceRequest.createdAt = BEFORE_CUTOFF;
+      const err = await recover({ env: envWithCutoff(CUTOFF), ...prepareMode(mode) }).catch((e) => e);
+      expect(err).toBeInstanceOf(RecoveryError);
+      expect(err.status).toBe(409);
+      expect(err.code).toBe('commercial_wheelchair_request_before_activation_cutoff');
+      expect(err.message).toMatch(/Wheelchair/i);
+      noMutationsWritten();
+    },
+  );
+
+  test.each([['requeue'], ['confirm_no_deal']])(
+    'missing Wheelchair cutoff fails closed for %s before any mutation',
+    async (mode) => {
+      setUp(W);
+      kase.serviceRequest.createdAt = AFTER_CUTOFF;
+      const err = await recover({ env: envWithCutoff(undefined), ...prepareMode(mode) }).catch((e) => e);
+      expect(err).toBeInstanceOf(RecoveryError);
+      expect(err.status).toBe(409);
+      expect(err.code).toBe('commercial_wheelchair_activation_cutoff_missing_or_invalid');
+      noMutationsWritten();
+    },
+  );
+
+  test.each([
+    ['requeue', ''],
+    ['requeue', '2025-06-01'],
+    ['requeue', '2025-06-01T00:00:00Z'],
+    ['confirm_no_deal', ''],
+    ['confirm_no_deal', '2025-06-01'],
+    ['confirm_no_deal', '2025-06-01T00:00:00Z'],
+  ])(
+    'invalid Wheelchair cutoff (%s, %j) fails closed before any mutation',
+    async (mode, invalidValue) => {
+      setUp(W);
+      kase.serviceRequest.createdAt = AFTER_CUTOFF;
+      const err = await recover({ env: envWithCutoff(invalidValue), ...prepareMode(mode) }).catch((e) => e);
+      expect(err).toBeInstanceOf(RecoveryError);
+      expect(err.status).toBe(409);
+      expect(err.code).toBe('commercial_wheelchair_activation_cutoff_missing_or_invalid');
+      noMutationsWritten();
+    },
+  );
+
+  test.each([['requeue'], ['confirm_no_deal']])(
+    'Wheelchair %s allows a request created exactly at the cutoff',
+    async (mode) => {
+      setUp(W);
+      kase.serviceRequest.createdAt = AT_CUTOFF;
+      const result = await recover({ env: envWithCutoff(CUTOFF), ...prepareMode(mode) });
+      expect(result).toMatchObject({ mode, status: 'pending', newEventId: 100 });
+      expect(created).toHaveLength(1);
+      expect(audit).toHaveLength(1);
+    },
+  );
+
+  test.each([['requeue'], ['confirm_no_deal']])(
+    'Wheelchair %s allows a request created after the cutoff',
+    async (mode) => {
+      setUp(W);
+      kase.serviceRequest.createdAt = AFTER_CUTOFF;
+      const result = await recover({ env: envWithCutoff(CUTOFF), ...prepareMode(mode) });
+      expect(result).toMatchObject({ mode, status: 'pending', newEventId: 100 });
+      expect(created).toHaveLength(1);
+      expect(audit).toHaveLength(1);
+    },
+  );
+
+  test('Wheelchair adopt_deal remains unaffected when pre-cutoff or when cutoff is missing/invalid', async () => {
+    for (const [createdAt, cutoffVal] of [
+      [BEFORE_CUTOFF, CUTOFF],
+      [BEFORE_CUTOFF, undefined],
+      [AFTER_CUTOFF, 'not-a-timestamp'],
+    ]) {
+      setUp(W);
+      kase.serviceRequest.createdAt = createdAt;
+      api.findDealsByReference.mockResolvedValue({ status: 'single', dealIds: ['55'], stageId: 'NEW' });
+      const result = await recover({
+        env: envWithCutoff(cutoffVal),
+        mode: 'adopt_deal',
+        reasonCode: 'deal_found_in_bitrix',
+        dealId: '55',
+      });
+      expect(result).toMatchObject({ mode: 'adopt_deal', status: 'completed', bitrixDealId: '55', newEventId: null });
+      expect(link).toMatchObject({ bitrixDealId: '55', syncStatus: 'synced' });
+      expect(created).toHaveLength(0);
+      expect(audit).toHaveLength(1);
+    }
+  });
+
+  test.each([
+    [S, 'requeue'],
+    [S, 'confirm_no_deal'],
+    [PC, 'requeue'],
+    [PC, 'confirm_no_deal'],
+  ])(
+    '%s %s remains unchanged even with pre-cutoff createdAt and missing/invalid Wheelchair cutoff',
+    async (serviceKey, mode) => {
+      setUp(serviceKey);
+      kase.serviceRequest.createdAt = BEFORE_CUTOFF;
+      const env = { ...ENV, [WHEELCHAIR_CUTOFF_VAR]: undefined };
+      const result = await recover({ env, ...prepareMode(mode) });
+      expect(result).toMatchObject({ mode, status: 'pending', newEventId: 100 });
+      expect(created).toHaveLength(1);
+      expect(audit).toHaveLength(1);
+    },
+  );
+
+  test('cutoff check uses the current locked ServiceRequest inside the transaction, not the pre-transaction lookup', async () => {
+    setUp(W);
+    // Pre-transaction lookup has no createdAt (or even a post-cutoff createdAt), while the locked ServiceRequest has a pre-cutoff createdAt.
+    prisma.case.findUnique.mockResolvedValueOnce({
+      referenceNumber: REF,
+      serviceRequestId: kase.serviceRequestId,
+      serviceRequest: { id: kase.serviceRequest.id, userId: kase.serviceRequest.userId, serviceKey: W, patientName: kase.serviceRequest.patientName, createdAt: AFTER_CUTOFF },
+    });
+    kase.serviceRequest.createdAt = BEFORE_CUTOFF;
+    expect(await code(recover({ env: envWithCutoff(CUTOFF), ...prepareMode('requeue') }))).toBe('409:commercial_wheelchair_request_before_activation_cutoff');
+    noMutationsWritten();
+  });
+
+  test('outside production-data mode, Wheelchair recovery is unaffected by missing or pre-cutoff timestamps', async () => {
+    setUp(W);
+    kase.serviceRequest.patientName = 'E2E-TEST RUN-20261127-001';
+    kase.serviceRequest.createdAt = BEFORE_CUTOFF;
+    const devEnv = {
+      BITRIX_SYNC_ENABLED: 'true',
+      BITRIX_DEAL_PROFILE: 'actual',
+      [FLAGS[W]]: 'true',
+      BITRIX_COMMERCIAL_E2E_RUN_ID: 'RUN-20261127-001',
+    };
+    const result = await recover({ env: devEnv, ...prepareMode('confirm_no_deal') });
+    expect(result).toMatchObject({ mode: 'confirm_no_deal', status: 'pending', newEventId: 100 });
+    expect(created).toHaveLength(1);
   });
 });

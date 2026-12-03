@@ -21,10 +21,13 @@ const DOCS = 'BITRIX_COMMERCIAL_DOCUMENTS_ENABLED';
 const ON = { BITRIX_SYNC_ENABLED: 'true', BITRIX_DEAL_PROFILE: 'actual', BITRIX_COMMERCIAL_E2E_RUN_ID: 'RUN-20261127-001', BITRIX24_WEBHOOK_URL: 'https://portal.invalid/rest/1/not-a-token/', [DOCS]: 'true' };
 const WENV = { ...ON, NODE_ENV: 'production', DATABASE_URL: 'mysql://u:p@db.example.com:3306/humancare_prod', [SW]: 'true', [AD]: '2' };
 const NOW = new Date('2026-11-26T10:00:00Z');
+const W_CUTOFF = 'BITRIX_COMMERCIAL_WHEELCHAIR_LIVE_FROM';
+const S_CUTOFF = 'BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM';
+const OLD_CUTOFF = '2026-01-01T00:00:00.000Z';
 
 const row = (over = {}) => ({
   id: 31, serviceRequestId: 61, serviceKey: W, patientName: 'E2E-TEST RUN-20261127-001', type: 'Medical Report', scanStatus: 'clean', sha256: 'b'.repeat(64), uploadedByUserId: 12, shares: 0,
-  caseStatus: 'submitted', requestStatus: 'submitted', bitrixLeadId: null, link: { profile: 'actual', categoryId: '0', bitrixDealId: '9001' }, ...over,
+  createdAt: new Date('2026-11-20T00:00:00.000Z'), caseStatus: 'submitted', requestStatus: 'submitted', bitrixLeadId: null, link: { profile: 'actual', categoryId: '0', bitrixDealId: '9001' }, ...over,
 });
 
 // Evaluates exactly the Prisma where-clause commercialCandidates builds, against flat synthetic rows.
@@ -37,7 +40,9 @@ const matches = (r, where) => {
   if (where.dealShares.none && r.shares > 0) return false;
   if (where.case.is.status.notIn.includes(r.caseStatus)) return false;
   if (!r.link || r.link.profile !== link.profile || r.link.categoryId !== link.categoryId || r.link.bitrixDealId == null) return false;
-  if (!req.serviceKey.in.includes(r.serviceKey) || req.status.notIn.includes(r.requestStatus) || r.bitrixLeadId !== req.bitrixLeadId) return false;
+  // The activation cutoff (production-data mode) arrives either flat (one group) or as OR groups, each with its own serviceKey list and optional createdAt.gte.
+  const scope = (req.OR || [req]).find((g) => g.serviceKey.in.includes(r.serviceKey) && (!g.createdAt || r.createdAt.getTime() >= g.createdAt.gte.getTime()));
+  if (!scope || req.status.notIn.includes(r.requestStatus) || r.bitrixLeadId !== req.bitrixLeadId) return false;
   if (req.id && !req.id.in.includes(r.serviceRequestId)) return false;
   if (req.patientName && !String(r.patientName || '').startsWith(req.patientName.startsWith)) return false;
   return true;
@@ -285,7 +290,7 @@ describe('the administrator is revalidated between sweeps', () => {
 });
 
 describe('the production-data gate: candidate query and real authorization agree', () => {
-  const PROD_DATA = { ...WENV, BITRIX_PRODUCTION_DATA_ENABLED: 'true' };
+  const PROD_DATA = { ...WENV, BITRIX_PRODUCTION_DATA_ENABLED: 'true', [W_CUTOFF]: OLD_CUTOFF };
   const DEV = { ...ON, NODE_ENV: 'development', DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_dev', [SW]: 'true', [AD]: '2' };
   const patient = (name) => [row({ patientName: name })];
 
@@ -314,7 +319,7 @@ describe('the production-data gate: candidate query and real authorization agree
 describe('Wheelchair through the REAL authorizeShare (in-memory)', () => {
   const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(64, 0x20)]);
   const SHA = 'b'.repeat(64);
-  const PROD_DATA = { ...WENV, BITRIX_PRODUCTION_DATA_ENABLED: 'true' };
+  const PROD_DATA = { ...WENV, BITRIX_PRODUCTION_DATA_ENABLED: 'true', [W_CUTOFF]: OLD_CUTOFF };
   let world; let readFile; let realDb;
 
   const doc = (over = {}) => ({ id: 31, caseId: 7, type: 'Medical Report', name: 'synthetic-report.pdf', fileUrl: 'case-documents/synthetic.pdf', fileSizeBytes: PDF.length, sha256: SHA, scanStatus: 'clean', uploadedByUserId: 12, ...over });
@@ -401,6 +406,17 @@ describe('Wheelchair through the REAL authorizeShare (in-memory)', () => {
     await expect(service.authorizeShare({ requestId: 61, documentId: 31, adminId: 2, automation: true, env: { ...WENV, [DOCS]: 'false' }, readFile })).rejects.toMatchObject({ publicCode: 'sharing_disabled' });
   });
 
+  test('authorizeShare is unchanged by the activation cutoff: a pre-cutoff request is still shared by an Admin (manual) and by direct automation, even with no cutoff configured', async () => {
+    build({ request: { createdAt: new Date('2000-01-01T00:00:00.000Z') } });
+    const env = { ...PROD_DATA, [W_CUTOFF]: undefined };
+    const manual = await service.authorizeShare({ requestId: 61, documentId: 31, adminId: 2, automation: false, env, readFile });
+    expect(manual).toMatchObject({ alreadyAuthorized: false });
+    expect(world.shares).toHaveLength(1);
+    build({ request: { createdAt: new Date('2000-01-01T00:00:00.000Z') } });
+    const direct = await service.authorizeShare({ requestId: 61, documentId: 31, adminId: 2, automation: true, env, readFile });
+    expect(direct).toMatchObject({ alreadyAuthorized: false });
+  });
+
   test('a file that is not a real PDF or image is refused and nothing is written', async () => {
     readFile.mockResolvedValue(Buffer.from('MZ not a document'));
     expect((await realSweep()).results).toEqual([{ documentId: 31, outcome: 'refused', code: 'unsupported_type' }]);
@@ -465,5 +481,88 @@ describe('the real document job with the real sweeps', () => {
     expect(lines.some((l) => l.includes('stretcher'))).toBe(false);
     expect(lines.some((l) => l.includes('wheelchair'))).toBe(true);
     expect(worker).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ---- the production-data activation cutoff, applied in the shared candidate selection (commercialCandidates) ------------------------------------------------
+describe('the production-data activation cutoff (per service, shared candidate selection)', () => {
+  const T0 = '2026-11-10T00:00:00.000Z';
+  const before = new Date('2026-11-09T23:59:59.999Z');
+  const at = new Date(T0);
+  const after = new Date('2026-11-10T00:00:00.001Z');
+  const PD = { ...WENV, BITRIX_PRODUCTION_DATA_ENABLED: 'true' };
+  const WC = { ...PD, [W_CUTOFF]: T0 };
+  const ids = async (env = WC) => (await sweep(env)).results.map((r) => r.documentId);
+
+  test('a pre-cutoff Wheelchair document is excluded and never authorized', async () => {
+    rows = [row({ id: 1, createdAt: before })];
+    expect(await ids()).toEqual([]);
+    expect(authorize).not.toHaveBeenCalled();
+  });
+  test('at-cutoff (inclusive) and post-cutoff Wheelchair documents are eligible; the pre-cutoff one beside them is not', async () => {
+    rows = [row({ id: 1, createdAt: before }), row({ id: 2, createdAt: at }), row({ id: 3, createdAt: after })];
+    expect(await ids()).toEqual([2, 3]);
+    expect(authorize.mock.calls.map(([a]) => a.documentId)).toEqual([2, 3]);
+  });
+  test('the query is anchored on the request created_at with a Date, and keeps every other guard', async () => {
+    await sweep(WC);
+    const { where } = db.document.findMany.mock.calls[0][0];
+    expect(where.case.is.serviceRequest.is).toMatchObject({ serviceKey: { in: [W] }, createdAt: { gte: new Date(T0) }, bitrixLeadId: null });
+    expect(where).toMatchObject({ type: 'Medical Report', scanStatus: 'clean', dealShares: { none: {} } });
+    expect(where.case.is.bitrixDealLink.is).toEqual({ profile: 'actual', categoryId: '0', bitrixDealId: { not: null } });
+  });
+  test.each([
+    ['missing', undefined], ['empty', ''], ['date only', '2026-11-10'], ['no milliseconds', '2026-11-10T00:00:00Z'], ['offset instead of Z', '2026-11-10T05:30:00.000+05:30'],
+    ['impossible date', '2026-02-30T00:00:00.000Z'], ['trailing space', '2026-11-10T00:00:00.000Z '], ['not a string', 12345],
+  ])('a %s Wheelchair cutoff fails closed: nothing is queried or authorized', async (_n, value) => {
+    rows = [row({ id: 1, createdAt: after })];
+    const result = await sweep({ ...PD, [W_CUTOFF]: value });
+    expect(result).toEqual({ outcome: 'done', results: [] });
+    expect(db.document.findMany).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
+  });
+  test('the Stretcher cutoff is not a Wheelchair cutoff (and the reverse): each service is gated only by its own variable', async () => {
+    rows = [row({ id: 1, serviceKey: W, createdAt: after }), row({ id: 2, serviceKey: S, createdAt: after })];
+    const onlyS = { ...PD, [SS]: 'true', [SA]: '2', [S_CUTOFF]: T0 };
+    expect((await sweep(onlyS)).results).toEqual([]);
+    expect((await sweepS(onlyS)).results.map((r) => r.documentId)).toEqual([2]);
+    const onlyW = { ...PD, [SS]: 'true', [SA]: '2', [W_CUTOFF]: T0 };
+    expect((await sweepS(onlyW)).results).toEqual([]);
+    expect((await sweep(onlyW)).results.map((r) => r.documentId)).toEqual([1]);
+  });
+  test('the cutoffs are independent: the same request time can be eligible for one service and not the other', async () => {
+    const mid = new Date('2026-11-15T00:00:00.000Z');
+    rows = [row({ id: 1, serviceKey: W, createdAt: mid }), row({ id: 2, serviceKey: S, createdAt: mid })];
+    const env = { ...PD, [SS]: 'true', [SA]: '2', [W_CUTOFF]: T0, [S_CUTOFF]: '2026-11-20T00:00:00.000Z' };
+    expect((await sweep(env)).results.map((r) => r.documentId)).toEqual([1]);
+    expect((await sweepS(env)).results).toEqual([]);
+  });
+  test('Stretcher production sweep: pre-cutoff excluded, at-cutoff eligible, missing cutoff fails closed', async () => {
+    rows = [row({ id: 1, serviceKey: S, createdAt: before }), row({ id: 2, serviceKey: S, createdAt: at })];
+    const env = { ...PD, [SS]: 'true', [SA]: '2' };
+    expect((await sweepS({ ...env, [S_CUTOFF]: T0 })).results.map((r) => r.documentId)).toEqual([2]);
+    authorize.mockClear(); db.document.findMany.mockClear();
+    expect((await sweepS(env)).results).toEqual([]);
+    expect(db.document.findMany).not.toHaveBeenCalled();
+  });
+  test('outside production-data mode nothing changes: no cutoff needed, old requests stay eligible, the query shape is the old one', async () => {
+    rows = [row({ id: 1, createdAt: new Date('2000-01-01T00:00:00.000Z') })];
+    for (const env of [WENV, { ...WENV, BITRIX_PRODUCTION_DATA_ENABLED: 'false' }, { ...WENV, [W_CUTOFF]: 'garbage' }]) {
+      db.document.findMany.mockClear();
+      expect((await sweep(env)).results.map((r) => r.documentId)).toEqual([1]);
+      const is = db.document.findMany.mock.calls[0][0].where.case.is.serviceRequest.is;
+      expect(is.serviceKey).toEqual({ in: [W] });
+      expect(is).not.toHaveProperty('createdAt');
+      expect(is).not.toHaveProperty('OR');
+    }
+  });
+  test('the development-only sweep (Private Charter path) is untouched: it never reads a Commercial cutoff', async () => {
+    const dev = { ...ON, NODE_ENV: 'development', DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_dev', DOCUMENT_AUTO_SHARE: 'true', DOCUMENT_AUTO_SHARE_ADMIN_ID: '2' };
+    rows = [row({ id: 1, createdAt: new Date('2000-01-01T00:00:00.000Z') })];
+    const prismaStub = { ...db, $queryRaw: jest.fn(async () => [{ db: 'humancare_dev' }]) };
+    const result = await auto.sweep({ prisma: prismaStub, env: dev, log, now: () => NOW, authorize });
+    expect(result.results.map((r) => r.documentId)).toEqual([1]);
+    const is = db.document.findMany.mock.calls.at(-1)[0].where.case.is.serviceRequest.is;
+    expect(is).not.toHaveProperty('createdAt');
   });
 });

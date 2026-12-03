@@ -155,6 +155,82 @@ describe('one bad Commercial setting affects only its own service', () => {
   });
 });
 
+describe('Commercial activation-cutoff start-up reporting (non-fatal, production-data mode only)', () => {
+  const S_CUT = 'BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM';
+  const W_CUT = 'BITRIX_COMMERCIAL_WHEELCHAIR_LIVE_FROM';
+  const PROD = { ...BASE, NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@db.example.com:3306/humancare_prod' };
+  const GOOD = '2026-11-10T00:00:00.000Z';
+  const alerts = (env) => { const log = { error: jest.fn() }; const reported = reportCommercialDealConfiguration(env, log); return { lines: log.error.mock.calls.map((c) => c[0]), reported }; };
+  const cutoffLines = (lines) => lines.filter((l) => l.includes('activation cutoff'));
+
+  test('both cutoffs missing: one separate warning per service, each naming its service and variable', () => {
+    const { lines } = alerts(PROD);
+    const found = cutoffLines(lines);
+    expect(found).toHaveLength(2);
+    expect(found.find((l) => l.includes(STRETCHER))).toContain(S_CUT);
+    expect(found.find((l) => l.includes(STRETCHER))).not.toContain(W_CUT);
+    expect(found.find((l) => l.includes(WHEELCHAIR))).toContain(W_CUT);
+    expect(found.find((l) => l.includes(WHEELCHAIR))).not.toContain(S_CUT);
+    expect(found.every((l) => l.startsWith('[ALERT] Bitrix24 Commercial configuration:'))).toBe(true);
+  });
+
+  test('a valid cutoff produces no warning for that service, and none at all when both are valid', () => {
+    expect(cutoffLines(alerts({ ...PROD, [S_CUT]: GOOD }).lines)).toEqual([expect.stringContaining(W_CUT)]);
+    expect(cutoffLines(alerts({ ...PROD, [W_CUT]: GOOD }).lines)).toEqual([expect.stringContaining(S_CUT)]);
+    expect(alerts({ ...PROD, [S_CUT]: GOOD, [W_CUT]: GOOD }).lines).toEqual([]);
+  });
+
+  test.each([['date only', '2026-11-10'], ['no milliseconds', '2026-11-10T00:00:00Z'], ['impossible date', '2026-02-30T00:00:00.000Z'], ['empty', '']])(
+    'an invalid (%s) cutoff warns for its own service only, and its value is never printed', (_n, bad) => {
+      const w = alerts({ ...PROD, [S_CUT]: GOOD, [W_CUT]: bad }).lines;
+      expect(cutoffLines(w)).toHaveLength(1);
+      expect(w.join(' ')).toContain(W_CUT);
+      expect(w.join(' ')).not.toContain(S_CUT);
+      if (bad) expect(w.join(' ')).not.toContain(bad);
+      const s = alerts({ ...PROD, [S_CUT]: bad, [W_CUT]: GOOD }).lines;
+      expect(cutoffLines(s)).toHaveLength(1);
+      expect(s.join(' ')).toContain(S_CUT);
+      expect(s.join(' ')).not.toContain(W_CUT);
+    });
+
+  test('a configured timestamp is never printed, valid or not', () => {
+    const text = alerts({ ...PROD, [S_CUT]: GOOD, [W_CUT]: 'not-a-date-9876' }).lines.join(' ');
+    expect(text).not.toContain(GOOD);
+    expect(text).not.toContain('not-a-date-9876');
+  });
+
+  test('outside production-data mode no cutoff warning is produced, whatever the cutoff values are', () => {
+    const envs = [
+      {}, BASE, { ...BASE, [S_CUT]: 'garbage' },
+      { ...PROD, BITRIX_PRODUCTION_DATA_ENABLED: 'false' },
+      { ...PROD, BITRIX_PRODUCTION_DATA_ENABLED: undefined },
+      { ...PROD, NODE_ENV: 'development' },
+      { ...PROD, DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_dev' },
+    ];
+    for (const env of envs) expect(cutoffLines(alerts(env).lines)).toEqual([]);
+  });
+
+  test('existing Commercial warnings are unchanged and the return value is the same; the cutoff warnings are only added', () => {
+    const env = { ...PROD, ...PC_ON, [S_FLAG]: 'yes', [W_FLAG]: 'true', BITRIX_COMMERCIAL_DOCUMENTS_ENABLED: 'sesame' };
+    const { lines, reported } = alerts(env);
+    expect(reported.map((s) => s.serviceKey)).toEqual([STRETCHER]);
+    expect(lines.slice(0, 2)).toEqual([
+      `[ALERT] Bitrix24 Deal configuration: ${STRETCHER} is disabled (flag_value_invalid); check ${S_FLAG}.`,
+      '[ALERT] Bitrix24 Commercial configuration: BITRIX_COMMERCIAL_DOCUMENTS_ENABLED has an invalid value and is treated as off.',
+    ]);
+    expect(lines).toHaveLength(4);
+    expect(cutoffLines(lines)).toHaveLength(2);
+  });
+
+  test('non-fatal: never throws, adds nothing to the global start-up problems, and does not stop assertBitrixConfiguration', () => {
+    const log = { error: jest.fn() };
+    expect(() => reportCommercialDealConfiguration(PROD, log)).not.toThrow();
+    expect(bitrixConfigurationProblems(PROD)).toEqual([]);
+    expect(() => assertBitrixConfiguration(PROD)).not.toThrow();
+    expect(log.error).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('Private Charter is unchanged', () => {
   test.each([['actual'], ['test']])('active on the %s profile with its three switches', (name) => {
     const env = { BITRIX_SYNC_ENABLED: 'true', BITRIX_DEAL_PROFILE: name, ...PC_ON };

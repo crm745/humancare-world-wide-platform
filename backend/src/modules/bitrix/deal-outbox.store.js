@@ -13,7 +13,7 @@ const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constant
 const { DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, dealRecoveryIdempotencyKey } = require('./deal-outbox');
 const { isCommercialDealKey } = require('./bitrix-config');
 const { TEST_MARKER } = require('../../common/safety/test-data-marker');
-const { activationCutoff, SERVICE_KEY: STRETCHER_SERVICE_KEY } = require('./commercial-stretcher-cutoff');
+const { activationCutoffFor, cutoffConfig } = require('./commercial-activation-cutoff');
 
 // A manual-review marker, in last_error (the status vocabulary is fixed by M6, so "ambiguous" stays the status).
 const MANUAL_REVIEW_PREFIX = 'manual_review_required';
@@ -110,8 +110,8 @@ const SCOPED_CANDIDATES_SQL = `
 // And unless `productionData`, only the record of the CURRENT E2E run is offered, whatever the status: `runName` is the exact patient name made from the
 // server-side run id (commercial-e2e-identity.js), null without one (then nothing is offered: `= NULL` matches no row). BINARY: exact, not case-insensitive.
 async function findCommercialCandidateIds(db, status, limit, profile, serviceKey, productionData, runName, env) {
-  const enforceCutoff = productionData && serviceKey === STRETCHER_SERVICE_KEY ? 1 : 0;
-  const cutoffValue = enforceCutoff ? activationCutoff(env) : null;
+  const enforceCutoff = productionData && cutoffConfig(serviceKey) ? 1 : 0;
+  const cutoffValue = enforceCutoff ? activationCutoffFor(serviceKey, env) : null;
   const cutoff = cutoffValue ? new Date(cutoffValue) : null;
   const rows = await db.$queryRaw`
     SELECT o.id AS id
@@ -164,8 +164,8 @@ const COMMERCIAL_SCOPED_CANDIDATES_SQL = `
     LIMIT ?`;
 
 async function findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName, env) {
-  const enforceCutoff = productionData && serviceKey === STRETCHER_SERVICE_KEY ? 1 : 0;
-  const cutoffValue = enforceCutoff ? activationCutoff(env) : null;
+  const enforceCutoff = productionData && cutoffConfig(serviceKey) ? 1 : 0;
+  const cutoffValue = enforceCutoff ? activationCutoffFor(serviceKey, env) : null;
   const cutoff = cutoffValue ? new Date(cutoffValue) : null;
   const caseIds = normalizeCaseIds(scope.caseIds);
   const eventIds = normalizeEventIds(scope.eventIds, caseIds);

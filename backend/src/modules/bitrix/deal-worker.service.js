@@ -35,7 +35,7 @@ const { dealServiceFor, dealServiceStatus } = require('./deal-services');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { assertDealEligible, assertDealCreationAllowed } = require('./deal-outbox');
 const { testMarkerProblem, isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
-const { cutoffProblem, SERVICE_KEY: STRETCHER_SERVICE_KEY } = require('./commercial-stretcher-cutoff');
+const { cutoffProblem, cutoffConfig } = require('./commercial-activation-cutoff');
 const { liveTargets, isLiveTarget } = require('../../common/safety/commercial-live-targets');
 const { DealMappingError } = require('./bitrix-deal');
 const { resolveProfile, eventProfileProblem, activeProfileName, referenceFieldOf, PROFILE_TEST, PROFILE_ACTUAL } = require('./bitrix-profiles');
@@ -249,9 +249,9 @@ async function revalidateLiveTargetBeforeCall(ctx, claim, initialCase, initialRe
 async function createFlow(ctx, claim, caseRecord) {
   const request = caseRecord.serviceRequest;
   const liveTarget = isCommercialDealKey(claim.serviceKey) && isLiveTarget(request, ctx.env);
-  // Production-data Stretcher creation is fail-closed until an explicit UTC activation cutoff is configured.
+  // Production-data Commercial creation is fail-closed until its explicit UTC activation cutoff is configured.
   // This is inside createFlow only: ambiguous events continue through reconcileFlow (lookup/adoption only).
-  if (claim.serviceKey === STRETCHER_SERVICE_KEY && isProductionDataEnvironment(ctx.env)) {
+  if (cutoffConfig(claim.serviceKey) && isProductionDataEnvironment(ctx.env)) {
     const cutoffRefusal = cutoffProblem(request, ctx.env);
     if (cutoffRefusal) {
       ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (${cutoffRefusal}).`);
