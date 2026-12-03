@@ -1,4 +1,4 @@
-// Commercial Air care level: exactly ICU, Ventilated, Tracheostomy, ECMO (keys crit_icu, crit_ventilated, crit_tracheostomy, crit_ecmo).
+// Commercial Air care level: exactly ICU, Ventilated, Tracheostomy, Ward, Inotropic, Home (crit_* keys); ECMO only on older requests.
 // Needs the test database, like requests.test.js. Private Charter keeps its own four care levels and its own validator, untouched.
 jest.mock('../src/modules/auth/otp-delivery.service', () => ({
   deliverOtp: jest.fn().mockResolvedValue(undefined),
@@ -39,9 +39,9 @@ const body = (serviceKey, extra = {}) => ({
 const post = (token, payload) => request(app).post('/requests').set('Authorization', `Bearer ${token}`).send(payload);
 const SUBTYPES = ['commercialair_stretcher', 'commercialair_wheelchair'];
 
-describe('the four Commercial Air care levels', () => {
-  it('are exactly ICU, Ventilated, Tracheostomy, ECMO', () => {
-    expect(COMMERCIAL_AIR_CARE_LEVEL_KEYS).toEqual(['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo']);
+describe('the Commercial Air care levels', () => {
+  it('are exactly ICU, Ventilated, Tracheostomy, Ward, Inotropic, Home', () => {
+    expect(COMMERCIAL_AIR_CARE_LEVEL_KEYS).toEqual(['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ward', 'crit_inotropic', 'crit_home']);
   });
   it('leave the original care levels (Private Charter, older requests) exactly as they were', () => {
     expect(CARE_LEVEL_KEYS).toEqual(['care_icu', 'care_stable', 'care_ambulatory', 'care_na']);
@@ -62,9 +62,9 @@ describe('POST /requests: Commercial Air care level', () => {
 
   it('takes more than one, in the order chosen', async () => {
     const { token } = await createPatient();
-    const res = await post(token, body('commercialair_stretcher', { careLevel: 'crit_icu,crit_ventilated,crit_ecmo' }));
+    const res = await post(token, body('commercialair_stretcher', { careLevel: 'crit_icu,crit_ventilated,crit_ward' }));
     expect(res.status).toBe(201);
-    expect(res.body.request.careLevel).toBe('crit_icu,crit_ventilated,crit_ecmo');
+    expect(res.body.request.careLevel).toBe('crit_icu,crit_ventilated,crit_ward');
   });
 
   it('still takes a request with no care level, and works together with the oxygen flow rate', async () => {
@@ -130,8 +130,8 @@ describe('how a stored Commercial Air care level reads (PDF, Bitrix comment)', (
     });
     expect(valueAfter(lines, 'Care level:')).toBe('ICU, ECMO');
   });
-  it('commercialAirCareLevelProblem accepts exactly the four, once each', () => {
-    for (const ok of ['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo', 'crit_icu, crit_ecmo']) expect(commercialAirCareLevelProblem(ok)).toBeNull();
-    for (const bad of ['', 'care_icu', 'crit_icu,crit_icu', null, undefined, 3, ['crit_icu']]) expect(commercialAirCareLevelProblem(bad)).toEqual(expect.any(String));
+  it('commercialAirCareLevelProblem accepts exactly the offered keys, once each', () => {
+    for (const ok of ['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ward', 'crit_icu, crit_ward']) expect(commercialAirCareLevelProblem(ok)).toBeNull();
+    for (const bad of ['', 'crit_ecmo', 'care_icu', 'crit_icu,crit_icu', null, undefined, 3, ['crit_icu']]) expect(commercialAirCareLevelProblem(bad)).toEqual(expect.any(String));
   });
 });

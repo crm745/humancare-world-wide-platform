@@ -8,7 +8,7 @@ function requestRecordData(userId, data) {
     serviceType, serviceKey, patientName, patientAge, patientGender, patientLocation, patientContact,
     origin, destination, originGeonameId, originCityName, originCountryCode, originTimezone,
     destinationGeonameId, destinationCityName, destinationCountryCode, country, preferredDate, careLevel,
-    description, deceasedRelation, placeOfDeath, dateOfDeath, mobility, equipOxygen, equipCardiacMonitor,
+    description, deceasedRelation, placeOfDeath, dateOfDeath, mobility, equipOxygen,
     equipVentilator, urgency, travelType, criticalLevel, oxygenRequired, oxygenFlowLpm,
   } = data;
   return {
@@ -38,7 +38,6 @@ function requestRecordData(userId, data) {
     dateOfDeath: dateOfDeath ? new Date(dateOfDeath) : null,
     mobility: mobility || null,
     equipOxygen: equipOxygen ?? null,
-    equipCardiacMonitor: equipCardiacMonitor ?? null,
     equipVentilator: equipVentilator ?? null,
     urgency: urgency || null,
     travelType: travelType || null,

@@ -11,7 +11,7 @@ const { createProofKeeper, PROOF_MAX_AGE_MS } = require('../phoneProof');
 
 const SRC = path.join(__dirname, '..', '..');
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8').split('\r\n').join('\n');
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 
 const WIFI = { isConnected: true, isInternetReachable: true, type: 'wifi' };
 const WIFI_UNSURE = { isConnected: true, isInternetReachable: null, type: 'wifi' }; // just reconnected: NetInfo has not tested reachability yet

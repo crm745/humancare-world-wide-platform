@@ -1,6 +1,8 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { isValidMobileNumber } from './validators';
 import { nameOf } from './phoneCountry';
+import { patientRelationshipPayload, patientRelationshipProblem } from './patientRelationship';
+import { destinationCountryPayload, destinationCountryProblem } from './destinationCountry';
 
 // Pure rules of the Medical Value Travel request (no React, no native modules), kept apart so they can be unit-tested: what is valid, what is sent, how the
 // server's composed description is read back, and how a NEW-format request is told from a legacy one.
@@ -46,6 +48,18 @@ export const MVT_SPECIALTIES = [
   'Other',
 ];
 export const MVT_OTHER_SPECIALTY = 'Other';
+// The translation key of each specialty, in the order of the list above. Only the words on screen are translated: the stored and sent value stays the English one.
+const SPECIALTY_KEYS = [
+  'cardiology', 'oncology', 'orthopedics', 'neurology', 'transplant', 'gastroenterology', 'urology', 'nephrology', 'gynecology', 'pediatrics', 'ophthalmology', 'ent', 'dermatology', 'dental', 'bariatric', 'spine', 'pulmonology', 'endocrinology', 'plastic', 'general_surgery', 'internal_medicine', 'rehabilitation', 'ayurveda', 'other',
+];
+// What a specialty is called on screen. A value that is not on the list is shown as it is.
+export function specialtyName(value, t) {
+  const i = MVT_SPECIALTIES.indexOf(value);
+  if (i < 0) return value;
+  const key = `specialty_${SPECIALTY_KEYS[i]}`;
+  const found = typeof t === 'function' ? t(key) : key;
+  return found && found !== key ? found : value;
+}
 export const GENDERS = ['Male', 'Female', 'Other'];
 
 export const NAME_MAX = 191;
@@ -221,9 +235,11 @@ export function mvtStep1Problems(d) {
     ['scope', !MVT_SCOPES.includes(d.treatmentScope)],
     ['name', !isValidMvtName(d.name)],
     ['age', !isValidMvtAge(d.age) || !GENDERS.includes(d.gender)],
+    ['patientRelationship', patientRelationshipProblem(d)],
     ['country', !d.countryIso],
     ['phone', !isValidMobileNumber(d.phone, d.cc)],
     ['location', cities.location !== null || freeTextProblem(d.location, { max: CITY_MAX, oneLine: true }) !== null],
+    ['destCountry', destinationCountryProblem(d)],
     ['dest', cities.dest !== null || freeTextProblem(d.dest, { max: CITY_MAX, oneLine: true }) !== null],
   ];
 }
@@ -263,7 +279,9 @@ export function buildMvtPayload(draft, now = new Date()) {
     patientName: d.name,
     patientAge: Number(String(d.age).trim()),
     patientGender: d.gender,
+    ...patientRelationshipPayload(d),
     country: d.countryIso,
+    ...destinationCountryPayload(d, 'medvalue'),
     patientContact: contactE164(d.cc, d.phone),
     currentCity: cityRef(d.originCity, d.location),
     destinationCity: cityRef(d.destCity, d.dest),
@@ -354,6 +372,7 @@ export const isNewMvtRequest = (request) => mvtFieldsOf(request).ok;
 export function mvtFromRequest(request, t) {
   const parsed = mvtFieldsOf(request);
   if (!parsed.ok) return null;
-  const specialty = parsed.specialty === MVT_OTHER_SPECIALTY ? `${parsed.specialty}: ${parsed.other}` : parsed.specialty;
+  const name = specialtyName(parsed.specialty, t); // the words on screen only; what is stored stays English
+  const specialty = parsed.specialty === MVT_OTHER_SPECIALTY ? `${name}: ${parsed.other}` : name;
   return { scope: mvtText(t, `mvt_scope_${request.transferScope}`), specialty, history: parsed.history };
 }

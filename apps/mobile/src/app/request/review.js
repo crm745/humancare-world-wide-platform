@@ -14,7 +14,9 @@ import { runSubmission } from '../../lib/requestUploads';
 import { fieldsFor } from '../../lib/additionalUploads';
 import { secureUuid } from '../../lib/secureRandom';
 import { uploadJournal } from '../../lib/uploadJournalDevice';
-import { asksEquipment, asksPatientMobility, needsOxygenRate, parseOxygenLpm, usesCriticalLevels } from '../../lib/requestForm';
+import { asksEquipment, asksPatientMobility, isGroundService, needsOxygenRate, parseOxygenLpm, usesCriticalLevels } from '../../lib/requestForm';
+import { patientRelationshipPayload } from '../../lib/patientRelationship';
+import { destinationCountryPayload } from '../../lib/destinationCountry';
 import {
   buildPrivateCharterPayload, fieldErrorsFromError, firstErrorLocation, isPrivateCharter, mobilityList, needsDocument, singleChoice, toCityChoice, unplacedMessages,
 } from '../../lib/privateCharter';
@@ -139,11 +141,15 @@ export default function RequestReview() {
         patientName: d.name,
         patientAge: d.age || undefined,
         patientGender: d.gender,
+        // Relationship to Patient: Ground Ambulance only (this body is also the one of every other generic service, which never gets the key).
+        ...(isGroundService(d.service) ? patientRelationshipPayload(d) : {}),
         patientLocation: d.location,
         patientContact: d.phone ? `${d.cc} ${d.phone}` : undefined,
         origin: d.location,
         destination: d.dest,
         country: d.country || undefined,
+        // Destination Country: Ground Ambulance only (this body is also the one of every other generic service, which never gets the key).
+        ...(isGroundService(d.service) ? destinationCountryPayload(d, 'ground') : {}),
         preferredDate: d.date || undefined,
         // Commercial Air and Ground send their care levels as keys ("crit_icu,crit_ecmo"); every other service sends the labels, as always.
         careLevel: transport && d.care.length ? (usesCriticalLevels(d.service) ? d.care.join(',') : d.care.map(t).join(', ')) : undefined,
@@ -156,7 +162,6 @@ export default function RequestReview() {
           equipOxygen: d.equipOxygen,
           // Commercial Air and Ground only, and only while Oxygen is on: the flow rate in LPM, as a number.
           ...(needsOxygenRate(d.service) && d.equipOxygen ? { equipOxygenLpm: parseOxygenLpm(d.oxygenLpm) } : {}),
-          ...(asksEquipment(d.service, 'equipCardiac') ? { equipCardiacMonitor: d.equipCardiac } : {}),
           ...(asksEquipment(d.service, 'equipVentilator') ? { equipVentilator: d.equipVentilator } : {}),
         } : {}),
         urgency: d.urgency || undefined,

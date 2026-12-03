@@ -1,5 +1,5 @@
 /* global describe, test, expect, jest, __dirname */
-// Pull-to-refresh must behave the same in EVERY language (English, Hindi, Marathi, Gujarati, Telugu, Arabic): the same screens, the same gesture, the same loading and error messages (each in its own
+// Pull-to-refresh must behave the same in EVERY language (English, Hindi, Arabic, German, Japanese, Simplified Chinese): the same screens, the same gesture, the same loading and error messages (each in its own
 // language), nothing that depends on which language is chosen. The direction of the layout is set once, at the root, for Arabic: the refresh code adds nothing of its own. Source checks and the real
 // dictionary: no device, no network.
 const fs = require('fs');
@@ -11,7 +11,7 @@ const { runNetworkRefresh, REFRESH_MIN_MS } = require('../networkRefresh');
 
 const SRC = path.join(__dirname, '..', '..');
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8').replace(/\r\n/g, '\n');
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 const t = (lang) => (key, values) => translate(I18N, lang, key, values);
 const placeholders = (text) => (String(text).match(/\{\{?[A-Za-z0-9_.]+\}?\}/g) || []).sort().join(',');
 
@@ -29,7 +29,7 @@ describe('the same screens are pullable whatever the language', () => {
       // the lines that create or wire the control mention no language, direction or script
       const lines = source.split('\n').filter((line) => /AppRefreshControl|onRefresh|useNetworkRefresh|refreshControl/.test(line) && !line.trim().startsWith('//') && !line.trim().startsWith('import'));
       expect(lines.length).toBeGreaterThan(0);
-      for (const line of lines) expect({ file, line, langSpecific: /\blang\b|isRTL|rtl|direction|['"](?:AR|HI|MR|GU|TE|EN)['"]/i.test(line) }).toEqual({ file, line, langSpecific: false });
+      for (const line of lines) expect({ file, line, langSpecific: /\blang\b|isRTL|rtl|direction|['"](?:AR|HI|DE|JA|ZH-CN|EN)['"]/i.test(line) }).toEqual({ file, line, langSpecific: false });
     }
   });
   test('the only conditions on the control are about the account (a corporate account has its own screens), never the language', () => {
@@ -49,7 +49,7 @@ describe('the same screens are pullable whatever the language', () => {
   test('the shared pieces add nothing of their own for any language', () => {
     for (const file of ['lib/useNetworkRefresh.js', 'lib/networkRefresh.js', 'lib/useResource.js']) {
       const code = read(file).split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
-      expect({ file, langSpecific: /isRTL|\brtl\b|direction|I18nManager|['"](?:AR|HI|MR|GU|TE)['"]/.test(code) }).toEqual({ file, langSpecific: false });
+      expect({ file, langSpecific: /isRTL|\brtl\b|direction|I18nManager|['"](?:AR|HI|DE|JA|ZH-CN)['"]/.test(code) }).toEqual({ file, langSpecific: false });
     }
   });
 });

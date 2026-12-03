@@ -1,6 +1,6 @@
 /* global describe, test, expect, __dirname */
 // Service Detail pages, country names and dropdowns, Stretcher / Wheelchair options, Notifications, About HumanCare, Privacy Policy and Terms: all of their text goes through t() and is
-// translated in the six languages (English, Hindi, Marathi, Gujarati, Telugu, Arabic).
+// translated in the six languages (English, Hindi, Arabic, German, Japanese, Simplified Chinese).
 const fs = require('fs');
 const path = require('path');
 const I18N = require('../../data/i18n.json');
@@ -14,7 +14,7 @@ const { localizedServiceContent, STAT_LABEL_KEYS, STAT_VALUE_KEYS } = require('.
 const C = require('../countryNames');
 const { nameOf } = require('../phoneCountry');
 
-const CODES = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const CODES = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 const OTHERS = CODES.filter((c) => c !== 'EN');
 const SRC = path.join(__dirname, '..', '..');
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8').split('\r\n').join('\n');
@@ -24,6 +24,7 @@ describe('Service Detail pages', () => {
   const needsWords = (v) => /[a-z]/.test(v);
   test('the English dictionary holds exactly the text of data/services.json (title, description, every feature, stat labels and wordy values)', () => {
     for (const [key, svc] of Object.entries(SERVICES)) {
+      if (svc.approved) { expect(I18N.EN[`sd_${key}_title`]).toBe(svc.title); continue; } // the service NAME keeps its dictionary key; the approved PDF content is English only and has none (see the test below)
       expect(I18N.EN[`sd_${key}_title`]).toBe(svc.title);
       expect(I18N.EN[`sd_${key}_desc`]).toBe(svc.desc);
       svc.features.forEach((f, i) => expect(I18N.EN[`sd_${key}_f${i + 1}`]).toBe(f));
@@ -37,6 +38,7 @@ describe('Service Detail pages', () => {
   test.each(OTHERS)('%s: every service is shown in the language: title, description, features and figures', (lang) => {
     const t = tFor(lang);
     for (const [key, svc] of Object.entries(SERVICES)) {
+      if (svc.approved) { expect(localizedServiceContent(svc, key, t).title).not.toBe(svc.title); continue; } // the name is translated as before; the PDF content is English in every language: see the test below
       const content = localizedServiceContent(svc, key, t);
       expect(content.title).not.toBe(svc.title);
       expect(content.desc).not.toBe(svc.desc);
@@ -53,6 +55,15 @@ describe('Service Detail pages', () => {
     const t = tFor('EN');
     for (const [key, svc] of Object.entries(SERVICES)) expect(localizedServiceContent(svc, key, t)).toEqual({ title: svc.title, desc: svc.desc, features: svc.features, stats: svc.stats });
   });
+  test.each(CODES)('%s: the nine services from the approved PDF keep their translated NAME and show the English PDF description, highlights and offerings, with no stale translated text left behind', (lang) => {
+    const approved = Object.entries(SERVICES).filter(([, svc]) => svc.approved);
+    expect(approved.map(([key]) => key).sort()).toEqual(['commercialair', 'corporate', 'ground', 'homecare', 'marine', 'medvalue', 'mortal', 'privatecharter', 'tele']);
+    for (const [key, svc] of approved) {
+      expect(svc.detailTitle).toBeUndefined(); // the PDF heading is not used as the service name
+      expect(localizedServiceContent(svc, key, tFor(lang))).toEqual({ title: I18N[lang][`sd_${key}_title`], desc: svc.desc, features: svc.features, stats: svc.stats });
+      expect(Object.keys(I18N[lang]).filter((k) => new RegExp(`^sd_${key}_`).test(k))).toEqual([`sd_${key}_title`]);
+    }
+  });
   test('a missing translation falls back to the English text (never a key)', () => {
     const t = (key) => key; // a dictionary with nothing
     const air = localizedServiceContent(SERVICES.air, 'air', t);
@@ -60,19 +71,26 @@ describe('Service Detail pages', () => {
     expect(air.features).toEqual(SERVICES.air.features);
   });
   test('every label and wordy value of every service has a key', () => {
-    for (const svc of Object.values(SERVICES)) for (const s of svc.stats) { expect(STAT_LABEL_KEYS[s.label]).toBeTruthy(); if (needsWords(s.value)) expect(STAT_VALUE_KEYS[s.value]).toBeTruthy(); }
+    for (const svc of Object.values(SERVICES).filter((x) => !x.approved)) for (const s of svc.stats) { expect(STAT_LABEL_KEYS[s.label]).toBeTruthy(); if (needsWords(s.value)) expect(STAT_VALUE_KEYS[s.value]).toBeTruthy(); }
   });
   test('the screen uses it; the service names that are SENT with a request are untouched', () => {
     const page = read('app/service/[key].js');
     expect(page).toContain("import { localizedServiceContent } from '../../lib/serviceText';");
     expect(page).toContain("lang === 'EN' ? detailContent(local, live, key) : detailContent(content, null, key)");
-    expect(page).toContain('{content.stats.map((st) => (');
+    expect(page).toContain('<KeyHighlights rows={buildHighlightRows(content.stats, local.stats)} />'); // the highlights come from the translated content (their English is local.stats)
     expect(SERVICES.privatecharter.title).toBe('Private Charter Air Ambulance Service'); // sent as the serviceType: not translated in the data file
   });
 });
 
 describe('country names and the Select Country dropdowns', () => {
-  test.each(OTHERS)('%s: every country in the list has a name in the language, and it is not the English one', (lang) => {
+  // Many German names are spelt as in English, so German is checked against known translations instead of "differs from English".
+  test('German: every country in the list has a name, and known countries have their German one', () => {
+    expect(COUNTRIES.filter((c) => !COUNTRY_NAMES.DE[c.code] || COUNTRY_NAMES.DE[c.code] === c.code).map((c) => c.code)).toEqual([]);
+    expect(COUNTRY_NAMES.DE).toMatchObject({
+      IN: 'Indien', DE: 'Deutschland', AT: 'Österreich', CH: 'Schweiz', FR: 'Frankreich', US: 'Vereinigte Staaten', GB: 'Vereinigtes Königreich', AE: 'Vereinigte Arabische Emirate',
+    });
+  });
+  test.each(OTHERS.filter((l) => l !== 'DE'))('%s: every country in the list has a name in the language, and it is not the English one', (lang) => {
     const missing = COUNTRIES.filter((c) => !COUNTRY_NAMES[lang][c.code]).map((c) => c.code);
     expect(missing).toEqual([]);
     const sameAsEnglish = COUNTRIES.filter((c) => COUNTRY_NAMES[lang][c.code] === c.name && /[A-Za-z]/.test(c.name) && !/^(India|Chad)$/.test(c.name)).map((c) => c.code);
@@ -82,8 +100,8 @@ describe('country names and the Select Country dropdowns', () => {
     expect(Object.keys(COUNTRY_NAME_BY_ISO).filter((iso) => !COUNTRY_NAMES[lang][iso])).toEqual([]);
   });
   test('the names are written in each language\'s script', () => {
-    const script = { HI: /[ऀ-ॿ]/, MR: /[ऀ-ॿ]/, GU: /[઀-૿]/, TE: /[ఀ-౿]/, AR: /[؀-ۿ]/ };
-    for (const lang of OTHERS) for (const [iso, name] of Object.entries(COUNTRY_NAMES[lang])) expect({ lang, iso, ok: script[lang].test(name) }).toEqual({ lang, iso, ok: true });
+    const script = { HI: /[ऀ-ॿ]/, AR: /[؀-ۿ]/, JA: /[぀-ヿ一-鿿]/, 'ZH-CN': /[一-鿿]/ };
+    for (const lang of Object.keys(script)) for (const [iso, name] of Object.entries(COUNTRY_NAMES[lang])) expect({ lang, iso, ok: script[lang].test(name) }).toEqual({ lang, iso, ok: true });
   });
   test('what is shown is localized; what is stored and sent stays English', () => {
     expect(C.countryName('IN', 'HI')).toBe(COUNTRY_NAMES.HI.IN);
@@ -150,10 +168,11 @@ describe('Stretcher and Wheelchair', () => {
     const { AIRLINE_MODES } = require('../../data/mock');
     expect(AIRLINE_MODES).toEqual(['stretcher', 'wheelchair']);
   });
-  test('the Medical Escort service text that mentions them is translated', () => {
+  test('the Commercial Airline service page (approved PDF content) mentions stretcher and wheelchair arrangements, in every language', () => {
     for (const lang of OTHERS) {
-      expect(I18N[lang].sd_commercialair_f1).not.toBe(I18N.EN.sd_commercialair_f1);
-      expect(I18N[lang].sd_commercialair_desc).not.toBe(I18N.EN.sd_commercialair_desc);
+      const content = localizedServiceContent(SERVICES.commercialair, 'commercialair', tFor(lang));
+      expect(content.features.join(' ')).toMatch(/Stretcher/);
+      expect(content.features.join(' ')).toMatch(/Wheelchair/);
     }
   });
 });

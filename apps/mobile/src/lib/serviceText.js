@@ -37,6 +37,9 @@ const word = (t, key, fallback) => { const text = t(key); return text && text !=
 
 // `local`: the service's bundled content (data/services.json); `serviceKey`: its key there ("air", "ground" ...).
 export function localizedServiceContent(local, serviceKey, t) {
+  // Approved PDF content (`approved` in data/services.json) is English only: every language shows the description, highlights and "what we provide" as they are (no dictionary keys exist for them).
+  // The service NAME is not part of it: it stays translated exactly as before (sd_<service>_title).
+  if (local.approved) return { title: word(t, `sd_${serviceKey}_title`, local.title), desc: local.desc, features: local.features, stats: local.stats };
   return {
     title: word(t, `sd_${serviceKey}_title`, local.title),
     desc: word(t, `sd_${serviceKey}_desc`, local.desc),

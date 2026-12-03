@@ -299,9 +299,9 @@ describe('Private Charter: origin and destination cities', () => {
   });
 
   it('a request with several critical levels passes them on as an ordered list', async () => {
-    const res = await post({ ...valid(), criticalLevel: ['ecmo', 'icu'] });
+    const res = await post({ ...valid(), criticalLevel: ['ward', 'icu'] });
     expect(res.status).toBe(201);
-    expect(createRequest.mock.calls[0][1].criticalLevel).toEqual(['icu', 'ecmo']);
+    expect(createRequest.mock.calls[0][1].criticalLevel).toEqual(['icu', 'ward']);
   });
 
   it('tells two cities of the same name apart by id', () => {
@@ -479,13 +479,13 @@ describe('Private Charter: travel type, critical level and oxygen (revised form)
 
   it.each([
     ['a bare string', 'icu'], ['a number', 1], ['an object', {}], ['empty', ''], ['an empty list', []], ['an unknown key', ['stable']], ['a label', ['ICU / Critical']],
-    ['an old care key', ['care_icu']], ['a duplicate', ['icu', 'icu']], ['a number in the list', [1]], ['a null in the list', [null]], ['too many', ['icu', 'ventilated', 'tracheostomy', 'ecmo', 'icu']],
+    ['an old care key', ['care_icu']], ['the retired ECMO', ['ecmo']], ['a duplicate', ['icu', 'icu']], ['a number in the list', [1]], ['a null in the list', [null]], ['too many', ['icu', 'ventilated', 'tracheostomy', 'ward', 'inotropic', 'home', 'icu']],
   ])('refuses a critical level that is %s (it is a list of one or more distinct choices)', async (_label, value) => {
     await expectRefused({ ...valid(), criticalLevel: value }, 'criticalLevel');
   });
-  it.each([['icu'], ['ecmo'], ['icu', 'ecmo'], ['ecmo', 'icu', 'ventilated', 'tracheostomy']])('accepts critical level %j and returns it in form order', (...levels) => {
+  it.each([['icu'], ['ward'], ['icu', 'home'], ['home', 'inotropic', 'ward', 'icu', 'ventilated', 'tracheostomy']])('accepts critical level %j and returns it in form order', (...levels) => {
     const sent = validate({ ...valid(), criticalLevel: levels }).data.criticalLevel;
-    expect(sent).toEqual(['icu', 'ventilated', 'tracheostomy', 'ecmo'].filter((key) => levels.includes(key)));
+    expect(sent).toEqual(['icu', 'ventilated', 'tracheostomy', 'ward', 'inotropic', 'home'].filter((key) => levels.includes(key)));
   });
 
   it.each([['a string', 'yes'], ['the text true', 'true'], ['a number', 1], ['empty', ''], ['a list', []]])('Oxygen Required must be a strict boolean: refuses %s', async (_label, value) => {

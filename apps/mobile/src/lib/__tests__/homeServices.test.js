@@ -44,7 +44,7 @@ describe('the eight top-level services, in the approved order', () => {
   test('every title exists in all six languages, and the other five are translated', () => {
     for (const s of HOME_SERVICES) {
       for (const lang of Object.keys(i18n)) expect(i18n[lang][s.title]).toBeTruthy();
-      for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) expect(i18n[lang][s.title]).not.toBe(i18n.EN[s.title]);
+      for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) expect(i18n[lang][s.title]).not.toBe(i18n.EN[s.title]);
     }
   });
 });
@@ -122,15 +122,15 @@ describe('Marine Medical Safety and Medical Value Travel are full services, with
   test('no tile on Home or All Services is a placeholder any more', () => {
     expect(HOME_SERVICES.filter((s) => s.placeholder)).toEqual([]);
   });
-  // Marine Medical Safety's page shows no figures: its "100+ Ports Covered", "21+ Years Experience" and "24/7 Tele-Medical Advice" were all removed because the official
-  // website does not support them (the list stays, empty, because the page draws whatever list the service has). Medical Value Travel keeps its three.
-  test.each(NEW)('%s has its service page: a title, a description, its figures and four things it includes', (key, title) => {
+  // Both pages carry the approved "Humancare Application Content" PDF text: three key highlights (Marine's are a single phrase each, with no second line) and everything the PDF lists under "What we provide".
+  test.each(NEW)('%s has its service page: a title, a description, its three highlights and what it provides', (key, title) => {
     const svc = services[key];
     expect(svc.title).toBe(title);
     expect(svc.desc.length).toBeGreaterThan(60);
-    expect(svc.stats).toHaveLength(key === 'marine' ? 0 : 3);
-    for (const st of svc.stats) { expect(st.value).toBeTruthy(); expect(st.label).toBeTruthy(); }
-    expect(svc.features).toHaveLength(4);
+    expect(svc.approved).toBe(true);
+    expect(svc.stats).toHaveLength(3);
+    for (const st of svc.stats) { expect(st.value).toBeTruthy(); if (key !== 'marine') expect(st.label).toBeTruthy(); }
+    expect(svc.features.length).toBeGreaterThanOrEqual(4);
   });
   test.each(NEW)('%s uses a picture the app already has', (key, title, img) => {
     expect(services[key].img).toBe(img);
@@ -166,7 +166,7 @@ describe('Marine Medical Safety and Medical Value Travel are full services, with
     for (const [key] of NEW) {
       const tile = SERVICE_TILES.find((s) => s.key === key);
       for (const lang of Object.keys(i18n)) { expect(i18n[lang][tile.title]).toBeTruthy(); expect(i18n[lang][tile.sub]).toBeTruthy(); }
-      for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) { expect(i18n[lang][tile.title]).not.toBe(i18n.EN[tile.title]); expect(i18n[lang][tile.sub]).not.toBe(i18n.EN[tile.sub]); }
+      for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) { expect(i18n[lang][tile.title]).not.toBe(i18n.EN[tile.title]); expect(i18n[lang][tile.sub]).not.toBe(i18n.EN[tile.sub]); }
     }
     expect(i18n.EN.svc_marine_sub).toBe('Care at Sea & Evacuation');
     expect(i18n.EN.svc_medvalue_sub).toBe('Treatment Abroad, Arranged');

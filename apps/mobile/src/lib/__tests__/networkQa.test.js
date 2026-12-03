@@ -11,7 +11,7 @@ const { pluralText } = require('../plural');
 
 const SRC = path.join(__dirname, '..', '..');
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8').split('\r\n').join('\n');
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 
 describe('the startup session check is bounded and ends in Can\'t Connect', () => {
   beforeEach(() => jest.useFakeTimers());

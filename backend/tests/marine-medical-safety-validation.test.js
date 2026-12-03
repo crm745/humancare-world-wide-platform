@@ -54,8 +54,8 @@ describe('a complete valid request', () => {
     const { data, error } = run();
     expect(error).toBeUndefined();
     expect(data).toEqual({
-      serviceType: 'Marine Medical Safety', serviceKey: 'marine', transferScope: 'international', patientName: 'Asha Nair', patientAge: 61, patientGender: 'Female',
-      country: 'India', patientContact: '+919876543210', origin: MUMBAI.label, patientLocation: MUMBAI.label, destination: DUBAI.label, preferredDate: null,
+      serviceType: 'Marine Medical Safety', serviceKey: 'marine', transferScope: 'international', patientName: 'Asha Nair', patientAge: 61, patientGender: 'Female', patientRelationship: null,
+      country: 'India', destinationCountry: null, patientContact: '+919876543210', origin: MUMBAI.label, patientLocation: MUMBAI.label, destination: DUBAI.label, preferredDate: null,
       careLevel: null, equipOxygen: null, equipOxygenLpm: null, description: 'Marine Medical Safety v1 (history 0)',
       originGeonameId: 1, originCityName: 'Mumbai', originCountryCode: 'IN', originTimezone: 'Asia/Kolkata',
       destinationGeonameId: 3, destinationCityName: 'Dubai', destinationCountryCode: 'AE',
@@ -262,16 +262,16 @@ describe('Critical Level: optional, one or more of the four keys', () => {
     expect(error).toBeUndefined();
     expect(data.careLevel).toBeNull();
   });
-  test('the four keys, in the order shown', () => {
-    expect(CRITICAL_LEVELS).toEqual(['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo']);
+  test('the offered keys, in the order shown', () => {
+    expect(CRITICAL_LEVELS).toEqual(['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ward', 'crit_inotropic', 'crit_home']);
   });
   test.each(CRITICAL_LEVELS)('%s alone is accepted, as text and as a list', (key) => {
     expect(run({ careLevel: key }).data.careLevel).toBe(key);
     expect(run({ careLevel: [key] }).data.careLevel).toBe(key);
   });
   test.each([
-    ['two, as text', 'crit_icu,crit_ecmo', 'crit_icu,crit_ecmo'],
-    ['all four, as a list, in the order chosen', ['crit_tracheostomy', 'crit_icu', 'crit_ecmo', 'crit_ventilated'], 'crit_tracheostomy,crit_icu,crit_ecmo,crit_ventilated'],
+    ['two, as text', 'crit_icu,crit_ward', 'crit_icu,crit_ward'],
+    ['all four, as a list, in the order chosen', ['crit_tracheostomy', 'crit_icu', 'crit_ward', 'crit_ventilated'], 'crit_tracheostomy,crit_icu,crit_ward,crit_ventilated'],
     ['spaces around the pieces are dropped', ' crit_icu , crit_ventilated ', 'crit_icu,crit_ventilated'],
   ])('several: %s', (_n, value, stored) => {
     expect(run({ careLevel: value }).data.careLevel).toBe(stored);

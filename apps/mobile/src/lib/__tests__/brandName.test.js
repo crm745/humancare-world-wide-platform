@@ -1,6 +1,6 @@
 /* global describe, test, expect, __dirname */
 // The company name that patients see is exactly "Humancare World Wide" (Latin script). No other spelling of it may be visible: not in the six language files, not in the app's visible English literals,
-// not in the app's name or its permission texts. The Hindi, Marathi, Gujarati, Telugu and Arabic files use the same Latin spelling (checked at the end of this file).
+// not in the app's name or its permission texts. The Hindi, Arabic, German, Japanese and Simplified Chinese dictionaries use the same Latin spelling (checked at the end of this file).
 // Technical identifiers (humancareworldwide.com, ops@..., com.humancareworldwide.app, storage keys) are lowercase and are not the visible name.
 const fs = require('fs');
 const path = require('path');
@@ -9,7 +9,7 @@ const ABOUT = require('../../data/aboutContent');
 
 const NAME = 'Humancare World Wide';
 const root = path.join(__dirname, '..', '..', '..');
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 // A wrong spelling: HumanCare / Humancare not followed by " World Wide", the one-word "Worldwide", "World wide", "Human Care", or the shouting wordmark.
 const WRONG = /Human[Cc]are(?! World Wide)|Human[Cc]are World ?[Ww]ide(?<!Humancare World Wide)|Humancare Worldwide|Human Care|HUMANCARE|HumanCare/;
 
@@ -53,14 +53,17 @@ describe('the visible literals outside the language files', () => {
   });
 });
 
-// The company name is written in Latin script as `Humancare World Wide` in every language: no Hindi, Marathi, Gujarati, Telugu or Arabic transliteration.
+// The company name is written in Latin script as `Humancare World Wide` in every language: no Hindi, Arabic, German, Japanese or Chinese transliteration or translation.
 describe('the company name in the five other languages', () => {
   const I18N = require('../../data/i18n.json');
+  // Known transliterations or translations of the name. Chinese has no established one to look for.
   const TRANSLITERATION = {
-    HI: /ह्यूमनकेयर/, MR: /ह्यूमनकेअर/, GU: /હ્યુમનકેર/, TE: /హ్యూమన్\u200c?కేర్/, AR: /هيومان كير/,
+    HI: /ह्यूमनकेयर/, AR: /هيومان كير/, DE: /Humancare Weltweit/i, JA: /ヒューマンケア/,
   };
-  test.each(Object.keys(TRANSLITERATION))('%s keeps the Latin spelling and has no transliteration', (lang) => {
+  test.each(Object.keys(TRANSLITERATION))('%s has no transliteration of the name', (lang) => {
     expect(Object.entries(I18N[lang]).filter(([, v]) => TRANSLITERATION[lang].test(v)).map(([k]) => k)).toEqual([]);
+  });
+  test.each(['HI', 'AR', 'DE', 'JA', 'ZH-CN'])('%s keeps the Latin spelling', (lang) => {
     expect(I18N[lang].about_p1).toContain('Humancare World Wide');
     expect(I18N[lang].faq_q2).toContain('Humancare World Wide');
   });

@@ -1,5 +1,5 @@
 // Commercial Air restructuring (backend): Travel type (Stretcher / Wheelchair) is the service key's subtype, so it is already persisted and
-// returned; Required on board is Oxygen and Cardiac monitor only (the Ventilator is the care level "Ventilated"). Needs the test database.
+// returned; Required on board is Oxygen only (the Ventilator is the care level "Ventilated"). Needs the test database.
 // Private Charter and every other service keep their rules (their suites, and the checks at the end).
 jest.mock('../src/modules/auth/otp-delivery.service', () => ({
   deliverOtp: jest.fn().mockResolvedValue(undefined),
@@ -65,17 +65,18 @@ describe('Travel type', () => {
     }
   });
 
-  it('works with every other Commercial Air answer: oxygen flow rate, care levels in the order chosen, Cardiac monitor', async () => {
+  it('works with every other Commercial Air answer: oxygen flow rate, care levels in the order chosen', async () => {
     const { token } = await createPatient();
     for (const [key] of SUBTYPES) {
-      const res = await post(token, body(key, { careLevel: 'crit_ecmo,crit_icu,crit_ventilated', equipOxygen: true, equipOxygenLpm: 3.5, equipCardiacMonitor: true }));
+      const res = await post(token, body(key, { careLevel: 'crit_ward,crit_icu,crit_ventilated', equipOxygen: true, equipOxygenLpm: 3.5, equipCardiacMonitor: true })); // sent by an older build: ignored
       expect(res.status).toBe(201);
-      expect(res.body.request).toMatchObject({ careLevel: 'crit_ecmo,crit_icu,crit_ventilated', equipOxygen: true, equipOxygenLpm: 3.5, equipCardiacMonitor: true });
+      expect(res.body.request).toMatchObject({ careLevel: 'crit_ward,crit_icu,crit_ventilated', equipOxygen: true, equipOxygenLpm: 3.5 });
+      expect(res.body.request).not.toHaveProperty('equipCardiacMonitor');
     }
   });
 });
 
-describe('Required on board: Oxygen and Cardiac monitor only', () => {
+describe('Required on board: Oxygen only', () => {
   it.each(SUBTYPES)('%s refuses the Ventilator as equipment', async (key) => {
     const { token } = await createPatient();
     const refused = await post(token, body(key, { equipVentilator: true }));
@@ -132,7 +133,7 @@ describe('request summary PDF', () => {
     const lines = await renderPdfLines({ ...base, serviceKey: key });
     expect(valueAfter(lines, 'Travel type:')).toBe(label);
     expect(valueAfter(lines, 'Care level:')).toBe('ICU, ECMO');
-    expect(valueAfter(lines, 'Required on board:')).toBe('Oxygen (4 LPM), Cardiac monitor');
+    expect(valueAfter(lines, 'Required on board:')).toBe('Oxygen (4 LPM)');
   });
   it('other services have no Travel type row', async () => {
     const lines = await renderPdfLines({ ...base, serviceKey: 'ground', equipOxygenLpm: null });
@@ -140,6 +141,6 @@ describe('request summary PDF', () => {
   });
   it('older Commercial Air requests (Ventilator saved as equipment) still print as they were', async () => {
     const lines = await renderPdfLines({ ...base, serviceKey: 'commercialair_stretcher', equipVentilator: true });
-    expect(valueAfter(lines, 'Required on board:')).toBe('Oxygen (4 LPM), Cardiac monitor, Ventilator');
+    expect(valueAfter(lines, 'Required on board:')).toBe('Oxygen (4 LPM), Ventilator');
   });
 });

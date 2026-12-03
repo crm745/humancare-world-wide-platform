@@ -71,8 +71,8 @@ export function toListItem(request) {
 // language the app is showing now); everything else is left as stored, byte for byte, so an old
 // label, a typed note or an odd comma is never reworded. Same rule as the backend's
 // care-level.js (PDF and Bitrix). `t` is the app's translate function.
-// Plus Commercial Air's own four (ICU, Ventilated, Tracheostomy, ECMO).
-const CARE_LEVEL_KEYS = ['care_icu', 'care_stable', 'care_ambulatory', 'care_na', 'crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo'];
+// Plus the critical levels (ICU, Ventilated, Tracheostomy, Ward, Inotropic, Home, and ECMO on older requests: no longer offered).
+const CARE_LEVEL_KEYS = ['care_icu', 'care_stable', 'care_ambulatory', 'care_na', 'crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo', 'crit_ward', 'crit_inotropic', 'crit_home'];
 
 export function careLevelText(value, t) {
   if (typeof value !== 'string' || value === '') return value;

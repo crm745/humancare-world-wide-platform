@@ -1,5 +1,5 @@
 /* global describe, test, expect, __dirname */
-// The six languages (English, Hindi, Marathi, Gujarati, Telugu, Arabic) are complete and stay complete: the same keys everywhere, every value really translated, the same placeholders,
+// The six languages (English, Hindi, Arabic, German, Japanese, Simplified Chinese) are complete and stay complete: the same keys everywhere, every value really translated, the same placeholders,
 // every key the code asks for exists, no English sentence is hard-coded in a screen, and the language machinery (registry, fallback, saved choice, switching, RTL) holds.
 const fs = require('fs');
 const path = require('path');
@@ -11,13 +11,20 @@ const { errorText, KNOWN_MESSAGES } = require('../errorText');
 const { genderLabels } = require('../genderLabels');
 const { passwordProblemKey } = require('../validators');
 
-const CODES = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const CODES = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 const OTHERS = CODES.filter((c) => c !== 'EN');
 const EN_KEYS = Object.keys(I18N.EN);
 const SRC = path.join(__dirname, '..', '..');
 
 // The script each language is written in: every value of it holds at least one letter of that script (the brand-neutral "SOS" is the one international sign).
-const SCRIPT = { HI: /[ऀ-ॿ]/, MR: /[ऀ-ॿ]/, GU: /[઀-૿]/, TE: /[ఀ-౿]/, AR: /[؀-ۿ]/ };
+// German is written in Latin script, so it has no script check: the "not the English text" check below covers it.
+const SCRIPT = { HI: /[ऀ-ॿ]/, AR: /[؀-ۿ]/, JA: /[぀-ヿ一-鿿]/, 'ZH-CN': /[一-鿿]/ };
+// German words that are the same as the English ones.
+const GERMAN_SAME = new Set(['prof_support', 'pd_patient', 'prof_footer', 'country_oman', 'docs_dl_title', 'lbl_name', 'lbl_patient', 'lbl_status', 'quotation_version', 'tcp_route_heading', 'req_step_patient', 'req_details', 'crit_ecmo', 'critical_ecmo', 'rd_patient', 'rd_transfer_international', 'tele_scope_international', 'mortal_scope_international', 'mvt_scope_international', 'marine_scope_international']);
+// The care levels are still English in German, Japanese and Chinese: the backend's table of stored care-level labels must hold every label the app
+// ships (backend/src/common/constants/request.constants.js), so translating them needs a backend change first.
+const CARE_LEVEL_KEYS = ['care_icu', 'care_stable', 'care_ambulatory', 'care_na'];
+const stillEnglish = (lang, key) => ['DE', 'JA', 'ZH-CN'].includes(lang) && CARE_LEVEL_KEYS.includes(key);
 // Values that are the same in every language: the SOS label, and the company name, which is always written in Latin script as `Humancare World Wide`.
 const INTERNATIONAL = new Set(['sos_btn', 'gs_logo_label']);
 const placeholders = (text) => [...String(text).matchAll(/\{\{\s*([\w.]+)\s*\}\}|\{(\w+)\}/g)].map((m) => m[1] || m[2]).sort().join('|');
@@ -56,11 +63,14 @@ describe('every value is real text, translated, in the right script', () => {
     }
   });
   test.each(OTHERS)('%s: no value is the English text left in place', (lang) => {
-    const same = EN_KEYS.filter((k) => !INTERNATIONAL.has(k) && I18N[lang][k] === I18N.EN[k] && /[A-Za-z]{4,}/.test(I18N.EN[k]));
+    const same = EN_KEYS.filter((k) => !INTERNATIONAL.has(k) && !stillEnglish(lang, k) && !(lang === 'DE' && GERMAN_SAME.has(k)) && I18N[lang][k] === I18N.EN[k] && /[A-Za-z]{4,}/.test(I18N.EN[k]));
     expect(same).toEqual([]);
   });
-  test.each(OTHERS)('%s: every value is written in the language\'s own script', (lang) => {
-    const missing = EN_KEYS.filter((k) => !INTERNATIONAL.has(k) && !SCRIPT[lang].test(I18N[lang][k]));
+  test('the care levels are knowingly still English in German, Japanese and Chinese', () => {
+    for (const lang of ['DE', 'JA', 'ZH-CN']) for (const key of CARE_LEVEL_KEYS) expect({ lang, key, text: I18N[lang][key] }).toEqual({ lang, key, text: I18N.EN[key] });
+  });
+  test.each(Object.keys(SCRIPT))('%s: every value is written in the language\'s own script', (lang) => {
+    const missing = EN_KEYS.filter((k) => !INTERNATIONAL.has(k) && !stillEnglish(lang, k) && !SCRIPT[lang].test(I18N[lang][k]));
     expect(missing).toEqual([]);
   });
   test('no value keeps a stray, unfilled or broken {{ }} / { } mark', () => {
@@ -174,7 +184,7 @@ describe('no English sentence is hard-coded in a screen', () => {
 describe('the registry, the saved choice and switching', () => {
   test('the six languages are registered and supported; the others are not', () => {
     for (const code of CODES) expect(L.isSupportedLanguage(code)).toBe(true);
-    for (const code of ['FR', 'ES', '', null, undefined, 'constructor']) expect(L.isSupportedLanguage(code)).toBe(false);
+    for (const code of ['FR', 'ES', 'MR', 'GU', 'TE', 'ZH', '', null, undefined, 'constructor']) expect(L.isSupportedLanguage(code)).toBe(false);
     expect(Object.keys(L.LANGUAGE_REGISTRY)).toEqual(CODES);
     expect(L.supportedLanguages().map((l) => l.code)).toEqual(CODES);
   });
@@ -190,12 +200,13 @@ describe('the registry, the saved choice and switching', () => {
   });
   test('the phone\'s language picks the matching one of the six, English otherwise', () => {
     expect(L.matchDeviceLanguage([{ languageCode: 'hi' }])).toBe('HI');
-    expect(L.matchDeviceLanguage([{ languageCode: 'mr' }])).toBe('MR');
-    expect(L.matchDeviceLanguage([{ languageCode: 'gu' }])).toBe('GU');
-    expect(L.matchDeviceLanguage([{ languageCode: 'te' }])).toBe('TE');
     expect(L.matchDeviceLanguage([{ languageCode: 'ar', languageTag: 'ar-AE' }])).toBe('AR');
-    expect(L.matchDeviceLanguage([{ languageCode: 'fr' }, { languageCode: 'te' }])).toBe('TE');
+    expect(L.matchDeviceLanguage([{ languageCode: 'de' }])).toBe('DE');
+    expect(L.matchDeviceLanguage([{ languageCode: 'ja' }])).toBe('JA');
+    expect(L.matchDeviceLanguage([{ languageCode: 'zh', languageTag: 'zh-CN' }])).toBe('ZH-CN');
+    expect(L.matchDeviceLanguage([{ languageCode: 'fr' }, { languageCode: 'de' }])).toBe('DE');
     expect(L.matchDeviceLanguage([{ languageCode: 'fr' }])).toBe('EN');
+    for (const retired of ['mr', 'gu', 'te']) expect(L.matchDeviceLanguage([{ languageCode: retired }])).toBe('EN');
   });
   test('a saved choice survives a restart, beats the phone\'s language, and an invalid one is ignored', async () => {
     const store = {};

@@ -131,7 +131,7 @@ describe('vetPickedFile: the same checks for the camera, the picker and added fi
     expect((await vetPickedFile({ uri: 'file:///a', size: 11 * MB }, async () => 5, ALLOWED)).problem).toBe('too_big');
   });
   test('the dictionary text for each problem exists in all six languages', () => {
-    for (const lang of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) for (const key of ['req_file_type', 'req_file_big', 'srv_file_empty']) expect(translate(I18N, lang, key)).not.toBe(key);
+    for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) for (const key of ['req_file_type', 'req_file_big', 'srv_file_empty']) expect(translate(I18N, lang, key)).not.toBe(key);
   });
 });
 
@@ -205,7 +205,7 @@ describe('apiUpload stops a file known to be too big before anything is sent', (
   });
   test('the refusal is recognised by the upload list and shown in the person\'s language', async () => {
     const error = await apiUpload('/requests/me/5/documents', FILE({ size: 20 * MB })).catch((e) => e);
-    for (const lang of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) expect(localizedUploadMessage(error.message, (key, values) => translate(I18N, lang, key, values))).toBe(I18N[lang].req_file_big);
+    for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) expect(localizedUploadMessage(error.message, (key, values) => translate(I18N, lang, key, values))).toBe(I18N[lang].req_file_big);
   });
   test('exactly 10 MB, a smaller file, and a file of unknown size all go on to the upload', async () => {
     for (const size of [10 * MB, 1, undefined, null, NaN]) {

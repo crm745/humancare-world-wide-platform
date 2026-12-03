@@ -7,10 +7,11 @@ const i18n = require('../../data/i18n.json');
 const { LANGUAGE_REGISTRY, DEFAULT_LANGUAGE, isSupportedLanguage, getLanguage, normalizeLanguage, directionOf, isRtlLanguage, localeOf, supportedLanguages, matchDeviceLanguage } = registry;
 
 describe('the language registry', () => {
-  test('all six existing languages are registered, and each has a translation block', () => {
-    expect(Object.keys(LANGUAGE_REGISTRY)).toEqual(['EN', 'HI', 'MR', 'GU', 'TE', 'AR']);
+  test('exactly the six languages are registered, and each has a translation block', () => {
+    expect(Object.keys(LANGUAGE_REGISTRY)).toEqual(['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']);
     for (const code of Object.keys(LANGUAGE_REGISTRY)) expect(i18n[code]).toBeDefined();
     expect(Object.keys(i18n).sort()).toEqual(Object.keys(LANGUAGE_REGISTRY).sort());
+    for (const retired of ['MR', 'GU', 'TE']) { expect(isSupportedLanguage(retired)).toBe(false); expect(i18n[retired]).toBeUndefined(); }
   });
   test('every language has names, a valid locale, a direction and a font group', () => {
     for (const [code, lang] of Object.entries(LANGUAGE_REGISTRY)) {
@@ -21,13 +22,13 @@ describe('the language registry', () => {
       expect(lang.supported).toBe(true);
       expect(() => new Intl.DateTimeFormat(lang.locale)).not.toThrow();
       expect(Intl.DateTimeFormat.supportedLocalesOf([lang.locale]).length).toBe(1);
-      expect(code).toMatch(/^[A-Z]{2}$/);
+      expect(code).toMatch(/^[A-Z]{2}(-[A-Z]{2})?$/);
     }
   });
   test('Arabic is right-to-left; the other five stay left-to-right', () => {
     expect(directionOf('AR')).toBe('rtl');
     expect(isRtlLanguage('AR')).toBe(true);
-    for (const code of ['EN', 'HI', 'MR', 'GU', 'TE']) {
+    for (const code of ['EN', 'HI', 'DE', 'JA', 'ZH-CN']) {
       expect(directionOf(code)).toBe('ltr');
       expect(isRtlLanguage(code)).toBe(false);
     }
@@ -65,10 +66,10 @@ describe('the language list the sheet shows (LANGUAGES) comes from the registry'
     expect(supportedLanguages()).toEqual([
       { code: 'EN', name: 'English', label: 'English (EN)' },
       { code: 'HI', name: 'हिंदी (Hindi)', label: 'हिंदी (HI)' },
-      { code: 'MR', name: 'मराठी (Marathi)', label: 'मराठी (MR)' },
-      { code: 'GU', name: 'ગુજરાતી (Gujarati)', label: 'ગુજરાતી (GU)' },
-      { code: 'TE', name: 'తెలుగు (Telugu)', label: 'తెలుగు (TE)' },
       { code: 'AR', name: 'العربية (Arabic)', label: 'العربية (AR)' },
+      { code: 'DE', name: 'Deutsch (German)', label: 'Deutsch (DE)' },
+      { code: 'JA', name: '日本語 (Japanese)', label: '日本語 (JA)' },
+      { code: 'ZH-CN', name: '简体中文 (Simplified Chinese)', label: '简体中文 (ZH-CN)' },
     ]);
   });
   test('mock.js no longer holds its own list', () => {
@@ -80,11 +81,13 @@ describe('the language list the sheet shows (LANGUAGES) comes from the registry'
 
 describe('matchDeviceLanguage (the phone\'s preferred locales)', () => {
   const tags = (...list) => list.map((languageTag) => ({ languageTag, languageCode: languageTag.split('-')[0] }));
-  test('the five regional-language examples', () => {
+  test('one example of each language', () => {
     expect(matchDeviceLanguage(tags('hi-IN'))).toBe('HI');
-    expect(matchDeviceLanguage(tags('mr-IN'))).toBe('MR');
-    expect(matchDeviceLanguage(tags('gu-IN'))).toBe('GU');
-    expect(matchDeviceLanguage(tags('te-IN'))).toBe('TE');
+    expect(matchDeviceLanguage(tags('de-DE'))).toBe('DE');
+    expect(matchDeviceLanguage(tags('de-AT'))).toBe('DE');
+    expect(matchDeviceLanguage(tags('ja-JP'))).toBe('JA');
+    expect(matchDeviceLanguage(tags('en-US'))).toBe('EN');
+    for (const retired of ['mr-IN', 'gu-IN', 'te-IN']) expect(matchDeviceLanguage(tags(retired))).toBe('EN');
     expect(matchDeviceLanguage(tags('ar-AE'))).toBe('AR');
     expect(matchDeviceLanguage(tags('ar'))).toBe('AR');
   });
@@ -104,5 +107,36 @@ describe('matchDeviceLanguage (the phone\'s preferred locales)', () => {
   });
   test('nothing usable is English', () => {
     for (const bad of [undefined, null, [], {}, 'hi', [null], [{}], [42], [{ languageCode: '' }]]) expect(matchDeviceLanguage(bad)).toBe('EN');
+  });
+});
+
+describe('Chinese: only Simplified is offered', () => {
+  const tags = (...list) => list.map((languageTag) => ({ languageTag, languageCode: languageTag.split('-')[0] }));
+  test.each(['zh', 'zh-CN', 'zh-SG', 'zh-Hans', 'zh-Hans-CN', 'zh-Hans-HK', 'zh-Hans-TW', 'zh_CN'])('%s is Simplified Chinese', (tag) => {
+    expect(matchDeviceLanguage(tags(tag))).toBe('ZH-CN');
+  });
+  test.each(['zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant', 'zh-Hant-TW', 'zh-Hant-CN'])('%s is Traditional: not matched, so English', (tag) => {
+    expect(matchDeviceLanguage(tags(tag))).toBe('EN');
+  });
+  test('the script and region the phone reports separately are read too', () => {
+    expect(matchDeviceLanguage([{ languageCode: 'zh', languageScriptCode: 'Hans', regionCode: 'HK' }])).toBe('ZH-CN');
+    expect(matchDeviceLanguage([{ languageCode: 'zh', languageScriptCode: 'Hant', regionCode: 'CN' }])).toBe('EN');
+    expect(matchDeviceLanguage([{ languageCode: 'zh', regionCode: 'TW' }])).toBe('EN');
+  });
+  test.each(['zh-CN-u-nu-latn', 'zh-u-nu-latn', 'zh-CN-x-test', 'zh-Hans-CN-u-nu-latn', 'zh_CN_u_nu_latn', 'zh-x-hant', 'zh-CN-u-rg-twzzzz'])('%s: an extension or private-use part is not read as a script or region', (tag) => {
+    expect(matchDeviceLanguage(tags(tag))).toBe('ZH-CN');
+  });
+  test.each(['zh-TW-u-nu-latn', 'zh-Hant-u-nu-latn', 'zh-HK-x-hans', 'zh-Hant-CN-x-test'])('%s stays Traditional with an extension or private-use part', (tag) => {
+    expect(matchDeviceLanguage(tags(tag))).toBe('EN');
+  });
+  test('the script and region reported separately still count when the tag has an extension part', () => {
+    expect(matchDeviceLanguage([{ languageTag: 'zh-u-nu-latn', languageCode: 'zh', languageScriptCode: 'Hans', regionCode: 'CN' }])).toBe('ZH-CN');
+    expect(matchDeviceLanguage([{ languageTag: 'zh-u-nu-latn', languageCode: 'zh', languageScriptCode: 'Hant' }])).toBe('EN');
+    expect(matchDeviceLanguage([{ languageTag: 'zh-u-nu-latn', languageCode: 'zh', regionCode: 'TW' }])).toBe('EN');
+  });
+  test('a Traditional Chinese phone goes on to its next language', () => {
+    expect(matchDeviceLanguage(tags('zh-TW', 'ja-JP'))).toBe('JA');
+    expect(matchDeviceLanguage(tags('zh-HK', 'zh-CN'))).toBe('ZH-CN');
+    expect(matchDeviceLanguage(tags('fr-FR', 'zh-Hant', 'de-DE'))).toBe('DE');
   });
 });

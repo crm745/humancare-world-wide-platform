@@ -16,7 +16,7 @@ const body = (extra = {}) => ({
 const stored = (extra = {}) => {
   const { data, error } = validateHomeRequest(body(extra), { now: NOW });
   expect(error).toBeUndefined();
-  return { referenceNumber: 'REQ-1100', urgency: null, mobility: null, equipCardiacMonitor: null, equipVentilator: null, ...data, preferredDate: new Date(`${data.preferredDate}T00:00:00Z`) };
+  return { referenceNumber: 'REQ-1100', urgency: null, mobility: null, equipVentilator: null, ...data, preferredDate: new Date(`${data.preferredDate}T00:00:00Z`) };
 };
 const lead = (row) => buildLeadFields(leadInputFromRequest(row, { name: 'Asha Nair', mobile: '+919876543210', email: 'asha@example.com' }));
 

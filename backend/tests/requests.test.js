@@ -278,11 +278,11 @@ describe('POST /requests: medical page fields', () => {
   it('saves mobility, equipment and urgency for an air ambulance request', async () => {
     const { token } = await createPatient();
     const res = await post(token, {
-      ...airBody, mobility: 'bedridden', equipOxygen: true, equipCardiacMonitor: true, equipVentilator: false, urgency: 'critical_6h',
+      ...airBody, mobility: 'bedridden', equipOxygen: true, equipVentilator: false, urgency: 'critical_6h',
     });
     expect(res.status).toBe(201);
     expect(res.body.request).toMatchObject({
-      mobility: 'bedridden', equipOxygen: true, equipCardiacMonitor: true, equipVentilator: false, urgency: 'critical_6h',
+      mobility: 'bedridden', equipOxygen: true, equipVentilator: false, urgency: 'critical_6h',
     });
   });
 
@@ -300,7 +300,7 @@ describe('POST /requests: medical page fields', () => {
     const { token } = await createPatient();
     const res = await post(token, airBody);
     expect(res.status).toBe(201);
-    expect(res.body.request).toMatchObject({ mobility: null, equipOxygen: null, equipCardiacMonitor: null, equipVentilator: null, urgency: null });
+    expect(res.body.request).toMatchObject({ mobility: null, equipOxygen: null, equipVentilator: null, urgency: null });
     const saved = await prisma.case.findUnique({ where: { serviceRequestId: res.body.request.id } });
     expect(saved.urgency).toBe('routine');
   });
@@ -368,7 +368,7 @@ describe('POST /requests: medical page fields', () => {
     createLead.mockClear();
     process.env.BITRIX_SYNC_ENABLED = 'true';
     const { token } = await createPatient();
-    await post(token, { ...airBody, mobility: 'wheelchair', equipOxygen: true, equipCardiacMonitor: false, equipVentilator: true, urgency: 'urgent_24h' });
+    await post(token, { ...airBody, mobility: 'wheelchair', equipOxygen: true, equipVentilator: true, urgency: 'urgent_24h' });
     const { buildLeadFields } = jest.requireActual('../src/modules/bitrix/bitrix-lead');
     const fields = buildLeadFields(createLead.mock.calls[0][0]);
     expect(fields.UF_CRM_1775637825406).toBe(380); // Transfer Urgency: Urgent
@@ -380,7 +380,7 @@ describe('POST /requests: medical page fields', () => {
 
   it('returns the new fields wherever a request is returned', async () => {
     const { token } = await createPatient();
-    const created = await post(token, { ...airBody, mobility: 'walking', equipOxygen: false, equipCardiacMonitor: false, equipVentilator: false, urgency: 'planned' });
+    const created = await post(token, { ...airBody, mobility: 'walking', equipOxygen: false, equipVentilator: false, urgency: 'planned' });
     const one = await request(app).get(`/requests/me/${created.body.request.id}`).set('Authorization', `Bearer ${token}`);
     expect(one.body.request).toMatchObject({ mobility: 'walking', urgency: 'planned', equipOxygen: false });
     const list = await request(app).get('/requests/me').set('Authorization', `Bearer ${token}`);
@@ -413,7 +413,7 @@ describe('POST /requests: Private Charter persistence', () => {
       preferredDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
       travelType: 'organ_transfer',
       description: ' BP <90/60 ',
-      criticalLevel: ['ecmo', 'icu'],
+      criticalLevel: ['ward', 'icu'],
       oxygenRequired: true,
       oxygenFlowLpm: '6',
     });
@@ -427,7 +427,7 @@ describe('POST /requests: Private Charter persistence', () => {
       country: 'AE',
       patientContact: '+971501234567',
       travelType: 'organ_transfer',
-      criticalLevel: ['icu', 'ecmo'],
+      criticalLevel: ['icu', 'ward'],
       oxygenRequired: true,
       oxygenFlowLpm: 6,
       description: 'BP <90/60',
@@ -445,7 +445,7 @@ describe('POST /requests: Private Charter persistence', () => {
     expect(res.body.request).not.toHaveProperty('originTimezone');
     const storedRequest = await prisma.serviceRequest.findUnique({ where: { id: res.body.request.id } });
     expect(storedRequest).toMatchObject({ originGeonameId: IDS.DUBAI, originTimezone: 'Asia/Dubai', destinationGeonameId: IDS.MUMBAI });
-    expect(storedRequest.criticalLevel).toBe('icu,ecmo'); // several choices: one column, keys joined by commas, in the order of the form
+    expect(storedRequest.criticalLevel).toBe('icu,ward'); // several choices: one column, keys joined by commas, in the order of the form
     const saved = await prisma.case.findUnique({ where: { serviceRequestId: res.body.request.id } });
     expect(saved.urgency).toBe('routine');
     expect(saved).toMatchObject({ origin: 'Dubai, United Arab Emirates', destination: 'Mumbai, Maharashtra, India' });

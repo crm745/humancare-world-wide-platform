@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { Activity } from 'lucide-react-native';
 import { useApp } from '../../state/AppContext';
 import {
-  HISTORY_MAX, MVT_OTHER_SPECIALTY, MVT_SPECIALTIES, OTHER_MAX, codePointLength, freeTextProblem, isValidTreatmentDate, mvtStep2Problems, mvtText, textErrorMessage,
+  HISTORY_MAX, MVT_OTHER_SPECIALTY, MVT_SPECIALTIES, OTHER_MAX, codePointLength, freeTextProblem, isValidTreatmentDate, mvtStep2Problems, mvtText, specialtyName, textErrorMessage,
 } from '../../lib/medicalValueTravel';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { FieldError, FieldHeader, ReportTiles } from './fields';
@@ -26,6 +26,7 @@ export function MvtStep2() {
   const isOther = draft.specialty === MVT_OTHER_SPECIALTY;
   const otherProblem = freeTextProblem(draft.otherSpecialty, { required: true, max: OTHER_MAX, oneLine: true });
   const historyProblem = freeTextProblem(draft.desc, { required: false, max: HISTORY_MAX });
+  const specialtyLabels = Object.fromEntries(MVT_SPECIALTIES.map((value) => [value, specialtyName(value, t)]));
 
   return (
     <RequestFrame
@@ -43,7 +44,7 @@ export function MvtStep2() {
       <Anchor id="specialty">
         <FieldLabel required>{mvtText(t, 'mvt_specialty')}</FieldLabel>
         <Select
-          value={draft.specialty} options={MVT_SPECIALTIES} title={mvtText(t, 'mvt_specialty')} placeholder={mvtText(t, 'mvt_specialty_placeholder')}
+          value={draft.specialty} options={MVT_SPECIALTIES} labels={specialtyLabels} keepSize title={mvtText(t, 'mvt_specialty')} placeholder={mvtText(t, 'mvt_specialty_placeholder')}
           // Leaving "Other" drops its text: it is only asked (and sent) while Other is chosen.
           onChange={(specialty) => updateDraft(specialty === MVT_OTHER_SPECIALTY ? { specialty } : { specialty, otherSpecialty: '' })}
         />

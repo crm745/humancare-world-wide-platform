@@ -1,5 +1,5 @@
 /* global describe, test, expect, __dirname */
-// Commercial Air care level: exactly ICU, Ventilated, Tracheostomy, ECMO. Every other service keeps the original four; Private Charter is untouched.
+// Commercial Air care level: exactly ICU, Ventilated, Tracheostomy, Ward, Inotropic, Home. Every other service keeps the original four; Private Charter is untouched.
 const fs = require('fs');
 const path = require('path');
 const { COMMERCIAL_AIR_CARE_LEVELS, usesCriticalLevels, careLevelOptionsFor, draftForService } = require('../requestForm');
@@ -13,9 +13,9 @@ const t = (key) => (i18n.EN && i18n.EN[key]) || key;
 const ORIGINAL = ['care_icu', 'care_stable', 'care_ambulatory', 'care_na'];
 
 describe('the options', () => {
-  test('Commercial Air has exactly ICU, Ventilated, Tracheostomy, ECMO, in that order', () => {
-    expect(COMMERCIAL_AIR_CARE_LEVELS).toEqual(['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo']);
-    expect(COMMERCIAL_AIR_CARE_LEVELS.map(t)).toEqual(['ICU', 'Ventilated', 'Tracheostomy', 'ECMO']);
+  test('Commercial Air has exactly ICU, Ventilated, Tracheostomy, Ward, Inotropic, Home, in that order', () => {
+    expect(COMMERCIAL_AIR_CARE_LEVELS).toEqual(['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ward', 'crit_inotropic', 'crit_home']);
+    expect(COMMERCIAL_AIR_CARE_LEVELS.map(t)).toEqual(['ICU', 'Ventilated', 'Tracheostomy', 'Ward', 'Inotropic', 'Home']);
   });
   test('Commercial Air and Ground use them; everything else (Private Charter included) keeps the original four', () => {
     for (const key of ['commercialair', 'ground']) {
@@ -55,7 +55,7 @@ describe('swapping the service inside the form', () => {
 describe('what is shown', () => {
   const svc = (key) => ({ key, title: 'Medical Escort (Commercial Airlines)' });
   test('the review page lists the chosen levels', () => {
-    const v = reviewView({ service: 'commercialair', care: ['crit_icu', 'crit_ecmo'], mobility: 'bedridden', urgency: 'planned', equipOxygen: false, equipCardiac: false, equipVentilator: false, files: [] }, svc('commercialair_stretcher'), t);
+    const v = reviewView({ service: 'commercialair', care: ['crit_icu', 'crit_ecmo'], mobility: 'bedridden', urgency: 'planned', equipOxygen: false, equipVentilator: false, files: [] }, svc('commercialair_stretcher'), t);
     expect(v.medical.care).toEqual(['ICU', 'ECMO']);
   });
   test('a saved request reads the keys as labels, and the original keys as before', () => {

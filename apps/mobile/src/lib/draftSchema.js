@@ -3,6 +3,7 @@
 // A draft holds ONLY the answers a person typed or chose in the request form, plus the step they were on. Everything else in the form's state is deliberately NOT here:
 // file picks (their uri/contents), sentRequest, uploaded, uploadErrors, changingService, and anything about authentication or the Phase 4 submission (keys, payloads).
 // The list below is a WHITELIST: a key that is not in it for the service is dropped, both when a draft is written and again when one is restored.
+import { PATIENT_RELATIONSHIPS } from './patientRelationship';
 export const DRAFT_VERSION = 1;
 export const DRAFT_STEPS = [1, 2, 3]; // Patient, Medical, Review
 
@@ -38,7 +39,9 @@ function isCity(value) {
 }
 
 const GENDERS = ['Male', 'Female', 'Other'];
-const CARE = ['care_icu', 'care_stable', 'care_ambulatory', 'care_na', 'crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo'];
+const CARE = ['care_icu', 'care_stable', 'care_ambulatory', 'care_na', 'crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ward', 'crit_inotropic', 'crit_home'];
+// Options no longer offered: a draft saved before still restores, without them.
+const RETIRED_OPTIONS = { care: ['crit_ecmo'], marineCare: ['crit_ecmo'] };
 const URGENCY = ['critical_6h', 'urgent_24h', 'planned'];
 const SCOPES = ['domestic', 'international'];
 export const MVT_SPECIALTY_KEYS = [
@@ -69,8 +72,7 @@ export const FIELD_VALIDATORS = {
   desc: text(LONG),
   date: isIsoDate,
   mobility: oneOf(['bedridden', 'wheelchair', 'walking']),
-  equipOxygen: bool,
-  equipCardiac: bool,
+  equipOxygen: (value) => value === null || bool(value),
   equipVentilator: bool,
   oxygenLpm: (value) => typeof value === 'string' && /^[\d.]{0,6}$/.test(value),
   urgency: oneOf(URGENCY),
@@ -78,6 +80,9 @@ export const FIELD_VALIDATORS = {
   transferScope: oneOf(SCOPES),
   transportMode: oneOf(['private_charter', 'commercial_air_cargo', 'ground_transportation']),
   relation: oneOf(RELATIONS),
+  patientRelationship: oneOf(PATIENT_RELATIONSHIPS),
+  destCountry: text(SHORT),
+  destCountryIso: (value) => value === '' || (typeof value === 'string' && ISO.test(value)),
   deathPlace: text(SHORT),
   deathDate: isIsoDate,
   // Teleconsultation
@@ -97,7 +102,7 @@ export const FIELD_VALIDATORS = {
   otherSpecialty: text(SHORT),
   // Marine Medical Safety
   serviceScope: oneOf(SCOPES),
-  marineCare: listOf(['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo'], 4),
+  marineCare: listOf(['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ward', 'crit_inotropic', 'crit_home'], 6),
   marineOxygen: oneOf(['yes', 'no']),
   // Corporate Medical Solutions
   corpCompany: text(SHORT),
@@ -115,15 +120,20 @@ const TRIP = ['location', 'dest', 'originCity', 'destCity'];
 
 // The answers each kind of request form asks for. Anything else is dropped.
 const FAMILY_KEYS = {
-  transport: [...PERSON, ...TRIP, 'care', 'airlineMode', 'desc', 'date', 'mobility', 'equipOxygen', 'equipCardiac', 'equipVentilator', 'oxygenLpm', 'urgency'],
+  transport: [...PERSON, ...TRIP, 'care', 'airlineMode', 'desc', 'date', 'mobility', 'equipOxygen', 'equipVentilator', 'oxygenLpm', 'urgency'],
   mortal: [...PERSON, ...TRIP, 'relation', 'deathPlace', 'deathDate', 'desc', 'date', 'transferScope', 'transportMode', 'urgency'],
-  home: [...PERSON, 'homeAddress', 'homeCaretakers', 'homeCareHours', 'homeCareLevel', 'homeOxygen', 'oxygenLpm', 'desc', 'date', 'urgency'],
-  tele: [...PERSON, 'teleScope', 'teleType', 'address', 'allergies', 'desc', 'date'],
-  marine: [...PERSON, ...TRIP, 'serviceScope', 'marineCare', 'marineOxygen', 'oxygenLpm', 'desc', 'date', 'urgency'],
-  medvalue: [...PERSON, ...TRIP, 'treatmentScope', 'specialty', 'otherSpecialty', 'desc', 'date', 'urgency'],
+  home: [...PERSON, 'patientRelationship', 'homeAddress', 'homeCaretakers', 'homeCareHours', 'homeCareLevel', 'homeOxygen', 'oxygenLpm', 'desc', 'date', 'urgency'],
+  tele: [...PERSON, 'patientRelationship', 'teleScope', 'teleType', 'address', 'allergies', 'desc', 'date'],
+  marine: [...PERSON, ...TRIP, 'patientRelationship', 'destCountry', 'destCountryIso', 'serviceScope', 'marineCare', 'marineOxygen', 'oxygenLpm', 'desc', 'date', 'urgency'],
+  medvalue: [...PERSON, ...TRIP, 'patientRelationship', 'destCountry', 'destCountryIso', 'treatmentScope', 'specialty', 'otherSpecialty', 'desc', 'date', 'urgency'],
   corporate: [...PERSON, 'corpCompany', 'corpEmployees', 'corpProgrammes', 'corpAny', 'corpSpecial', 'corpOfficeAddress', 'corpOfficeCountry', 'corpOfficeCountryIso'],
 };
-const FAMILY_OF = { air: 'transport', privatecharter: 'transport', commercialair: 'transport', ground: 'transport', mortal: 'mortal', homecare: 'home', tele: 'tele', marine: 'marine', medvalue: 'medvalue', corporate: 'corporate' };
+
+// Ground Ambulance is the one transport service that asks Relationship to Patient: it has its own list (the transport answers plus that one); Private Charter, Commercial Airline and the
+// older Air key keep the transport list exactly as it was.
+FAMILY_KEYS.ground = [...FAMILY_KEYS.transport, 'patientRelationship', 'destCountry', 'destCountryIso'];
+
+const FAMILY_OF = { air: 'transport', privatecharter: 'transport', commercialair: 'transport', ground: 'ground', mortal: 'mortal', homecare: 'home', tele: 'tele', marine: 'marine', medvalue: 'medvalue', corporate: 'corporate' };
 
 export const isDraftService = (service) => typeof service === 'string' && Object.prototype.hasOwnProperty.call(FAMILY_OF, service);
 export const draftKeysFor = (service) => (isDraftService(service) ? FAMILY_KEYS[FAMILY_OF[service]].slice() : []);
@@ -142,7 +152,7 @@ export function pickAnswers(service, draft) {
 }
 
 // Restoring: `raw` is what was decrypted. Unknown keys are stripped; every known key must be valid; the result is merged over `defaults` (the form's empty draft) so a field that
-// was not saved has its normal empty value. Returns { ok: true, values } or { ok: false, reason }. Nothing is repaired, and no value is ever put in `reason` (it is medical text).
+// was not saved has its normal empty value. Returns { ok: true, values } or { ok: false, reason }. Nothing is repaired (only options no longer offered are left out), and no value is ever put in `reason` (it is medical text).
 export function validateAnswers(service, raw, defaults) {
   if (!isDraftService(service)) return { ok: false, reason: 'service' };
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, reason: 'shape' };
@@ -150,8 +160,9 @@ export function validateAnswers(service, raw, defaults) {
   const values = {};
   for (const key of Object.keys(raw)) {
     if (!allowed.includes(key)) continue; // unknown or not this service's: stripped
-    if (!FIELD_VALIDATORS[key](raw[key])) return { ok: false, reason: `field:${key}` };
-    values[key] = raw[key];
+    const value = RETIRED_OPTIONS[key] && Array.isArray(raw[key]) ? raw[key].filter((item) => !RETIRED_OPTIONS[key].includes(item)) : raw[key];
+    if (!FIELD_VALIDATORS[key](value)) return { ok: false, reason: `field:${key}` };
+    values[key] = value;
   }
   const merged = { ...(defaults || {}), ...values, service };
   // Consistency a typed form could never produce: the code follows its country, a company office country needs both parts, and so on are re-checked by the normal validators on Continue.

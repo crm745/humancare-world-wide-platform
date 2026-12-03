@@ -87,7 +87,7 @@ describe('Bitrix lead: medical page details', () => {
   it('adds mobility, equipment on board and urgency to the comment, and urgency to Transfer Urgency', () => {
     const fields = buildLeadFields(leadInputFromRequest(medical, user));
     expect(fields.COMMENTS).toBe(
-      'Requirement: Needs oxygen on board\nCare level: Basic\nMobility: Bedridden\nOn board: Oxygen, Cardiac monitor\nUrgency: Critical (within 6h)',
+      'Requirement: Needs oxygen on board\nCare level: Basic\nMobility: Bedridden\nOn board: Oxygen\nUrgency: Critical (within 6h)',
     );
     expect(fields.UF_CRM_1775637825406).toBe(380); // Transfer Urgency: Urgent
   });

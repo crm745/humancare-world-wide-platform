@@ -13,7 +13,7 @@ import { MvtDateField } from './MvtDateField';
 import { Field } from '../ui';
 
 // Step 2 of 3 for Marine Medical Safety: the Date of Service (optional; today or later), the Medical History (the existing Condition & Diagnosis field, relabelled;
-// optional), the Critical Level (optional; ICU, Ventilated, Tracheostomy, ECMO, any number of them), Oxygen (Yes or No, which the person must answer; Yes asks for the
+// optional), the Critical Level (optional; ICU, Ventilated, Tracheostomy, Ward, Inotropic, Home, any number of them), Oxygen (Yes or No, which the person must answer; Yes asks for the
 // flow rate in LPM, which is then required, and No clears it) and the Medical Reports (optional; the shared upload tiles with their shared limits: 10 files of 10 MB,
 // PDF, JPG, PNG, WEBP, DOC and DOCX). No urgency, mobility or equipment items. Used by app/request/step2.js when the chosen service is "marine".
 // The date picker is the one Medical Value Travel's Preferred Treatment Date uses (a generic optional, clearable calendar day), reused unchanged.

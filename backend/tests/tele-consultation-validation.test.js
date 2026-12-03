@@ -72,7 +72,7 @@ describe('what is stored for the patient', () => {
   it('derives every stored field itself, with an empty destination', () => {
     const { data } = check(valid());
     expect(data).toEqual({
-      serviceType: TELE_SERVICE_TYPE, serviceKey: 'tele', patientName: 'Asha Nair', patientAge: 61, patientGender: 'Female', patientContact: '+91 98765 43210', country: 'India',
+      serviceType: TELE_SERVICE_TYPE, serviceKey: 'tele', patientName: 'Asha Nair', patientAge: 61, patientGender: 'Female', patientRelationship: null, patientContact: '+91 98765 43210', country: 'India',
       origin: 'Flat 4B, Rose Villa, MG Road, Pune 411001', patientLocation: 'Flat 4B, Rose Villa, MG Road, Pune 411001', destination: '', preferredDate: null,
       consultationType: 'online', transferScope: null, description: '',
     });

@@ -15,7 +15,7 @@ const { translate } = require('../translate');
 
 const SRC = path.join(__dirname, '..', '..');
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8').split('\r\n').join('\n');
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
@@ -187,7 +187,7 @@ describe("Can't Connect", () => {
     expect(I18N.EN.cc_body_server).toBe("We can't reach Humancare World Wide servers right now. We will continue automatically when they are back.");
     expect(I18N.EN.cc_body_generic).toBe('We could not check your saved session. We will continue automatically when the connection is back.');
     expect(I18N.EN.cc_safe).toBe('Your saved session is safe');
-    for (const key of ['cc_body_offline', 'cc_body_server', 'cc_body_generic']) for (const lang of LANGS) expect(I18N[lang][key].split(/[.।]/).filter(Boolean)).toHaveLength(2);
+    for (const key of ['cc_body_offline', 'cc_body_server', 'cc_body_generic']) for (const lang of LANGS) expect(I18N[lang][key].split(/[.।。]/).filter(Boolean)).toHaveLength(2);
     expect(CANT_CONNECT_TEXT.cc_safe).toBe(I18N.EN.cc_safe);
   });
   test('no logo, no SOS, no login link; the pill only for the safe states; Auto-continue is untouched', () => {
@@ -282,9 +282,10 @@ describe('uploads', () => {
 });
 
 describe('plural forms', () => {
-  test('English, Marathi, Telugu: one for 1; Hindi and Gujarati: one for 0 and 1; Arabic: one, two, few, many, other', () => {
-    for (const lang of ['EN', 'MR', 'TE']) { expect(pluralCategory(lang, 1)).toBe('one'); expect(pluralCategory(lang, 0)).toBe('other'); expect(pluralCategory(lang, 2)).toBe('other'); }
-    for (const lang of ['HI', 'GU']) { expect(pluralCategory(lang, 0)).toBe('one'); expect(pluralCategory(lang, 1)).toBe('one'); expect(pluralCategory(lang, 2)).toBe('other'); }
+  test('English and German: one for 1; Hindi: one for 0 and 1; Japanese and Chinese: other; Arabic: one, two, few, many, other', () => {
+    for (const lang of ['EN', 'DE']) { expect(pluralCategory(lang, 1)).toBe('one'); expect(pluralCategory(lang, 0)).toBe('other'); expect(pluralCategory(lang, 2)).toBe('other'); }
+    expect([0, 1, 2].map((n) => pluralCategory('HI', n))).toEqual(['one', 'one', 'other']);
+    for (const lang of ['JA', 'ZH-CN']) expect([0, 1, 2].map((n) => pluralCategory(lang, n))).toEqual(['other', 'other', 'other']);
     expect([1, 2, 3, 10, 11, 99, 100, 102, 103].map((n) => pluralCategory('AR', n))).toEqual(['one', 'two', 'few', 'few', 'many', 'many', 'other', 'other', 'few']);
   });
   test('the missing-files text reads right for 1 and for many, in every language', () => {

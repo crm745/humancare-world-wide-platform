@@ -66,7 +66,7 @@ export const isPrivateCharterAge = (value) => {
 
 // The revised Private Charter form's choices (the same keys as the backend's request.constants).
 export const TRAVEL_TYPES = ['patient_transfer', 'organ_transfer'];
-export const CRITICAL_LEVELS = ['icu', 'ventilated', 'tracheostomy', 'ecmo'];
+export const CRITICAL_LEVELS = ['icu', 'ventilated', 'tracheostomy', 'ward', 'inotropic', 'home'];
 // Critical Level is a multi-select: the chosen keys, each at most once, in the order of the form (a bare key from an older draft is a list of one).
 export const orderedCriticalLevels = (value) => {
   const list = Array.isArray(value) ? value : value ? [value] : [];

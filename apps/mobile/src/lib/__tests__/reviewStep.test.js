@@ -18,16 +18,16 @@ const t = (key, values) => {
 
 // A full draft, with a recognisable value in every field.
 const FULL = {
-  service: 'air', name: 'Ananya Sharma', age: '34', gender: 'Female', cc: '+91', phone: '9876543210', country: 'India',
+  service: 'air', name: 'Ananya Sharma', age: '34', gender: 'Female', patientRelationship: 'Self', destCountry: 'United Arab Emirates', destCountryIso: 'AE', cc: '+91', phone: '9876543210', country: 'India',
   location: 'City General Hospital, Andheri West, Mumbai, Maharashtra, India', dest: 'Sunrise Heart Institute, Baner, Pune, Maharashtra, India',
   date: '2026-11-15', urgency: 'urgent_24h', desc: 'Post-operative cardiac patient needing monitoring during the transfer.',
-  care: ['care_stable'], mobility: 'wheelchair', equipOxygen: true, oxygenLpm: '4', equipCardiac: true, equipVentilator: false,
+  care: ['care_stable'], mobility: 'wheelchair', equipOxygen: true, oxygenLpm: '4', equipVentilator: false,
   travelType: 'organ_transfer', criticalLevel: ['ecmo'], oxygenRequired: true, oxygenFlowLpm: '4',
   airlineMode: 'stretcher', mortalTransfer: 'domestic', transferScope: 'domestic', transportMode: 'private_charter', relation: 'Father', deathPlace: 'Sunrise Heart Institute, Pune', deathDate: '2026-10-01',
   teleScope: 'international', teleType: 'house_call', address: 'Flat 4B, Rose Villa\nMG Road, Pune 411001', allergies: 'Penicillin.',
   homeAddress: 'Flat 4B, Rose Villa  \r\nMG Road, Pune 411001\n', homeCaretakers: ['nurse', 'caretaker'], homeCareHours: '12_hours', homeCareLevel: 'full_icu', homeOxygen: 'yes',
   treatmentScope: 'international', specialty: 'Other', otherSpecialty: 'Sports medicine',
-  serviceScope: 'international', marineCare: ['crit_icu', 'crit_ecmo'], marineOxygen: 'yes',
+  serviceScope: 'international', marineCare: ['crit_icu', 'crit_ward'], marineOxygen: 'yes',
   corpCompany: 'Acme Industries Pvt Ltd', corpEmployees: '250', corpProgrammes: ['events', 'doctor'], corpAny: 'Two doctors on site.', corpSpecial: 'Night shift cover.',
   corpOfficeAddress: 'Plot 14, Andheri East,\nMumbai 400069', corpOfficeCountry: 'United Arab Emirates', corpOfficeCountryIso: 'AE',
   files: [
@@ -77,7 +77,7 @@ describe('everything filled in', () => {
     expect(v.medical.condition).toBe(FULL.desc);
     expect(v.medical.care).toEqual(['Stable / Monitored']);
     expect(v.medical.mobility).toBe('Wheelchair');
-    expect(v.medical.equipment).toEqual({ items: ['Oxygen', 'Cardiac monitor'], none: false });
+    expect(v.medical.equipment).toEqual({ items: ['Oxygen'], none: false });
   });
   test('Documents: one row per file, "Medical report · PDF · 1.2 MB", an image gets the image look, no row is tappable', () => {
     expect(v.documents).toHaveLength(2);
@@ -106,14 +106,14 @@ describe('empty fields and empty sections are hidden', () => {
     expect(v.patient.fields.find((f) => f.key === 'contact')).toBeUndefined();
   });
   test('Required on board: only the items that are on; none on hides the whole row', () => {
-    expect(reviewView({ ...base, equipOxygen: false, equipCardiac: true }, svc('air'), t).medical.equipment).toEqual({ items: ['Cardiac monitor'], none: false });
-    expect(reviewView({ ...base, equipOxygen: false, equipCardiac: false, equipVentilator: false }, svc('air'), t).medical.equipment).toBe(null);
+    expect(reviewView({ ...base, equipOxygen: false, equipVentilator: true }, svc('air'), t).medical.equipment).toEqual({ items: ['Ventilator'], none: false });
+    expect(reviewView({ ...base, equipOxygen: false, equipVentilator: false }, svc('air'), t).medical.equipment).toBe(null);
   });
   test('a real value that looks empty is NOT hidden: age 0', () => {
     expect(reviewView({ ...base, age: '0' }, svc('ground'), t).patient.fields.find((f) => f.key === 'age')).toMatchObject({ value: '0' });
   });
   test('a whole section is hidden when everything in it is empty', () => {
-    const v = reviewView({ ...base, location: '', dest: '', date: '', urgency: '', desc: '', care: [], mobility: '', equipOxygen: false, equipCardiac: false }, svc('ground'), t);
+    const v = reviewView({ ...base, location: '', dest: '', destCountry: '', destCountryIso: '', date: '', urgency: '', desc: '', care: [], mobility: '', equipOxygen: false }, svc('ground'), t);
     expect(v.show.trip).toBe(false);
     expect(v.show.medical).toBe(false);
     expect(v.show.documents).toBe(false);
@@ -191,7 +191,7 @@ describe('every service shows every field its form collects', () => {
     otherSpecialty: (v) => v.medical.details.some((r) => r.key === 'specialty' && r.value.includes('Sports medicine')),
     // Marine Medical Safety: the Service Scope is a patient detail; the Critical Level and the Oxygen answer are medical ones
     serviceScope: (v) => v.patient.fields.some((f) => f.key === 'scope' && f.value === 'International'),
-    marineCare: (v) => v.medical.details.some((r) => r.key === 'criticalLevel' && r.value === 'ICU, ECMO'),
+    marineCare: (v) => v.medical.details.some((r) => r.key === 'criticalLevel' && r.value === 'ICU, Ward'),
     marineOxygen: (v) => v.medical.details.some((r) => r.key === 'oxygen' && r.value.includes('4 LPM')),
     teleType: (v) => v.patient.fields.some((f) => f.key === 'type' && f.value === 'House Call'),
     address: (v) => v.patient.fields.some((f) => f.key === 'address' && f.value === FULL.address),
@@ -203,7 +203,6 @@ describe('every service shows every field its form collects', () => {
     mobility: (v) => v.medical.mobility === 'Wheelchair',
     equipOxygen: (v) => !!v.medical.equipment && v.medical.equipment.items.some((item) => item.startsWith('Oxygen')),
     oxygenLpm: (v) => (!!v.medical.equipment && v.medical.equipment.items.includes('Oxygen (4 LPM)')) || v.medical.details.some((r) => r.key === 'oxygen' && r.value === 'Oxygen (4 LPM)'),
-    equipCardiac: (v) => !!v.medical.equipment && v.medical.equipment.items.includes('Cardiac monitor'),
     equipVentilator: () => true, // false in FULL (see below: checked with a draft that has it on)
     airlineMode: (v) => v.medical.travel === 'Stretcher', // Travel type is in the Medical details (it was on the Trip)
     travelType: (v) => v.trip.rows.some((r) => r.key === 'travelType' && r.value === 'Organ Transfer'),
@@ -213,6 +212,8 @@ describe('every service shows every field its form collects', () => {
     transferScope: (v) => v.patient.fields.some((f) => f.key === 'scope' && f.value === 'Domestic'),
     transportMode: (v) => v.patient.fields.some((f) => f.key === 'mode' && f.value === 'Private Charter'),
     relation: (v) => v.patient.fields.some((f) => f.key === 'relation'),
+    patientRelationship: (v) => v.patient.fields.some((f) => f.key === 'relationship' && f.value === 'Self'),
+    destCountry: (v) => v.trip.rows.some((r) => r.key === 'destinationCountry' && r.value === 'United Arab Emirates'),
     deathPlace: (v) => v.patient.fields.some((f) => f.key === 'deathPlace' && f.value === FULL.deathPlace),
     deathDate: (v) => v.patient.fields.some((f) => f.key === 'deathDate' && f.value === '01 Oct 2026'),
     // Corporate Medical Solutions: the company and the employee count are patient details; the programmes and the two requirements are medical ones
@@ -246,7 +247,7 @@ describe('every service shows every field its form collects', () => {
     const ground = reviewView(FULL, svc('ground'), t);
     expect(ground.medical.criticalLevel).toBe('');
     expect(ground.medical.oxygen).toBe('');
-    expect(ground.trip.rows.map((r) => r.key)).toEqual(['date']);
+    expect(ground.trip.rows.map((r) => r.key)).toEqual(['destinationCountry', 'date']); // Ground Ambulance also shows its Destination Country (FULL carries one)
   });
 
   test('a field of another service is not drawn (no care level on a hospital request, no death fields on an ambulance)', () => {
@@ -354,7 +355,11 @@ describe('Edit and Change go to the right step; Submit is unchanged', () => {
     // Re-recorded for the server-error localization (M1): the field errors of a refusal are read with fieldErrorsFromError(err, t), so a refused field is shown in the person's language when the server sent its stable code (lib/serverErrors.js); the English text stays the fallback. Nothing else in the block changed.
     // Re-recorded for the merge of the notification / Private Charter redesign branch with the login-frontend branch: the only change to this block is the generic body's `mobility` line, which keeps the
     // draft's list shape (singleChoice(mobilityList(d.mobility)): at most one key is sent) next to Commercial Air's and Ground's no-mobility rule (asksPatientMobility).
-    expect(crypto.createHash('sha256').update(review.slice(a, b)).digest('hex')).toBe('c999b174e8dc790cc7003ebc571c5c41a4119dd6d5b42ef8daba5ae913ecdc8a');
+    // Re-recorded for the removal of the Cardiac monitor item: the only change to this block is that the generic body's line for it is gone (cardiacMonitorRemoved.test.js).
+    // Re-recorded for Relationship to Patient (Phase 2): one line in the generic body, `...(isGroundService(d.service) ? patientRelationshipPayload(d) : {})`, right after `patientGender`
+    // (checked in patientRelationship.test.js). Re-recorded for Destination Country: one line in the generic body, `...(isGroundService(d.service) ? destinationCountryPayload(d, 'ground') : {})`,
+    // right after `country`. Private Charter, Commercial Airline and every other service's body and branch are otherwise untouched.
+    expect(crypto.createHash('sha256').update(review.slice(a, b)).digest('hex')).toBe('780eb2b1ad3ec6d51f0e8cacafdec94e35e504764f5078a223d9316c9f1fb46d');
   });
   test('the payload bodies are still there', () => {
     expect(review).toContain('buildPrivateCharterPayload(charterDraft)');
@@ -411,7 +416,7 @@ describe('words, in all six languages', () => {
 });
 
 describe('Edit and Change are translated, and labels are in sentence case', () => {
-  const OTHERS = ['HI', 'MR', 'GU', 'TE', 'AR'];
+  const OTHERS = ['HI', 'AR', 'DE', 'JA', 'ZH-CN'];
   test('Edit and Change are not English in the other five languages, and are the same words the rest of the app already uses', () => {
     OTHERS.forEach((l) => {
       expect(i18n[l].req_edit).not.toBe('Edit');
@@ -447,10 +452,11 @@ describe('Mortal Remains: shown in all five languages, stored values untouched',
     'field_transfer_date', 'lbl_death_certificate', 'field_upload_death_cert', 'step1_heading_mortal', 'field_deceased_age', 'lbl_deceased',
     'req_details', 'req_details_placeholder', 'req_documents',
   ];
-  const OTHERS = ['HI', 'MR', 'GU', 'TE', 'AR'];
+  const OTHERS = ['HI', 'AR', 'DE', 'JA', 'ZH-CN'];
   test('every Mortal Remains label has its own text in every language (not English, not blank)', () => {
     MORTAL_KEYS.forEach((k) => OTHERS.forEach((l) => {
-      expect({ k, l, ok: typeof i18n[l][k] === 'string' && i18n[l][k].trim().length > 0 && i18n[l][k] !== i18n.EN[k] }).toEqual({ k, l, ok: true });
+      const sameAllowed = l === 'DE' && k === 'req_details'; // "Details" is also the German word
+      expect({ k, l, ok: typeof i18n[l][k] === 'string' && i18n[l][k].trim().length > 0 && (sameAllowed || i18n[l][k] !== i18n.EN[k]) }).toEqual({ k, l, ok: true });
     }));
   });
   test('the answer options (relation, transfer type) already have a translation in every language', () => {
@@ -458,7 +464,8 @@ describe('Mortal Remains: shown in all five languages, stored values untouched',
       expect(i18n[l][`rd_rel_${r.toLowerCase()}`]).toBeTruthy();
       expect(i18n[l][`rd_rel_${r.toLowerCase()}`]).not.toBe(i18n.EN[`rd_rel_${r.toLowerCase()}`]);
     }));
-    ['domestic', 'international'].forEach((m) => OTHERS.forEach((l) => expect(i18n[l][`rd_transfer_${m}`]).not.toBe(i18n.EN[`rd_transfer_${m}`])));
+    // "International" is also the German word.
+    ['domestic', 'international'].forEach((m) => OTHERS.filter((l) => !(l === 'DE' && m === 'international')).forEach((l) => expect(i18n[l][`rd_transfer_${m}`]).not.toBe(i18n.EN[`rd_transfer_${m}`])));
   });
   test('the form shows the translated option but keeps the stored English value (labels only)', () => {
     const step1 = read('app/request/step1.js');

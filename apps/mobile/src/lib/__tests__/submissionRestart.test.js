@@ -380,7 +380,7 @@ describe('Review, AppContext and the vault are wired (source)', () => {
 });
 
 describe('localization', () => {
-  const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+  const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
   const CC = ['cc_connecting_title', 'cc_connecting_body', 'cc_title', 'cc_body_offline', 'cc_body_server', 'cc_body_generic', 'cc_storage_title', 'cc_storage_body', 'cc_try_again'];
   test('every Can\'t Connect string is in i18n for all six languages, and the other five are really translated', () => {
     for (const lang of LANGS) for (const key of CC) {

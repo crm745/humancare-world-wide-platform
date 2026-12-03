@@ -41,7 +41,7 @@ const REPO = path.join(__dirname, '..', '..', '..');
 const MOBILE = path.join(REPO, 'apps', 'mobile', 'src');
 const SERVER_KEYS = JSON.parse(fs.readFileSync(path.join(MOBILE, 'data', 'serverErrorKeys.json'), 'utf8'));
 const I18N = JSON.parse(fs.readFileSync(path.join(MOBILE, 'data', 'i18n.json'), 'utf8'));
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']; // SDK 58's six supported languages
 
 describe('classifyMessage: the code is picked from the SHAPE of the message', () => {
   const CASES = [
@@ -73,7 +73,7 @@ describe('classifyMessage: the code is picked from the SHAPE of the message', ()
     ['companyName must be a single line', 'value_invalid', 'companyName'],
     ['equipOxygen must be true or false', 'value_invalid', 'equipOxygen'],
     ['mobility is only accepted for air and ground ambulance requests', 'not_accepted', 'mobility'],
-    ['equipCardiacMonitor is not accepted for Ground Ambulance requests (Required on board is Oxygen only)', 'not_accepted', 'equipCardiacMonitor'],
+    ['equipVentilator is not accepted for Ground Ambulance requests (Ventilated is a care level)', 'not_accepted', 'equipVentilator'],
     ['originGeonameId is not accepted for this service', 'not_accepted'],
     ['patientGender must be Male, Female or Other', 'choice_invalid', 'patientGender'],
     ['Invalid urgency. Use one of: urgent_24h, planned', 'choice_invalid'],

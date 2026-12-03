@@ -14,12 +14,16 @@ import { apiGet } from '../../lib/api';
 import { resolveCharterCities } from '../../lib/citySearch';
 import { useNetwork } from '../../state/NetworkContext';
 import { locationProblems } from '../../lib/locationRules';
-import { pickRequestCountry, pickRequestPhoneCountry } from '../../lib/requestForm';
+import { isGroundService, pickRequestCountry, pickRequestPhoneCountry } from '../../lib/requestForm';
+import { patientRelationshipProblem } from '../../lib/patientRelationship';
 import { isValidAge, isValidDateString, isValidMobileNumber, isValidName } from '../../lib/validators';
 import { isPrivateCharter, isPrivateCharterAge, firstAnchorOnStep, toCityChoice, toManualCity, TRAVEL_TYPES } from '../../lib/privateCharter';
 import { CountryPicker } from '../../components/NationalityPhone';
 import CityField from '../../components/request/CityField';
 import { Anchor, RequestFrame } from '../../components/request/RequestFrame';
+import { PatientRelationshipField } from '../../components/request/PatientRelationshipField';
+import { DestinationCountryField } from '../../components/request/DestinationCountryField';
+import { destinationCountryProblem } from '../../lib/destinationCountry';
 import { Field, FieldLabel, Input, Text } from '../../components/ui';
 import { Select, Sheet } from '../../components/widgets';
 import { TeleStep1 } from '../../components/request/TeleStep1';
@@ -160,6 +164,10 @@ function GenericStep1() {
   // Private Charter: the cities are picked from the server's verified list, and the API's own
   // limits apply. Every other service keeps the free-text places.
   const charter = isPrivateCharter(draft.service);
+  // Relationship to Patient: Ground Ambulance ONLY, by its exact service key. Private Charter and Commercial Airline share this page and never ask it.
+  const ground = isGroundService(draft.service);
+  // Ground Ambulance only: the existing Country is called Origin Country, and a Destination Country goes above the destination place. Every other service on this page keeps its labels and fields.
+  const countryLabel = t(ground ? 'field_origin_country' : 'field_country');
   const serverError = (field) => (serverErrors ? serverErrors[field] : undefined);
   // Flips true the first time Continue is tapped while something required is still blank;
   // before that, an untouched required field shows no error (nobody wants red borders on a
@@ -174,8 +182,10 @@ function GenericStep1() {
     ['age', draft.age.trim() === '' || !isValidAge(draft.age) || (charter && !isPrivateCharterAge(draft.age)) || !draft.gender],
     ...(charter ? [['travelType', !draft.travelType]] : []),
     ...(mortal ? [['relation', !draft.relation], ['deathPlace', !draft.deathPlace.trim()], ['deathDate', !isNotFuture(draft.deathDate)]] : []),
+    ...(ground ? [['patientRelationship', patientRelationshipProblem(d)]] : []),
     ['country', !draft.country || (charter && !draft.countryIso)],
     ['location', locationProblems(d, charter, { offline: isOffline }).location !== null],
+    ...(ground ? [['destCountry', destinationCountryProblem(d)]] : []),
     ['dest', locationProblems(d, charter, { offline: isOffline }).dest !== null],
     ['phone', !isValidMobileNumber(draft.phone, draft.cc)],
     ['date', !isValidDateString(draft.date)],
@@ -262,11 +272,12 @@ function GenericStep1() {
           </Anchor>
         </>
       )}
+      {ground && <PatientRelationshipField attempted={attempted} serverError={serverError('patientRelationship')} />}
       <Anchor id="country">
-        <FieldLabel required>{t('field_country')}</FieldLabel>
+        <FieldLabel required>{countryLabel}</FieldLabel>
         <Pressable
           onPress={() => setPicking('country')} accessibilityRole="button"
-          accessibilityLabel={`${t('field_country')}, ${countryDisplay(draft.countryIso, draft.country) || t('ph_select_country')}`}
+          accessibilityLabel={`${countryLabel}, ${countryDisplay(draft.countryIso, draft.country) || t('ph_select_country')}`}
           className="min-h-[48px] flex-row items-center justify-between gap-2 rounded-[10px] border-[1.5px] border-field bg-input px-3 py-3 active:opacity-80"
         >
           <Text className={`flex-1 text-[15px] ${draft.country ? '' : 'text-faint'}`} numberOfLines={1}>{countryDisplay(draft.countryIso, draft.country) || t('ph_select_country')}</Text>
@@ -276,7 +287,7 @@ function GenericStep1() {
       </Anchor>
       <Anchor id="location">
         <CityField
-          required label={t(charter ? 'field_origin_city' : 'field_location')} testID="origin-city" structured={charter} t={t}
+          required label={t(charter ? 'field_origin_city' : 'field_location')} testID="origin-city" structured={charter} t={t} placeholderKey={ground ? 'ph_city' : undefined}
           onManual={(text) => updateDraft({ originCity: toManualCity(text, draft.countryIso), location: toManualCity(text, draft.countryIso).label })}
           value={draft.location} city={draft.originCity}
           countryIso={draft.countryIso} countryName={draft.country} restrictToCountry
@@ -286,9 +297,10 @@ function GenericStep1() {
           error={locationError(locProblems.location, 'origin')}
         />
       </Anchor>
+      {ground && <DestinationCountryField attempted={attempted} serverError={serverError('destinationCountry')} />}
       <Anchor id="dest">
         <CityField
-          required label={t(charter ? 'field_destination_city' : 'field_destination')} testID="destination-city" structured={charter} t={t}
+          required label={t(charter ? 'field_destination_city' : ground ? 'field_destination_location' : 'field_destination')} testID="destination-city" structured={charter} t={t} placeholderKey={ground ? 'ph_city' : undefined}
           onManual={(text) => updateDraft({ destCity: toManualCity(text, null), dest: toManualCity(text, null).label })}
           value={draft.dest} city={draft.destCity}
           onChangeText={(dest) => updateDraft({ dest, destCity: null })}
@@ -328,7 +340,7 @@ function GenericStep1() {
         </Anchor>
       )}
       <CountryPicker
-        visible={picking === 'country'} title={t('field_country')} selected={draft.countryIso}
+        visible={picking === 'country'} title={countryLabel} selected={draft.countryIso}
         onPick={(code) => { setPicking(null); updateDraft(pickRequestCountry(draft, code)); }} onClose={() => setPicking(null)}
       />
       <CountryPicker

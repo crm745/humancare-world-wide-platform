@@ -80,7 +80,7 @@ describe('translations', () => {
     }
   });
   test('the error messages of Group 1 are translated in every language, not copies of English', () => {
-    for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) {
+    for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
       for (const key of ['docs_err_unverified', 'docs_err_denied', 'docs_err_share']) expect(i18n[lang][key]).not.toBe(i18n.EN[key]);
     }
   });
@@ -171,7 +171,7 @@ describe('Download saves the document: lib/documentSave.js and its rules', () =>
   test('a save that fails has its own message in every language, and so do the new texts', () => {
     expect(read('../download.js')).toContain("if (code === 'save_failed') return { key: 'docs_err_save' };");
     expect(save).toContain("code: 'save_failed'");
-    for (const lang of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) for (const key of ['docs_saved', 'docs_err_save', 'docs_dl_title', 'docs_dl_complete', 'docs_open', 'docs_no_viewer', 'docs_dismiss']) expect({ lang, key, ok: typeof i18n[lang][key] === 'string' && i18n[lang][key].length > 1 }).toEqual({ lang, key, ok: true });
+    for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) for (const key of ['docs_saved', 'docs_err_save', 'docs_dl_title', 'docs_dl_complete', 'docs_open', 'docs_no_viewer', 'docs_dismiss']) expect({ lang, key, ok: typeof i18n[lang][key] === 'string' && i18n[lang][key].length > 1 }).toEqual({ lang, key, ok: true });
     expect(i18n.EN.docs_saved).toContain('{name}');
   });
   test('the in-app message shows the file name, "Download complete" and an OPEN button, and can be dismissed', () => {

@@ -1,6 +1,6 @@
 /* global describe, test, expect, __dirname */
-// Commercial Air restructuring: Step 1 loses Travel type; Step 2 gains it (mandatory), drops Patient mobility, and Required on board is Oxygen +
-// Cardiac monitor only. Care level stays multi-select and optional. Every other service, and Private Charter, keeps its form.
+// Commercial Air restructuring: Step 1 loses Travel type; Step 2 gains it (mandatory), drops Patient mobility, and Required on board is Oxygen
+// only. Care level stays multi-select and optional. Every other service, and Private Charter, keeps its form.
 const fs = require('fs');
 const path = require('path');
 const {
@@ -53,11 +53,11 @@ describe('Step 2: the order and the fields', () => {
     expect(Object.keys(TRAVEL_TYPE_LABELS)).toEqual(AIRLINE_MODES);
     expect(step2).toContain('onChange={(airlineMode) => updateDraft({ airlineMode })}');
   });
-  test('Care level is still multi-select, optional (required only for Private Charter), with the four Commercial Air keys', () => {
+  test('Care level is still multi-select, optional (required only for Private Charter), with the Commercial Air keys', () => {
     expect(step2).toMatch(/columns=\{2\} label=\{t\('field_care_level'\)\}/);
     expect(step2).toContain("multiple value={draft.care} onChange={(care) => updateDraft({ care })}");
     expect(step2).toContain('{transport && !charter && (');  // Private Charter (revised form) asks no care level: it asks the Critical Level instead
-    expect(COMMERCIAL_AIR_CARE_LEVELS).toEqual(['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo']);
+    expect(COMMERCIAL_AIR_CARE_LEVELS).toEqual(['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ward', 'crit_inotropic', 'crit_home']);
   });
   test('Patient mobility is asked of the other transport services, not of Commercial Air or Ground', () => {
     expect(step2).toContain("['mobility', askMobility && !singleChoice(mobility)],");
@@ -73,18 +73,18 @@ describe('Step 2: the order and the fields', () => {
 });
 
 describe('Required on board', () => {
-  test('Commercial Air: Oxygen and Cardiac monitor only, in that order', () => {
-    expect(equipmentOptionsFor('commercialair', EQUIPMENT_OPTIONS).map(([, , label]) => t(label))).toEqual(['Oxygen', 'Cardiac monitor']);
+  test('Commercial Air: Oxygen only', () => {
+    expect(equipmentOptionsFor('commercialair', EQUIPMENT_OPTIONS).map(([, , label]) => t(label))).toEqual(['Oxygen']);
   });
-  test('every other service keeps all three, and the list itself is unchanged', () => {
+  test('every other service keeps both, and the list is Oxygen then Ventilator', () => {
     for (const key of ['air', 'privatecharter', 'hospital']) expect(equipmentOptionsFor(key, EQUIPMENT_OPTIONS)).toBe(EQUIPMENT_OPTIONS);
-    expect(EQUIPMENT_OPTIONS.map(([, , label]) => t(label))).toEqual(['Oxygen', 'Cardiac monitor', 'Ventilator']);
+    expect(EQUIPMENT_OPTIONS.map(([, , label]) => t(label))).toEqual(['Oxygen', 'Ventilator']);
   });
   test('Step 2 draws the filtered list (and the last row has no divider)', () => {
     const step2 = read('app/request/step2.js');
     expect(step2).toContain('const equipment = equipmentOptionsFor(draft.service, EQUIPMENT_OPTIONS);');
-    expect(step2).toContain('{equipment.map(([field, , labelKey], i) => (');
-    expect(step2).toContain('last={i === equipment.length - 1}');
+    expect(step2).toContain('{onBoard.map(([field, , labelKey], i) => (');
+    expect(step2).toContain('last={i === onBoard.length - 1}');
   });
 });
 
@@ -117,7 +117,6 @@ describe('the request that is sent', () => {
   const review = read('app/request/review.js');
   test('Commercial Air and Ground send no mobility; each sends only the on-board items it asks; the other services send them as always', () => {
     expect(review).toContain('...(asksPatientMobility(d.service) ? { mobility: singleChoice(mobilityList(d.mobility)) || undefined } : {}),');
-    expect(review).toContain("...(asksEquipment(d.service, 'equipCardiac') ? { equipCardiacMonitor: d.equipCardiac } : {}),");
     expect(review).toContain("...(asksEquipment(d.service, 'equipVentilator') ? { equipVentilator: d.equipVentilator } : {}),");
   });
   test('care levels still go as the comma-separated keys, in the order chosen', () => {
@@ -132,8 +131,8 @@ describe('the request that is sent', () => {
 describe('the review page', () => {
   const FILLED = {
     service: 'commercialair', name: 'Asha Nair', age: '61', gender: 'Female', cc: '+91', phone: '9876543210', country: 'India', location: 'Mumbai, India', dest: 'Dubai, UAE',
-    date: '2026-11-20', urgency: 'urgent_24h', desc: 'Post-operative monitoring.', care: ['crit_ecmo', 'crit_icu'], mobility: 'bedridden', equipOxygen: true, oxygenLpm: '4',
-    equipCardiac: true, equipVentilator: true, files: [{ uri: 'file:///x/a.pdf', name: 'a.pdf', mimeType: 'application/pdf', size: 1000 }],
+    date: '2026-11-20', urgency: 'urgent_24h', desc: 'Post-operative monitoring.', care: ['crit_inotropic', 'crit_icu'], mobility: 'bedridden', equipOxygen: true, oxygenLpm: '4',
+    equipVentilator: true, files: [{ uri: 'file:///x/a.pdf', name: 'a.pdf', mimeType: 'application/pdf', size: 1000 }],
   };
   const svc = (key) => ({ key, title: 'Medical Escort (Commercial Airlines)' });
 
@@ -147,8 +146,8 @@ describe('the review page', () => {
     // Medical details
     expect(v.medical.condition).toBe('Post-operative monitoring.');
     expect(v.medical.travel).toBe(label);
-    expect(v.medical.care).toEqual(['ECMO', 'ICU']); // the order chosen
-    expect(v.medical.equipment.items).toEqual(['Oxygen (4 LPM)', 'Cardiac monitor']);
+    expect(v.medical.care).toEqual(['Inotropic', 'ICU']); // the order chosen
+    expect(v.medical.equipment.items).toEqual(['Oxygen (4 LPM)']);
     expect(v.medical.mobility).toBe('');
     expect(v.medical.urgency).toBeTruthy();
     expect(v.documents).toHaveLength(1);
@@ -159,14 +158,14 @@ describe('the review page', () => {
     const fields = fieldsFor('commercialair_stretcher');
     expect(fields).not.toHaveProperty('mobility');
     expect(fields).not.toHaveProperty('equipVentilator');
-    expect(fields).toMatchObject({ airlineMode: 'medical', oxygenLpm: 'medical', equipOxygen: 'medical', equipCardiac: 'medical', care: 'medical' });
+    expect(fields).toMatchObject({ airlineMode: 'medical', oxygenLpm: 'medical', equipOxygen: 'medical', care: 'medical' });
   });
 
   test('other services review exactly as before (mobility, Ventilator, no Travel type)', () => {
     for (const key of ['privatecharter', 'air']) {
       const v = reviewView({ ...FILLED, service: key, airlineMode: '' }, svc(key), t);
       expect(v.medical.mobility).toBe('Bedridden');
-      expect(v.medical.equipment.items).toEqual(['Oxygen', 'Cardiac monitor', 'Ventilator']);
+      expect(v.medical.equipment.items).toEqual(['Oxygen', 'Ventilator']);
       expect(v.medical.travel).toBe('');
     }
   });

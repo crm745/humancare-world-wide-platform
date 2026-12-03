@@ -283,7 +283,7 @@ describe('Home shows the one card, or nothing', () => {
 
 describe('the new texts are in all six languages', () => {
   const I18N = JSON.parse(fs.readFileSync(path.join(SRC, 'data/i18n.json'), 'utf8'));
-  test.each(['EN', 'HI', 'MR', 'GU', 'TE', 'AR'])('%s has Tracking and the empty state, and no Services tab label or View All text left', (lang) => {
+  test.each(['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'])('%s has Tracking and the empty state, and no Services tab label or View All text left', (lang) => {
     for (const key of ['nav_tracking', 'tr_empty_title', 'tr_empty_sub']) expect({ lang, key, ok: typeof I18N[lang][key] === 'string' && I18N[lang][key].trim() !== '' }).toEqual({ lang, key, ok: true });
     if (lang !== 'EN') for (const key of ['nav_tracking', 'tr_empty_title', 'tr_empty_sub']) expect(I18N[lang][key]).not.toBe(I18N.EN[key]);
     expect(I18N[lang]).not.toHaveProperty('nav_services');

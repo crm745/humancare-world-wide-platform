@@ -28,11 +28,11 @@ const inDays = (n) => day(n, new Date());
 // What the mobile app sends today (apps/mobile/src/app/request/review.js, the generic body): patientContact is `${cc} ${phone}`, preferredDate "YYYY-MM-DD".
 const ground = (extra = {}, when = inDays(5)) => ({
   serviceType: 'Ground Ambulance', serviceKey: 'ground', patientName: 'John Doe', patientAge: '61', patientGender: 'Male', patientLocation: 'Pune', patientContact: '+91 9876543210',
-  origin: 'Pune', destination: 'Mumbai', country: 'India', preferredDate: when, careLevel: 'crit_icu,crit_ecmo', description: 'Needs transport.', equipOxygen: true, equipOxygenLpm: 3, urgency: 'urgent_24h', ...extra,
+  origin: 'Pune', destination: 'Mumbai', country: 'India', preferredDate: when, careLevel: 'crit_icu,crit_ward', description: 'Needs transport.', equipOxygen: true, equipOxygenLpm: 3, urgency: 'urgent_24h', ...extra,
 });
 const commercial = (key, extra = {}, when = inDays(5)) => ({
   serviceType: `Medical Escort (Commercial Airlines) — ${key.split('_')[1]}`, serviceKey: key, patientName: 'John Doe', patientAge: '61', patientGender: 'Female', patientLocation: 'Mumbai', patientContact: '+971 501112222',
-  origin: 'Mumbai', destination: 'Dubai', country: 'United Arab Emirates', preferredDate: when, careLevel: 'crit_ventilated', equipOxygen: false, equipCardiacMonitor: true, urgency: 'planned', ...extra,
+  origin: 'Mumbai', destination: 'Dubai', country: 'United Arab Emirates', preferredDate: when, careLevel: 'crit_ventilated', equipOxygen: false, urgency: 'planned', ...extra,
 });
 const KEYS = ['ground', 'commercialair_stretcher', 'commercialair_wheelchair'];
 const valid = (key, extra = {}, when) => (key === 'ground' ? ground(extra, when) : commercial(key, extra, when));

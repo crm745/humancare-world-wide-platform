@@ -18,7 +18,7 @@ const request = {
   id: 3, patientName: 'Asha Rao', patientGender: 'female', patientContact: '+971501234567', patientAge: 61,
   patientEmail: 'asha@example.test', origin: 'Dubai', destination: 'Mumbai', description: 'Chest pain, on oxygen',
   preferredDate: new Date('2030-03-05T00:00:00.000Z'), careLevel: 'care_icu', mobility: 'bedridden',
-  equipOxygen: false, equipCardiacMonitor: true, equipVentilator: false, urgency: 'critical_6h',
+  equipOxygen: true, equipVentilator: false, urgency: 'critical_6h',
 };
 
 afterEach(() => { jest.useRealTimers(); });
@@ -46,7 +46,7 @@ describe('the Deal payload', () => {
       UF_CRM_PHONE_MOBILE: '+971501234567',
       UF_CRM_1794548015097: [5880], // Care Level (multiple)
       UF_CRM_1794830631: [6012], // Patient Mobility (multiple)
-      UF_CRM_1794830302: [6008], // Required on Board (multiple): Cardiac Monitor
+      UF_CRM_1794830302: [6006], // Required on Board (multiple): Oxygen
       UF_CRM_1794831027: 6018, // Treatment Urgency - Private Charter: Critical
       UF_CRM_1768195253912: 61, // Patient Age
       UF_CRM_1779270456180: 'Dubai', // Origin Location
@@ -158,24 +158,24 @@ describe('the Deal payload', () => {
     expect(buildDealFields(caseRecord, { ...request, mobility })).not.toHaveProperty(FIELD.MOBILITY);
   });
 
-  test('Required on Board options are Oxygen 6006, Cardiac Monitor 6008, Ventilator 6010', () => {
-    expect(EQUIPMENT_OPTION).toEqual({ equipOxygen: 6006, equipCardiacMonitor: 6008, equipVentilator: 6010 });
+  test('Required on Board options are Oxygen 6006 and Ventilator 6010', () => {
+    expect(EQUIPMENT_OPTION).toEqual({ equipOxygen: 6006, equipVentilator: 6010 });
   });
   test.each([
     [{ equipOxygen: true }, [6006]],
-    [{ equipCardiacMonitor: true }, [6008]],
     [{ equipVentilator: true }, [6010]],
     [{ equipOxygen: true, equipVentilator: true }, [6006, 6010]],
-    [{ equipOxygen: true, equipCardiacMonitor: true, equipVentilator: true }, [6006, 6008, 6010]],
+    [{ equipOxygen: true, equipCardiacMonitor: true, equipVentilator: true }, [6006, 6010]], // the removed item is not sent
   ])('equipment %j -> %j in one multi-value field', (flags, options) => {
-    const fields = buildDealFields(caseRecord, { ...request, equipOxygen: false, equipCardiacMonitor: false, equipVentilator: false, ...flags });
+    const fields = buildDealFields(caseRecord, { ...request, equipOxygen: false, equipVentilator: false, ...flags });
     expect(fields[FIELD.REQUIRED_ON_BOARD]).toEqual(options);
   });
   test.each([
-    [{ equipOxygen: false, equipCardiacMonitor: false, equipVentilator: false }],
-    [{ equipOxygen: null, equipCardiacMonitor: null, equipVentilator: null }],
-    [{ equipOxygen: undefined, equipCardiacMonitor: undefined, equipVentilator: undefined }],
-    [{ equipOxygen: 'yes', equipCardiacMonitor: 1, equipVentilator: 'true' }],
+    [{ equipOxygen: false, equipVentilator: false }],
+    [{ equipOxygen: null, equipVentilator: null }],
+    [{ equipOxygen: undefined, equipVentilator: undefined }],
+    [{ equipOxygen: 'yes', equipVentilator: 'true' }],
+    [{ equipOxygen: false, equipCardiacMonitor: true }],
   ])('no equipment selected (%j): the field is left out, optional', (flags) => {
     expect(buildDealFields(caseRecord, { ...request, ...flags })).not.toHaveProperty(FIELD.REQUIRED_ON_BOARD);
   });
@@ -214,7 +214,7 @@ describe('the Deal payload', () => {
       ...request, careLevel: 'care_icu,care_stable', mobility: 'bedridden,wheelchair', equipOxygen: true, equipCardiacMonitor: true, equipVentilator: true, urgency: 'urgent_24h',
     });
     expect(fields).toMatchObject({
-      UF_CRM_1794548015097: [5880, 5882], UF_CRM_1794830631: [6012, 6014], UF_CRM_1794830302: [6006, 6008, 6010], UF_CRM_1794831027: 6020,
+      UF_CRM_1794548015097: [5880, 5882], UF_CRM_1794830631: [6012, 6014], UF_CRM_1794830302: [6006, 6010], UF_CRM_1794831027: 6020,
       UF_CRM_6A2FB92FE1881: [2844], UF_CRM_69EB460B879E4: 1726, CATEGORY_ID: 38,
     });
   });

@@ -10,7 +10,7 @@ const { BANNER_SERVICES, BANNER_FALLBACK, bannerConfigFor } = require('../tracki
 const IM = require('../trackingBannerImages');
 const { buildTrackingDetails } = require('../trackingDetailsView');
 
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 const t = (key, values) => translate(i18n, 'EN', key, values);
 const read = (relative) => fs.readFileSync(path.join(__dirname, relative), 'utf8');
 

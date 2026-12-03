@@ -17,10 +17,14 @@
 // It never changes a stored value: text goes through exactly as received (createRequest turns an empty text into NULL, as it always did); the age keeps its existing
 // string-to-number conversion; the date string goes through as received.
 
+const { isGroundKey } = require('../../common/constants/request.constants');
+const { validatePatientRelationship } = require('./patient-relationship');
+const { validateDestinationCountryName } = require('./destination-country');
+
 // The keys the generic path keeps. Everything the mobile app's generic body sends (apps/mobile/src/app/request/review.js) is here.
 const KEPT_FIELDS = [
   'serviceType', 'serviceKey', 'patientName', 'patientAge', 'patientGender', 'patientLocation', 'patientContact', 'origin', 'destination', 'country', 'preferredDate',
-  'careLevel', 'description', 'mobility', 'equipOxygen', 'equipOxygenLpm', 'equipCardiacMonitor', 'equipVentilator', 'urgency',
+  'careLevel', 'description', 'mobility', 'equipOxygen', 'equipOxygenLpm', 'equipVentilator', 'urgency',
 ];
 const KEPT = new Set(KEPT_FIELDS);
 
@@ -35,7 +39,9 @@ const REFUSED_FIELDS = [
 
 // Keys of columns that were removed from the table (migrations 20261105100000 and 20261105140000): an older app build may still send them. Ignored silently, never logged.
 const RETIRED_LEGACY_FIELDS = ['medicalSummary', 'documentUrl', 'additionalInfo', 'specialRequirements', 'referralSource'];
-const RETIRED = new Set(RETIRED_LEGACY_FIELDS);
+// Items removed from the forms whose column is still in the table: an installed app build may still send them. Ignored silently, never stored.
+const RETIRED_FORM_FIELDS = ['equipCardiacMonitor'];
+const RETIRED = new Set([...RETIRED_LEGACY_FIELDS, ...RETIRED_FORM_FIELDS]);
 
 const TEXT_MAX = 191; // the VARCHAR(191) columns
 const AGE_MAX = 129;
@@ -148,12 +154,24 @@ function validateGenericRequest(body) {
   }
 
   // The medical page's own fields were validated by the controller (their values, and which services may send them); they are passed on exactly as sent.
-  for (const field of ['mobility', 'equipOxygen', 'equipOxygenLpm', 'equipCardiacMonitor', 'equipVentilator', 'urgency']) {
+  for (const field of ['mobility', 'equipOxygen', 'equipOxygenLpm', 'equipVentilator', 'urgency']) {
     if (!isAbsent(body[field])) data[field] = body[field];
   }
 
+  // Relationship to Patient (optional): Ground Ambulance ONLY. For every other service on this path the key stays what it always was: an unknown key, ignored and logged by name.
+  const groundRelationship = isGroundKey(data.serviceKey);
+  if (groundRelationship) {
+    const relationship = validatePatientRelationship(body);
+    if (relationship.error) return { error: relationship.error };
+    data.patientRelationship = relationship.value; // null when none was sent
+    // Destination Country: Ground Ambulance only too. It must be a country of the shared list; the canonical name is what is saved (null when none was sent).
+    const destinationCountry = validateDestinationCountryName(body);
+    if (destinationCountry.error) return { error: destinationCountry.error };
+    data.destinationCountry = destinationCountry.value;
+  }
+
   // 3. stage 1 of unknown keys: names only
-  const unknownFields = Object.keys(body).filter((key) => !KEPT.has(key) && !RETIRED.has(key) && !REFUSED_FIELDS.includes(key)).map(safeName);
+  const unknownFields = Object.keys(body).filter((key) => !KEPT.has(key) && !RETIRED.has(key) && !REFUSED_FIELDS.includes(key) && !(groundRelationship && (key === 'patientRelationship' || key === 'destinationCountry'))).map(safeName);
   return { data, unknownFields };
 }
 
@@ -165,5 +183,5 @@ function unknownFieldsLogLine(serviceKey, unknownFields, knownKeys) {
 }
 
 module.exports = {
-  KEPT_FIELDS, REFUSED_FIELDS, RETIRED_LEGACY_FIELDS, TEXT_MAX, AGE_MAX, DESCRIPTION_MAX_BYTES, validateGenericRequest, unknownFieldsLogLine,
+  KEPT_FIELDS, REFUSED_FIELDS, RETIRED_LEGACY_FIELDS, RETIRED_FORM_FIELDS, TEXT_MAX, AGE_MAX, DESCRIPTION_MAX_BYTES, validateGenericRequest, unknownFieldsLogLine,
 };

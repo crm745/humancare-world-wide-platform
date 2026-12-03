@@ -8,7 +8,7 @@
 //   locale      BCP-47 tag used for dates and numbers (Intl)
 //   direction   'ltr' | 'rtl'; drives isRTL (native RTL limits: docs/mobile-localization-phase1.md)
 //   fontFamily  font group the language is set in. Every language uses the bundled Inter for now; the scripts Inter
-//               has no glyphs for (Devanagari, Gujarati, Telugu, Arabic) fall back to the system font (Phase 7).
+//               has no glyphs for (Devanagari, Arabic, Japanese, Simplified Chinese) fall back to the system font (Phase 7).
 //   supported   false hides a language from the sheet and from device matching while its translations are unfinished
 
 export const DEFAULT_LANGUAGE = 'EN';
@@ -16,10 +16,11 @@ export const DEFAULT_LANGUAGE = 'EN';
 export const LANGUAGE_REGISTRY = {
   EN: { name: 'English', nativeName: 'English', locale: 'en-GB', direction: 'ltr', fontFamily: 'inter', supported: true },
   HI: { name: 'Hindi', nativeName: 'हिंदी', locale: 'hi-IN', direction: 'ltr', fontFamily: 'inter', supported: true },
-  MR: { name: 'Marathi', nativeName: 'मराठी', locale: 'mr-IN', direction: 'ltr', fontFamily: 'inter', supported: true },
-  GU: { name: 'Gujarati', nativeName: 'ગુજરાતી', locale: 'gu-IN', direction: 'ltr', fontFamily: 'inter', supported: true },
-  TE: { name: 'Telugu', nativeName: 'తెలుగు', locale: 'te-IN', direction: 'ltr', fontFamily: 'inter', supported: true },
   AR: { name: 'Arabic', nativeName: 'العربية', locale: 'ar', direction: 'rtl', fontFamily: 'inter', supported: true },
+  DE: { name: 'German', nativeName: 'Deutsch', locale: 'de-DE', direction: 'ltr', fontFamily: 'inter', supported: true },
+  JA: { name: 'Japanese', nativeName: '日本語', locale: 'ja-JP', direction: 'ltr', fontFamily: 'inter', supported: true },
+  // Simplified Chinese only: there is no Traditional Chinese dictionary (see isSimplifiedChinese).
+  'ZH-CN': { name: 'Simplified Chinese', nativeName: '简体中文', locale: 'zh-CN', direction: 'ltr', fontFamily: 'inter', supported: true },
 };
 
 const has = (code) => typeof code === 'string' && Object.prototype.hasOwnProperty.call(LANGUAGE_REGISTRY, code);
@@ -50,14 +51,32 @@ function primarySubtag(tag) {
   return tag.trim().toLowerCase().split(/[-_]/)[0];
 }
 
+// Whether a phone locale that names Chinese means Simplified Chinese, the only Chinese the app has. The script decides when the locale names one
+// (Hans yes, anything else no); without a script, the Traditional-script regions (Taiwan, Hong Kong, Macao) do not match.
+// A one-letter subtag starts an extension or private-use part (-u-nu-latn, -x-test): nothing from there on is a script or a region.
+//   zh, zh-CN, zh-SG, zh-Hans, zh-Hans-HK -> yes      zh-TW, zh-HK, zh-MO, zh-Hant, zh-Hant-CN -> no
+const TRADITIONAL_REGIONS = new Set(['TW', 'HK', 'MO']);
+function isSimplifiedChinese(entry) {
+  const tag = typeof entry === 'string' ? entry : entry?.languageTag;
+  const parts = typeof tag === 'string' ? tag.trim().split(/[-_]/).slice(1) : [];
+  const extension = parts.findIndex((s) => s.length === 1);
+  const subtags = (extension < 0 ? parts : parts.slice(0, extension)).map((s) => s.toUpperCase());
+  const script = subtags.find((s) => /^[A-Z]{4}$/.test(s)) || String(entry?.languageScriptCode || '').toUpperCase();
+  if (script) return script === 'HANS';
+  const region = subtags.find((s) => /^([A-Z]{2}|\d{3})$/.test(s)) || String(entry?.regionCode || '').toUpperCase();
+  return !TRADITIONAL_REGIONS.has(region);
+}
+
 // The supported language for the phone's preferred locales (expo-localization's getLocales(), in the person's order).
 // The first preferred locale whose language the app has wins, matched on the language and never on the region
-// (en-IN, en-GB -> EN; hi-IN -> HI; ar-AE, ar-EG -> AR). None of them supported (or nothing readable) -> English.
+// (en-IN, en-GB -> EN; hi-IN -> HI; ar-AE, ar-EG -> AR; de-AT -> DE; ja-JP -> JA). Chinese is the one exception (see
+// isSimplifiedChinese): a Traditional Chinese locale is passed over. None of them supported (or nothing readable) -> English.
 export function matchDeviceLanguage(locales) {
   const list = Array.isArray(locales) ? locales : [];
   for (const entry of list) {
     const wanted = primarySubtag(typeof entry === 'string' ? entry : entry?.languageCode || entry?.languageTag);
     if (!wanted) continue;
+    if (wanted === 'zh' && !isSimplifiedChinese(entry)) continue;
     const code = Object.keys(LANGUAGE_REGISTRY).find((c) => isSupportedLanguage(c) && primarySubtag(LANGUAGE_REGISTRY[c].locale) === wanted);
     if (code) return code;
   }

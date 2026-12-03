@@ -105,7 +105,7 @@ describe('the Private Charter payload', () => {
 
   it('accepts every travel type, critical level, gender, oxygen answer and a missing medical history', () => {
     const variants = [
-      draft({ travelType: 'organ_transfer' }), draft({ criticalLevel: ['ventilated'] }), draft({ criticalLevel: ['tracheostomy'] }), draft({ criticalLevel: ['ecmo'] }), draft({ criticalLevel: ['ecmo', 'icu'] }),
+      draft({ travelType: 'organ_transfer' }), draft({ criticalLevel: ['ventilated'] }), draft({ criticalLevel: ['tracheostomy'] }), draft({ criticalLevel: ['ward'] }), draft({ criticalLevel: ['home', 'icu'] }),
       draft({ gender: 'Male' }), draft({ gender: 'Other' }), draft({ desc: '' }),
       draft({ oxygenRequired: false, oxygenFlowLpm: '' }), draft({ oxygenFlowLpm: '1' }), draft({ oxygenFlowLpm: '60' }),
     ];
@@ -286,26 +286,26 @@ describe('API validation errors go back onto the form', () => {
 describe('Critical Level: multi-select', () => {
   it('tapping selects, tapping again deselects, and the list stays in the order of the form', () => {
     let list = [];
-    list = toggleCriticalLevel(list, 'ecmo');
-    expect(list).toEqual(['ecmo']);
+    list = toggleCriticalLevel(list, 'ward');
+    expect(list).toEqual(['ward']);
     list = toggleCriticalLevel(list, 'icu');
-    expect(list).toEqual(['icu', 'ecmo']);
+    expect(list).toEqual(['icu', 'ward']);
     list = toggleCriticalLevel(list, 'tracheostomy');
-    expect(list).toEqual(['icu', 'tracheostomy', 'ecmo']);
+    expect(list).toEqual(['icu', 'tracheostomy', 'ward']);
     list = toggleCriticalLevel(list, 'icu'); // deselected
-    expect(list).toEqual(['tracheostomy', 'ecmo']);
-    list = toggleCriticalLevel(toggleCriticalLevel(list, 'ecmo'), 'tracheostomy');
+    expect(list).toEqual(['tracheostomy', 'ward']);
+    list = toggleCriticalLevel(toggleCriticalLevel(list, 'ward'), 'tracheostomy');
     expect(list).toEqual([]);
   });
   it('an older draft holding one key, or junk, is read as a clean list', () => {
     expect(orderedCriticalLevels('icu')).toEqual(['icu']);
     expect(orderedCriticalLevels('')).toEqual([]);
     expect(orderedCriticalLevels(undefined)).toEqual([]);
-    expect(orderedCriticalLevels(['ecmo', 'ecmo', 'bogus', 'icu'])).toEqual(['icu', 'ecmo']);
+    expect(orderedCriticalLevels(['ward', 'ward', 'bogus', 'icu'])).toEqual(['icu', 'ward']);
   });
-  it('is sent as an array and accepted by the backend for every combination of the four', () => {
+  it('is sent as an array and accepted by the backend for every combination of the choices', () => {
     const bodies = [];
-    for (let mask = 1; mask < 16; mask += 1) bodies.push(wire(draft({ criticalLevel: ['icu', 'ventilated', 'tracheostomy', 'ecmo'].filter((_, i) => mask & (1 << i)) })));
+    for (let mask = 1; mask < 64; mask += 1) bodies.push(wire(draft({ criticalLevel: ['icu', 'ventilated', 'tracheostomy', 'ward', 'inotropic', 'home'].filter((_, i) => mask & (1 << i)) })));
     for (const [i, result] of validate(bodies).entries()) {
       expect(Array.isArray(bodies[i].criticalLevel)).toBe(true);
       expect(result.fields).toEqual({});
@@ -318,7 +318,7 @@ describe('Critical Level: multi-select', () => {
     expect(validateOne(body).fields.criticalLevel).toBe('Select at least one critical level.');
   });
   it('a repeated or unknown key is cleaned before sending; the backend refuses them if one still arrives', () => {
-    expect(wire(draft({ criticalLevel: ['ecmo', 'ecmo', 'bogus'] })).criticalLevel).toEqual(['ecmo']);
+    expect(wire(draft({ criticalLevel: ['ward', 'ward', 'bogus'] })).criticalLevel).toEqual(['ward']);
     expect(validateOne({ ...wire(draft()), criticalLevel: ['icu', 'icu'] }).fields.criticalLevel).toMatch(/repeat/);
     expect(validateOne({ ...wire(draft()), criticalLevel: 'icu' }).fields.criticalLevel).toMatch(/list/);
   });

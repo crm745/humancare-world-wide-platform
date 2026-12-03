@@ -47,7 +47,7 @@ describe('a real PDF for each of the eight services', () => {
   test('the service-specific rows come out as label / value pairs (one example from each layout)', async () => {
     const expectations = {
       privatecharter: [['Date Of Service:', 'Sat Dec 05 2026'], ['Urgency:', 'Urgent (24h)'], ['From:', 'Mumbai, Maharashtra, India'], ['Care level:', 'ICU / Critical'], ['Country:', 'United Arab Emirates']],
-      commercialair: [['Travel type:', 'Stretcher'], ['Required on board:', 'Oxygen (3 LPM), Cardiac monitor']],
+      commercialair: [['Travel type:', 'Stretcher'], ['Required on board:', 'Oxygen (3 LPM)']],
       ground: [['To:', 'Ruby Hall Clinic, Pune'], ['Urgency:', 'Critical (within 6h)']],
       tele: [['Consultation type:', 'House Call'], ['Visit date:', 'Tue Dec 01 2026']],
       homecare: [['Care Requirement:', '12 Hours'], ['Oxygen:', 'Yes (3 LPM)'], ['Medical History:', 'Diabetes and hypertension.']],

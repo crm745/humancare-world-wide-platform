@@ -18,7 +18,7 @@
 //   destinationCity   { geonameId } (picked) or { text } (typed city or port)                  -> destination (+ the destination_* columns for a picked city)
 //   preferredDate     optional "YYYY-MM-DD", today or later by the PATIENT's own calendar (utcOffsetMinutes, minutes east of UTC) -> preferred_date (the Date of Service)
 //   utcOffsetMinutes  required with preferredDate; never stored
-//   careLevel         optional Critical Level: one or more of crit_icu, crit_ventilated, crit_tracheostomy, crit_ecmo (a comma-separated text, or a list), each once,
+//   careLevel         optional Critical Level: one or more of crit_icu, crit_ventilated, crit_tracheostomy, crit_ward, crit_inotropic, crit_home (a comma-separated text, or a list), each once,
 //                     stored in the order chosen as a comma-separated text                     -> care_level
 //   equipOxygen       optional three-state: absent or null = not answered (stored NULL), true = Yes, false = No   -> equip_oxygen
 //   equipOxygenLpm    required when equipOxygen is true (a number, > 0 and <= 15, one decimal); refused otherwise -> equip_oxygen_lpm (NULL for No and for not answered)
@@ -29,10 +29,10 @@
 // can trust and none is invented for it: it is kept EXACTLY as typed, every GeoNames column stays NULL (that is how an unverified location is recognised), and the
 // rules are not claimed for it.
 //
-// Never accepted (a clear 400 each, like every field this format does not carry): urgency, mobility, cardiac monitor, ventilator equipment, emergency contact,
+// Never accepted (a clear 400 each, like every field this format does not carry): urgency, mobility, ventilator equipment, emergency contact,
 // vessel or ship name, GPS coordinates, and the generic description / origin / destination / patientLocation / transferScope fields (the structured format has its own:
 // medicalHistory, originCity, destinationCity, serviceScope). createRequest itself needs only serviceType and serviceKey from the client besides these, and both are
-// allowed. Urgency, mobility and the two equipment flags are stored NULL.
+// allowed. Urgency, mobility and the equipment flags are stored NULL.
 //
 // The description is composed HERE, in a versioned, length-framed format, so patient text can never be mistaken for system text and is never searched for markers.
 // The scope is NOT repeated in it (it is in transfer_scope). The header is ALWAYS written, with or without a Medical History:
@@ -45,6 +45,8 @@
 // when its serviceKey is marine, its transfer_scope is a real scope AND the whole description parses (parseMarineDescription); anything else is a legacy generic
 // Marine request and keeps the generic path and display.
 const { parsePhoneNumberFromString } = require('libphonenumber-js');
+const { validatePatientRelationship } = require('./patient-relationship');
+const { validateDestinationCountryCode } = require('./destination-country');
 const { COUNTRIES } = require('../../common/constants/countries');
 const { oxygenLpmProblem, commercialAirCareLevelProblem, COMMERCIAL_AIR_CARE_LEVEL_KEYS } = require('../../common/constants/request.constants');
 
@@ -73,7 +75,7 @@ const OFFSET_MAX = 840;
 // of them and keeps the generic rules. (careLevel and equipOxygen are deliberately not markers: nothing says an older body could not carry them.)
 const STRUCTURED_MARKERS = ['serviceScope', 'originCity', 'destinationCity', 'medicalHistory'];
 const ALLOWED_FIELDS = new Set([
-  'serviceType', 'serviceKey', 'serviceScope', 'patientName', 'patientAge', 'patientGender', 'country', 'patientContact', 'originCity', 'destinationCity',
+  'serviceType', 'serviceKey', 'serviceScope', 'patientName', 'patientAge', 'patientGender', 'patientRelationship', 'country', 'destinationCountry', 'patientContact', 'originCity', 'destinationCity',
   'preferredDate', 'utcOffsetMinutes', 'careLevel', 'equipOxygen', 'equipOxygenLpm', 'medicalHistory',
 ]);
 
@@ -202,7 +204,7 @@ function cityRefOf(raw) {
 }
 
 // The Critical Level the body names, as the canonical stored text, or { error }, or { value: null } for no selection. Absent, null, an empty text and an empty list
-// are all "no selection" (valid). A text is comma-separated ("crit_icu,crit_ecmo"); a list holds the keys. The shared rule decides what is acceptable: only the four
+// are all "no selection" (valid). A text is comma-separated ("crit_icu,crit_ward"); a list holds the keys. The shared rule decides what is acceptable: only the offered
 // keys, each at most once. The order chosen is kept.
 function criticalLevelOf(raw) {
   if (missing(raw)) return { value: null };
@@ -254,9 +256,16 @@ function validateMarineRequest(body, { now = new Date(), cities = {} } = {}) {
   const gender = typeof body.patientGender === 'string' ? GENDERS[body.patientGender.trim().toLowerCase()] : undefined;
   if (!gender) return { error: 'patientGender must be Male, Female or Other' };
 
+  // Relationship to Patient (optional: an older app build does not send it).
+  const relationship = validatePatientRelationship(body);
+  if (relationship.error) return { error: relationship.error };
+
   // The country arrives as its ISO code and is stored as its name.
   const countryCode = typeof body.country === 'string' ? body.country.trim().toUpperCase() : '';
   if (!/^[A-Z]{2}$/.test(countryCode) || !COUNTRY_NAME.has(countryCode)) return { error: 'country must be a two-letter ISO 3166-1 country code, for example "IN"' };
+  // Destination Country (optional: an older app build does not send it). The country rules above and the city rules below are not changed by it.
+  const destinationCountry = validateDestinationCountryCode(body);
+  if (destinationCountry.error) return { error: destinationCountry.error };
 
   const phone = typeof body.patientContact === 'string' && body.patientContact.trim().startsWith('+') ? parsePhoneNumberFromString(body.patientContact.trim()) : null;
   if (!phone || !phone.isValid()) return { error: 'patientContact must be a valid phone number with its country code' };
@@ -331,7 +340,9 @@ function validateMarineRequest(body, { now = new Date(), cities = {} } = {}) {
     patientName: name,
     patientAge: age,
     patientGender: gender,
+    patientRelationship: relationship.value, // null when none was sent
     country: COUNTRY_NAME.get(countryCode),
+    destinationCountry: destinationCountry.value, // the country's name; null when none was sent
     patientContact: phone.number,
     origin: originCity.text,
     patientLocation: originCity.text,

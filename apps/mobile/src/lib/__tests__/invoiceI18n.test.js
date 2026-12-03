@@ -23,8 +23,8 @@ const PAYMENT_KEYS = [
 ];
 
 describe('payment translation keys', () => {
-  test('every payment key exists, as non-empty text, in EN, HI, MR, GU, TE and AR', () => {
-    for (const code of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) {
+  test('every payment key exists, as non-empty text, in EN, HI, AR, DE, JA and ZH-CN', () => {
+    for (const code of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
       for (const key of PAYMENT_KEYS) {
         expect(typeof i18n[code][key]).toBe('string');
         expect(i18n[code][key].length).toBeGreaterThan(0);
@@ -34,8 +34,8 @@ describe('payment translation keys', () => {
 });
 
 describe('invoice display translation keys', () => {
-  test('every invoice key exists, as non-empty text, in EN, HI, MR, GU, TE and AR', () => {
-    for (const code of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) {
+  test('every invoice key exists, as non-empty text, in EN, HI, AR, DE, JA and ZH-CN', () => {
+    for (const code of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
       for (const key of INVOICE_KEYS) {
         expect(typeof i18n[code][key]).toBe('string');
         expect(i18n[code][key].length).toBeGreaterThan(0);

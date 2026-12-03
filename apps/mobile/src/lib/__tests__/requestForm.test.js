@@ -3,7 +3,7 @@ const { draftForService, needsCareLevel } = require('../requestForm');
 
 const INITIAL = {
   service: 'air', name: '', age: '', care: [], airlineMode: '', mortalTransfer: '', relation: '', deathPlace: '', deathDate: '',
-  mobility: [], equipOxygen: false, equipCardiac: false, equipVentilator: false, urgency: '', desc: '', files: [], changingService: false,
+  mobility: [], equipOxygen: false, equipVentilator: false, urgency: '', desc: '', files: [], changingService: false,
 };
 
 describe('needsCareLevel (patient transport)', () => {
@@ -32,9 +32,9 @@ describe('draftForService', () => {
   });
 
   it('drops care level, mobility and equipment when the new service is not patient transport', () => {
-    const previous = { ...INITIAL, service: 'privatecharter', changingService: true, care: ['care_icu'], mobility: ['wheelchair'], equipOxygen: true, equipCardiac: true, equipVentilator: true, urgency: 'planned' };
+    const previous = { ...INITIAL, service: 'privatecharter', changingService: true, care: ['care_icu'], mobility: ['wheelchair'], equipOxygen: true, equipVentilator: true, urgency: 'planned' };
     const next = draftForService(previous, 'hospital', INITIAL);
-    expect(next).toMatchObject({ care: [], mobility: [], equipOxygen: false, equipCardiac: false, equipVentilator: false });
+    expect(next).toMatchObject({ care: [], mobility: [], equipOxygen: null, equipVentilator: false });
     expect(next.urgency).toBe('planned'); // urgency is asked for every service
   });
 });

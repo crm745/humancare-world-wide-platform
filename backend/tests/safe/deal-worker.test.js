@@ -89,7 +89,7 @@ const goodCase = () => ({
   id: 7, referenceNumber: REF, serviceRequestId: 3, patientName: 'Asha Rao',
   serviceRequest: {
     id: 3, serviceKey: 'privatecharter', reviewStatus: 'approved', bitrixLeadId: null, patientName: 'Asha Rao', patientContact: '+971501234567',
-    preferredDate: new Date('2030-03-05T00:00:00Z'), careLevel: 'care_icu', mobility: 'walking', equipCardiacMonitor: false, urgency: 'planned',
+    preferredDate: new Date('2030-03-05T00:00:00Z'), careLevel: 'care_icu', mobility: 'walking', urgency: 'planned',
   },
 });
 

@@ -574,7 +574,7 @@ describe('Admin can see every request, including incomplete ones', () => {
     // Request, patient and request-information fields.
     for (const field of ['id', 'referenceNumber', 'reviewStatus', 'submittedAt', 'createdAt', 'documentsRequestReason', 'patientName', 'patientAge', 'patientGender',
       'patientContact', 'patientLocation', 'serviceType', 'origin', 'destination', 'country', 'preferredDate', 'careLevel', 'urgency', 'mobility', 'description', 'travelType', 'criticalLevel', 'oxygenRequired', 'oxygenFlowLpm',
-      'equipOxygen', 'equipCardiacMonitor', 'equipVentilator', 'deceasedRelation', 'placeOfDeath', 'dateOfDeath']) {
+      'equipOxygen', 'equipVentilator', 'deceasedRelation', 'placeOfDeath', 'dateOfDeath']) {
       expect(body).toHaveProperty(field);
     }
     expect(body).toMatchObject({ reviewStatus: 'in_review', patientName: 'Maria Fernandez', patientAge: 61, patientGender: 'female', travelType: 'organ_transfer', criticalLevel: ['icu'], oxygenRequired: true, oxygenFlowLpm: 4, country: 'AE' });

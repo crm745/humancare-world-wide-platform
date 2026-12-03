@@ -26,7 +26,7 @@ const PUNE = { geonameId: 1, name: 'Pune', label: 'Pune, Maharashtra, India', co
 const MUMBAI = { geonameId: 2, name: 'Mumbai', label: 'Mumbai, Maharashtra, India', countryCode: 'IN' };
 const DUBAI = { geonameId: 3, name: 'Dubai', label: 'Dubai, Dubai, United Arab Emirates', countryCode: 'AE' };
 const draft = (extra = {}) => ({
-  service: 'medvalue', treatmentScope: 'international', name: 'Asha Nair', age: '61', gender: 'Female', country: 'India', countryIso: 'IN', cc: '+91', phoneCountry: 'IN', phone: '98765 43210',
+  service: 'medvalue', treatmentScope: 'international', name: 'Asha Nair', age: '61', gender: 'Female', patientRelationship: 'Self', country: 'India', countryIso: 'IN', destCountry: 'United Arab Emirates', destCountryIso: 'AE', cc: '+91', phoneCountry: 'IN', phone: '98765 43210',
   location: PUNE.label, originCity: PUNE, dest: DUBAI.label, destCity: DUBAI, date: '', specialty: 'Oncology', otherSpecialty: '', desc: '', files: [], ...extra,
 });
 
@@ -135,7 +135,7 @@ describe('what is wrong, in page order', () => {
   test('a complete Step 1 has no problem; an empty one lists every required field in page order', () => {
     expect(ids(mvtStep1Problems(draft()))).toEqual([]);
     expect(ids(mvtStep1Problems({ service: 'medvalue', cc: '+91', phoneCountry: 'IN', name: '', age: '', gender: '', countryIso: '', phone: '', location: '', dest: '', treatmentScope: '' })))
-      .toEqual(['scope', 'name', 'age', 'country', 'phone', 'location', 'dest']);
+      .toEqual(['scope', 'name', 'age', 'patientRelationship', 'country', 'phone', 'location', 'destCountry', 'dest']);
   });
   test('Step 1 problems: gender, a wrong-country picked city', () => {
     expect(ids(mvtStep1Problems(draft({ gender: '' })))).toEqual(['age']);
@@ -176,7 +176,7 @@ describe('what is sent', () => {
   test('the structured body: scope, patient, ISO country, E.164 contact, the two cities, the specialty and the UTC offset', () => {
     expect(sent()).toEqual({
       serviceType: 'Medical Value Travel', serviceKey: 'medvalue', treatmentScope: 'international', patientName: 'Asha Nair', patientAge: 61, patientGender: 'Female',
-      country: 'IN', patientContact: '+919876543210', currentCity: { geonameId: 1 }, destinationCity: { geonameId: 3 }, specialty: 'Oncology',
+      patientRelationship: 'Self', country: 'IN', destinationCountry: 'AE', patientContact: '+919876543210', currentCity: { geonameId: 1 }, destinationCity: { geonameId: 3 }, specialty: 'Oncology',
       utcOffsetMinutes: 0 - NOW.getTimezoneOffset(),
     });
   });
@@ -216,7 +216,7 @@ describe('what is sent', () => {
   });
 });
 
-describe('the words on screen: translations come later, English until then', () => {
+describe('the words on screen', () => {
   test('every key has an English default that is shown while no translation exists', () => {
     for (const key of Object.keys(MVT_TEXT)) expect(mvtText(t, key, { max: 129, country: 'India' })).not.toBe(key);
     expect(mvtText(t, 'mvt_err_age', { max: 129 })).toBe('Enter an age from 0 to 129.');
@@ -227,8 +227,8 @@ describe('the words on screen: translations come later, English until then', () 
     expect(mvtText(translated, 'mvt_specialty')).toBe('विशेषज्ञता');
     expect(mvtText(translated, 'mvt_history')).toBe('Medical History');
   });
-  test('no translation file was needed: none of these keys is in i18n.json yet (they are added in the translation phase)', () => {
-    for (const key of Object.keys(MVT_TEXT)) expect(Object.prototype.hasOwnProperty.call(i18n.EN, key)).toBe(false);
+  test('every key is in i18n.json with the same English as the default', () => {
+    for (const key of Object.keys(MVT_TEXT)) expect(i18n.EN[key]).toBe(MVT_TEXT[key]);
   });
 });
 
@@ -334,9 +334,9 @@ describe('the review page', () => {
   const view = (extra = {}) => reviewView(draft({ date: '2026-12-01', desc: 'Knee pain.', specialty: 'Other', otherSpecialty: 'Sports medicine', files: [{ uri: 'file:///x/a.pdf', name: 'a.pdf', mimeType: 'application/pdf', size: 1000 }], ...extra }), { key: 'medvalue', title: 'Medical Value Travel' }, t);
   test('shows the scope with the patient, the two cities as the trip, and the specialty, date and Medical History as the medical details; no urgency', () => {
     const v = view();
-    expect(v.patient.fields.map((f) => f.key)).toEqual(['scope', 'name', 'age', 'gender', 'country', 'contact']);
+    expect(v.patient.fields.map((f) => f.key)).toEqual(['scope', 'name', 'age', 'gender', 'relationship', 'country', 'contact']);
     expect(v.patient.fields[0]).toMatchObject({ label: 'Treatment scope', value: 'International' });
-    expect(v.trip).toMatchObject({ from: PUNE.label, to: DUBAI.label, rows: [] });
+    expect(v.trip).toMatchObject({ from: PUNE.label, to: DUBAI.label, rows: [{ key: 'destinationCountry', label: 'Destination Country', value: 'United Arab Emirates' }] }); // the Destination Country is the first (and only) trip row
     expect(v.medical.conditionLabel).toBe('Medical History');
     expect(v.medical.condition).toBe('Knee pain.');
     expect(v.medical.details.map((r) => [r.key, r.value])).toEqual([['specialty', 'Other: Sports medicine'], ['treatmentDate', '01 Dec 2026']]);
@@ -393,7 +393,8 @@ describe('the forms', () => {
   test('required marks: scope, name, age, gender, country, contact, both cities, specialty; not the date, the history or the reports', () => {
     expect((step1.match(/<FieldLabel required>/g) || []).length).toBeGreaterThanOrEqual(4); // (name and age are `Field required`)
     expect(step1).toContain('required label={mvtText(t, \'mvt_current_city\')}');
-    expect(step1).toContain('required label={mvtText(t, \'mvt_destination_city\')}');
+    expect(step1).toContain('required label={t(\'field_destination_location\')}'); // "Destination Location" (it was "Destination city"); the Destination Country above it is its own required field
+    expect(step1).toContain('<DestinationCountryField attempted={attempted} />');
     expect(step2).toContain('<FieldLabel required>{mvtText(t, \'mvt_specialty\')}</FieldLabel>');
     const dateField = read('components/request/MvtDateField.js');
     expect(dateField).not.toContain('required');
@@ -419,7 +420,7 @@ describe('isolation: nothing else was changed to get here', () => {
   test('the new lib imports nothing from another service\'s lib', () => {
     const lib = read('lib/medicalValueTravel.js');
     const imports = [...lib.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
-    expect(imports.sort()).toEqual(['./phoneCountry', './validators', 'libphonenumber-js']);
+    expect(imports.sort()).toEqual(['./destinationCountry', './patientRelationship', './phoneCountry', './validators', 'libphonenumber-js']); // + the shared Relationship to Patient module (Phase 2)
   });
   test('the other services\' Step 1 and Step 2 components do not know about it', () => {
     for (const file of ['HomeStep1', 'HomeStep2', 'MortalStep1', 'MortalStep2', 'TeleStep1', 'TeleStep2']) {
@@ -434,11 +435,12 @@ describe('isolation: nothing else was changed to get here', () => {
     expect(s1.match(/isMvtService/g)).toHaveLength(2); // the import and the one routing line
     expect(s2.match(/isMvtService/g)).toHaveLength(2);
   });
-  test('the translation file was not touched by this work (no MVT key in it)', () => {
-    expect(JSON.stringify(i18n)).not.toMatch(/"mvt_/);
+  test('the mvt_ keys in the dictionary are exactly the words of the form (none extra)', () => {
+    expect(Object.keys(i18n.EN).filter((key) => key.startsWith('mvt_')).sort()).toEqual(Object.keys(MVT_TEXT).sort());
   });
-  test('the service page content (services.json) is the one that was there', () => {
+  test('the service page content (services.json) is the approved PDF content; the service name sent with a request is unchanged', () => {
     expect(SERVICES.medvalue.title).toBe('Medical Value Travel');
-    expect(SERVICES.medvalue.features).toHaveLength(4);
+    expect(SERVICES.medvalue.detailTitle).toBeUndefined(); // the page keeps the service name; the PDF heading is not used
+    expect(SERVICES.medvalue.features).toHaveLength(8);
   });
 });

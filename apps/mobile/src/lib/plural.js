@@ -1,6 +1,7 @@
 // Plural forms for the languages of the app (the CLDR rules), so a count is never written as "1 files".
-//   English, Marathi, Telugu   one: exactly 1; other: everything else
-//   Hindi, Gujarati            one: 0 and 1; other: everything else
+//   English, German            one: exactly 1; other: everything else
+//   Hindi                      one: 0 and 1; other: everything else
+//   Japanese, Chinese          other: every count (no plural forms)
 //   Arabic                     one: 1, two: 2, few: 3 to 10 (and 103 to 110 ...), many: 11 to 99 (and 111 to 199 ...), other: everything else (0, 100, 101, 102 ...)
 // A translation file holds one key per form that the language needs (`<base>_one`, `<base>_two`, `<base>_few`, `<base>_many`, `<base>_other`); a form it does not have falls back to `_other`.
 export function pluralCategory(lang, count) {
@@ -13,7 +14,8 @@ export function pluralCategory(lang, count) {
     if (Number.isInteger(n) && m >= 11 && m <= 99) return 'many';
     return 'other';
   }
-  if (lang === 'HI' || lang === 'GU') return n === 0 || n === 1 ? 'one' : 'other';
+  if (lang === 'HI') return n === 0 || n === 1 ? 'one' : 'other';
+  if (lang === 'JA' || lang === 'ZH-CN') return 'other';
   return n === 1 ? 'one' : 'other';
 }
 

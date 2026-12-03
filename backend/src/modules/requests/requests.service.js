@@ -59,10 +59,11 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
     companyName,
     employeeCount,
     selectedProgrammes,
+    patientRelationship,
+    destinationCountry,
     mobility,
     equipOxygen,
     equipOxygenLpm,
-    equipCardiacMonitor,
     equipVentilator,
     urgency,
     travelType,
@@ -118,6 +119,12 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
           ...(companyName !== undefined && { companyName: companyName || null }),
           ...(employeeCount !== undefined && { employeeCount: employeeCount ?? null }),
           ...(selectedProgrammes !== undefined && { selectedProgrammes: selectedProgrammes ?? Prisma.DbNull }),
+          // Relationship to Patient: Ground Ambulance, Teleconsultation, Home Healthcare, Medical Value Travel and Marine only (their validators always return the key, null when none was
+          // sent). It is left out for every other service, so its write is unchanged.
+          ...(patientRelationship !== undefined && { patientRelationship: patientRelationship || null }),
+          // Destination Country: Ground Ambulance, Medical Value Travel and Marine only (their validators always return the key, null when none was sent, otherwise the country's name).
+          // It is left out for every other service, so its write is unchanged.
+          ...(destinationCountry !== undefined && { destinationCountry: destinationCountry || null }),
           // Ground Ambulance no longer asks Patient mobility: an older app build may still send it (accepted, so it is not broken), but it is never stored for a
           // new Ground request. Requests already saved keep their value.
           mobility: isGroundKey(serviceKey) ? null : mobility || null,
@@ -126,12 +133,11 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
           // every other service. Marine's validator always returns the field (a number only for Oxygen Yes), so only a structured Marine request has it defined: an older
           // generic Marine request has none, and its write stays exactly as it was.
           ...((usesCriticalLevelPage(serviceKey) || serviceKey === 'homecare' || (serviceKey === 'marine' && equipOxygenLpm !== undefined)) && { equipOxygenLpm: equipOxygen === true && equipOxygenLpm != null ? equipOxygenLpm : null }),
-          equipCardiacMonitor: equipCardiacMonitor ?? null,
           equipVentilator: equipVentilator ?? null,
           // Commercial Air has no Ventilator under Required on board (it is the care level "Ventilated"): never stored for it.
           ...(isCommercialAirKey(serviceKey) && { equipVentilator: null }),
-          // Ground Ambulance: Required on board is Oxygen only, so neither Cardiac monitor nor Ventilator is ever stored for it.
-          ...(isGroundKey(serviceKey) && { equipCardiacMonitor: null, equipVentilator: null }),
+          // Ground Ambulance: Required on board is Oxygen only, so a Ventilator is never stored for it.
+          ...(isGroundKey(serviceKey) && { equipVentilator: null }),
           urgency: urgency || null,
           // Private Charter's revised form (validated in private-charter.validation.js); null for every other service.
           travelType: travelType || null,

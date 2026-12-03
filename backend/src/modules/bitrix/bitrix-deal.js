@@ -25,7 +25,7 @@ const FIELD = {
   PATIENT_MOBILE: 'UF_CRM_PHONE_MOBILE',
   CARE_LEVEL: 'UF_CRM_1794548015097', // list, multiple
   MOBILITY: 'UF_CRM_1794830631', // Patient Mobility, list, multiple
-  REQUIRED_ON_BOARD: 'UF_CRM_1794830302', // Oxygen / Cardiac Monitor / Ventilator, list, multiple
+  REQUIRED_ON_BOARD: 'UF_CRM_1794830302', // Oxygen / Ventilator, list, multiple
   URGENCY: 'UF_CRM_1794831027', // Treatment Urgency - Private Charter, list, exactly one
   PATIENT_AGE: 'UF_CRM_1768195253912', // number (the same code the Lead mapping uses for Patient Age)
   ORIGIN: 'UF_CRM_1779270456180', // Origin Location, address
@@ -42,8 +42,8 @@ const INDUSTRY_PRIVATE_CHARTER = 1726;
 const CARE_LEVEL_OPTION = { care_icu: 5880, care_stable: 5882, care_ambulatory: 5884, care_na: 5886 };
 const CARE_LEVEL_EXCLUSIVE = 'care_na'; // Not Applicable can only be chosen on its own
 const MOBILITY_OPTION = { bedridden: 6012, wheelchair: 6014, walking: 6016 };
-// The request's three equipment flags, in the order they are sent. A flag that is true selects its option; false or missing selects nothing.
-const EQUIPMENT_OPTION = { equipOxygen: 6006, equipCardiacMonitor: 6008, equipVentilator: 6010 };
+// The request's two equipment flags, in the order they are sent. A flag that is true selects its option; false or missing selects nothing.
+const EQUIPMENT_OPTION = { equipOxygen: 6006, equipVentilator: 6010 };
 // Critical and Urgent have separate options.
 const URGENCY_OPTION = { critical_6h: 6018, urgent_24h: 6020, planned: 6022 };
 

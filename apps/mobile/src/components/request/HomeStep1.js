@@ -12,6 +12,7 @@ import {
 } from '../../lib/homeHealthcare';
 import { CountryPicker } from '../NationalityPhone';
 import { Anchor, RequestFrame } from './RequestFrame';
+import { PatientRelationshipField } from './PatientRelationshipField';
 import { FieldError, FieldHeader } from './fields';
 import { HomeDateField } from './HomeDateField';
 import { MultilineInput } from './MultilineInput';
@@ -62,6 +63,8 @@ export function HomeStep1() {
           </View>
         </View>
       </Anchor>
+
+      <PatientRelationshipField attempted={attempted} />
 
       <Anchor id="country">
         <FieldLabel required>{t('field_country')}</FieldLabel>

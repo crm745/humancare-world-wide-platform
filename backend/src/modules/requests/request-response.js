@@ -88,7 +88,7 @@ const REQUEST_FIELDS = [
   'origin', 'destination', 'country', 'preferredDate', 'careLevel', 'description',
   'deceasedRelation', 'placeOfDeath', 'dateOfDeath', 'transferScope', 'transportMode', 'careRequirement', 'caretakerTypes', 'specialty', 'otherSpecialty', 'consultationType',
   'companyName', 'employeeCount', 'selectedProgrammes',
-  'mobility', 'equipOxygen', 'equipCardiacMonitor', 'equipVentilator', 'urgency',
+  'mobility', 'equipOxygen', 'equipVentilator', 'urgency',
   'travelType', 'criticalLevel', 'oxygenRequired', 'oxygenFlowLpm',
   'originCityName', 'originCountryCode', 'destinationCityName', 'destinationCountryCode',
   'reviewStatus', 'documentsRequestReason', 'submittedAt', 'reviewedAt', 'createdAt', 'updatedAt',
@@ -134,6 +134,10 @@ function toPatientRequest(request, options = {}) {
   // Commercial Air oxygen flow rate: present only when one was saved, so every other service (Private Charter
   // included) returns exactly the fields it always did.
   if (request.equipOxygenLpm != null) out.equipOxygenLpm = request.equipOxygenLpm;
+  // Relationship to Patient: present only when one was saved (the five services that ask for it), so every other service and every older request keeps its exact fields.
+  if (request.patientRelationship != null) out.patientRelationship = request.patientRelationship;
+  // Destination Country: present only when one was saved (Ground, Medical Value Travel, Marine), so every other service and every older request keeps its exact fields.
+  if (request.destinationCountry != null) out.destinationCountry = request.destinationCountry;
   if ('case' in request) out.case = toPatientCase(request.case);
   addTracking(out, request, 'case' in request ? request.case : undefined, options);
   addQuotationAccepted(out, request, 'case' in request ? request.case : undefined);

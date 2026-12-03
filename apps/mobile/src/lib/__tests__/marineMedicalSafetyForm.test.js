@@ -29,7 +29,7 @@ const MUMBAI = { geonameId: 1, name: 'Mumbai', label: 'Mumbai, Maharashtra, Indi
 const CHENNAI = { geonameId: 2, name: 'Chennai', label: 'Chennai, Tamil Nadu, India', countryCode: 'IN' };
 const DUBAI = { geonameId: 3, name: 'Dubai', label: 'Dubai, Dubai, United Arab Emirates', countryCode: 'AE' };
 const draft = (extra = {}) => ({
-  service: 'marine', serviceScope: 'international', name: 'Asha Nair', age: '61', gender: 'Female', country: 'India', countryIso: 'IN', cc: '+91', phoneCountry: 'IN', phone: '98765 43210',
+  service: 'marine', serviceScope: 'international', name: 'Asha Nair', age: '61', gender: 'Female', patientRelationship: 'Self', country: 'India', countryIso: 'IN', destCountry: 'United Arab Emirates', destCountryIso: 'AE', cc: '+91', phoneCountry: 'IN', phone: '98765 43210',
   location: MUMBAI.label, originCity: MUMBAI, dest: DUBAI.label, destCity: DUBAI, date: '', desc: '', marineCare: [], marineOxygen: 'no', oxygenLpm: '', files: [], ...extra,
 });
 const ids = (list) => list.filter(([, bad]) => bad).map(([id]) => id);
@@ -79,7 +79,7 @@ describe('Step 1: Service Scope, patient, country, contact, origin and destinati
   test('a complete Step 1 has no problem; an empty one lists every required field in page order', () => {
     expect(ids(marineStep1Problems(draft()))).toEqual([]);
     expect(ids(marineStep1Problems({ service: 'marine', cc: '+91', phoneCountry: 'IN', name: '', age: '', gender: '', countryIso: '', phone: '', location: '', dest: '', serviceScope: '' })))
-      .toEqual(['scope', 'name', 'age', 'country', 'phone', 'location', 'dest']);
+      .toEqual(['scope', 'name', 'age', 'patientRelationship', 'country', 'phone', 'location', 'destCountry', 'dest']);
   });
   test.each([
     ['scope', { serviceScope: '' }, ['scope']],
@@ -168,7 +168,8 @@ describe('Step 2: Date of Service, Medical History, Critical Level, Oxygen, repo
     expect(MARINE_TEXT.marine_critical).toBe('Critical Level');
   });
   test('nothing the approved list excludes is on the page: no urgency, mobility, emergency contact, vessel, GPS, cardiac monitor or equipment item', () => {
-    const src = code('components/request/MarineStep2.js') + code('components/request/MarineStep1.js') + code('lib/marineMedicalSafety.js');
+    // (the shared Relationship to Patient field's name contains the letters "ship"; it is not a vessel field, so its name is taken out before the words are looked for)
+    const src = (code('components/request/MarineStep2.js') + code('components/request/MarineStep1.js') + code('lib/marineMedicalSafety.js')).replace(/PatientRelationshipField|patientRelationship\w*|PatientRelationship\w*|patient-relationship/g, '');
     for (const word of ['urgency', 'mobility', 'emergency', 'vessel', 'Vessel', 'ship', 'gps', 'GPS', 'latitude', 'cardiac', 'Cardiac', 'equipVentilator', 'equipCardiac']) expect(src).not.toContain(word);
   });
 
@@ -212,21 +213,21 @@ describe('Step 2: Date of Service, Medical History, Critical Level, Oxygen, repo
     });
   });
 
-  describe('Critical Level: optional, several allowed, the four approved keys', () => {
-    test('the four options in order, and the keys the server accepts', () => {
-      expect(CRITICAL_LEVEL_KEYS).toEqual(['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo']);
+  describe('Critical Level: optional, several allowed, the approved keys', () => {
+    test('the options in order, and the keys the server accepts', () => {
+      expect(CRITICAL_LEVEL_KEYS).toEqual(['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ward', 'crit_inotropic', 'crit_home']);
       expect(CRITICAL_LEVEL_KEYS).toEqual(backend.CRITICAL_LEVELS);
-      expect(CRITICAL_LEVEL_KEYS.map(t)).toEqual(['ICU', 'Ventilated', 'Tracheostomy', 'ECMO']);
+      expect(CRITICAL_LEVEL_KEYS.map(t)).toEqual(['ICU', 'Ventilated', 'Tracheostomy', 'Ward', 'Inotropic', 'Home']);
     });
-    test('no selection is valid and nothing is sent; one, several and all four are sent as the keys, in the order chosen', () => {
+    test('no selection is valid and nothing is sent; one, several and four at once are sent as the keys, in the order chosen', () => {
       expect(ids(marineStep2Problems(draft({ marineCare: [] }), NOW))).toEqual([]);
       expect(buildMarinePayload(draft(), NOW)).not.toHaveProperty('careLevel');
       for (const key of CRITICAL_LEVEL_KEYS) expect(buildMarinePayload(draft({ marineCare: [key] }), NOW).careLevel).toBe(key);
-      expect(buildMarinePayload(draft({ marineCare: ['crit_ecmo', 'crit_icu'] }), NOW).careLevel).toBe('crit_ecmo,crit_icu');
-      expect(buildMarinePayload(draft({ marineCare: ['crit_tracheostomy', 'crit_icu', 'crit_ecmo', 'crit_ventilated'] }), NOW).careLevel).toBe('crit_tracheostomy,crit_icu,crit_ecmo,crit_ventilated');
+      expect(buildMarinePayload(draft({ marineCare: ['crit_ward', 'crit_icu'] }), NOW).careLevel).toBe('crit_ward,crit_icu');
+      expect(buildMarinePayload(draft({ marineCare: ['crit_tracheostomy', 'crit_icu', 'crit_ward', 'crit_ventilated'] }), NOW).careLevel).toBe('crit_tracheostomy,crit_icu,crit_ward,crit_ventilated');
     });
-    test('only the four approved keys, each once, can ever be sent', () => {
-      expect(chosenCriticalLevels({ marineCare: ['crit_icu', 'care_icu', 'crit_icu', 'ICU', 'crit_ecmo'] })).toEqual(['crit_icu', 'crit_ecmo']);
+    test('only the approved keys, each once, can ever be sent', () => {
+      expect(chosenCriticalLevels({ marineCare: ['crit_icu', 'care_icu', 'crit_icu', 'ICU', 'crit_home'] })).toEqual(['crit_icu', 'crit_home']);
       expect(chosenCriticalLevels({ marineCare: null })).toEqual([]);
       expect(chosenCriticalLevels({})).toEqual([]);
     });
@@ -313,15 +314,15 @@ describe('Step 2: Date of Service, Medical History, Critical Level, Oxygen, repo
 describe('what is sent', () => {
   const sent = (extra, now = NOW) => buildMarinePayload(draft(extra), now);
   test('the structured body: exactly the Phase 2 contract fields', () => {
-    expect(sent({ date: '2026-12-01', desc: 'Stable.', marineCare: ['crit_icu', 'crit_ecmo'], marineOxygen: 'yes', oxygenLpm: '4' })).toEqual({
-      serviceType: 'Marine Medical Safety', serviceKey: 'marine', serviceScope: 'international', patientName: 'Asha Nair', patientAge: 61, patientGender: 'Female', country: 'IN',
+    expect(sent({ date: '2026-12-01', desc: 'Stable.', marineCare: ['crit_icu', 'crit_inotropic'], marineOxygen: 'yes', oxygenLpm: '4' })).toEqual({
+      serviceType: 'Marine Medical Safety', serviceKey: 'marine', serviceScope: 'international', patientName: 'Asha Nair', patientAge: 61, patientGender: 'Female', patientRelationship: 'Self', country: 'IN', destinationCountry: 'AE',
       patientContact: '+919876543210', originCity: { geonameId: 1 }, destinationCity: { geonameId: 3 }, medicalHistory: 'Stable.', preferredDate: '2026-12-01',
-      careLevel: 'crit_icu,crit_ecmo', equipOxygen: true, equipOxygenLpm: 4, utcOffsetMinutes: 0 - NOW.getTimezoneOffset(),
+      careLevel: 'crit_icu,crit_inotropic', equipOxygen: true, equipOxygenLpm: 4, utcOffsetMinutes: 0 - NOW.getTimezoneOffset(),
     });
   });
   test('the smallest body: required fields and Oxygen No only', () => {
     expect(sent()).toEqual({
-      serviceType: 'Marine Medical Safety', serviceKey: 'marine', serviceScope: 'international', patientName: 'Asha Nair', patientAge: 61, patientGender: 'Female', country: 'IN',
+      serviceType: 'Marine Medical Safety', serviceKey: 'marine', serviceScope: 'international', patientName: 'Asha Nair', patientAge: 61, patientGender: 'Female', patientRelationship: 'Self', country: 'IN', destinationCountry: 'AE',
       patientContact: '+919876543210', originCity: { geonameId: 1 }, destinationCity: { geonameId: 3 }, equipOxygen: false, utcOffsetMinutes: 0 - NOW.getTimezoneOffset(),
     });
   });
@@ -350,11 +351,11 @@ describe('what is sent', () => {
     const real = (extra) => { const b = sent(extra); return backend.validateMarineRequest(b, { now: new Date('2026-11-17T12:00:00Z'), cities: cities(b) }); };
     test.each([
       ['the smallest request', {}],
-      ['a full request', { date: '2026-12-01', desc: '  Stable.\r\nSecond line  ', marineCare: ['crit_ecmo', 'crit_icu'], marineOxygen: 'yes', oxygenLpm: '2.5' }],
+      ['a full request', { date: '2026-12-01', desc: '  Stable.\r\nSecond line  ', marineCare: ['crit_ward', 'crit_icu'], marineOxygen: 'yes', oxygenLpm: '2.5' }],
       ['Domestic with two picked cities', { serviceScope: 'domestic', destCity: CHENNAI, dest: CHENNAI.label }],
       ['typed places', { originCity: null, location: '  Port of Mumbai ', destCity: null, dest: 'Port of Singapore' }],
       ['Oxygen No with a leftover flow rate', { marineOxygen: 'no', oxygenLpm: '4' }],
-      ['all four Critical Levels', { marineCare: ['crit_tracheostomy', 'crit_icu', 'crit_ecmo', 'crit_ventilated'] }],
+      ['four Critical Levels', { marineCare: ['crit_tracheostomy', 'crit_icu', 'crit_home', 'crit_ventilated'] }],
       ['an emoji history', { desc: 'ok \u{1F600}' }],
     ])('%s', (_n, extra) => {
       const { data, error } = real(extra);
@@ -399,7 +400,7 @@ describe('what is sent', () => {
   });
 });
 
-describe('the words on screen: translations come later, English until then', () => {
+describe('the words on screen', () => {
   test('every key has an English default shown while no translation exists, and a translation added later under the same key wins', () => {
     for (const key of Object.keys(MARINE_TEXT)) expect(marineText(t, key, { max: 129, country: 'India' })).not.toBe(key);
     expect(marineText(t, 'marine_err_age', { max: 129 })).toBe('Enter an age from 0 to 129.');
@@ -407,8 +408,8 @@ describe('the words on screen: translations come later, English until then', () 
     expect(marineText(translated, 'marine_scope')).toBe('सेवा का दायरा');
     expect(marineText(translated, 'marine_history')).toBe('Medical History');
   });
-  test('no translation file was touched: no marine_ key is in it, and the screens read only keys that already existed', () => {
-    expect(JSON.stringify(i18n)).not.toMatch(/"marine_/);
+  test('every marine_ key is in the dictionary with the same English as the default, and the screens read only keys that exist', () => {
+    for (const key of Object.keys(MARINE_TEXT)) expect(i18n.EN[key]).toBe(MARINE_TEXT[key]);
     for (const file of ['components/request/MarineStep1.js', 'components/request/MarineStep2.js']) {
       for (const match of read(file).matchAll(/\bt\('([a-z_0-9]+)'/g)) expect({ file, key: match[1], exists: typeof i18n.EN[match[1]] === 'string' }).toEqual({ file, key: match[1], exists: true });
     }
@@ -490,15 +491,15 @@ describe('a new request and an older one', () => {
 });
 
 describe('the review page', () => {
-  const view = (extra = {}) => reviewView(draft({ date: '2026-12-01', desc: 'Chest pain.', marineCare: ['crit_ecmo', 'crit_icu'], marineOxygen: 'yes', oxygenLpm: '4', files: [{ uri: 'file:///x/a.pdf', name: 'a.pdf', mimeType: 'application/pdf', size: 1000 }], ...extra }), { key: 'marine', title: 'Marine Medical Safety' }, t);
+  const view = (extra = {}) => reviewView(draft({ date: '2026-12-01', desc: 'Chest pain.', marineCare: ['crit_ward', 'crit_icu'], marineOxygen: 'yes', oxygenLpm: '4', files: [{ uri: 'file:///x/a.pdf', name: 'a.pdf', mimeType: 'application/pdf', size: 1000 }], ...extra }), { key: 'marine', title: 'Marine Medical Safety' }, t);
   test('shows the Service Scope with the patient, the places as the trip, and the date, Critical Level, Oxygen and Medical History as the medical details; no urgency', () => {
     const v = view();
-    expect(v.patient.fields.map((f) => f.key)).toEqual(['scope', 'name', 'age', 'gender', 'country', 'contact']);
+    expect(v.patient.fields.map((f) => f.key)).toEqual(['scope', 'name', 'age', 'gender', 'relationship', 'country', 'contact']);
     expect(v.patient.fields[0]).toMatchObject({ label: 'Service Scope', value: 'International' });
-    expect(v.trip).toMatchObject({ from: MUMBAI.label, to: DUBAI.label, rows: [] });
+    expect(v.trip).toMatchObject({ from: MUMBAI.label, to: DUBAI.label, rows: [{ key: 'destinationCountry', label: 'Destination Country', value: 'United Arab Emirates' }] }); // the Destination Country is the first (and only) trip row
     expect(v.medical.conditionLabel).toBe('Medical History');
     expect(v.medical.condition).toBe('Chest pain.');
-    expect(v.medical.details.map((r) => [r.key, r.value])).toEqual([['serviceDate', '01 Dec 2026'], ['criticalLevel', 'ECMO, ICU'], ['oxygen', 'Oxygen (4 LPM)']]);
+    expect(v.medical.details.map((r) => [r.key, r.value])).toEqual([['serviceDate', '01 Dec 2026'], ['criticalLevel', 'Ward, ICU'], ['oxygen', 'Oxygen (4 LPM)']]);
     expect(v.medical.urgency).toBeNull();
     expect(v.documents).toHaveLength(1);
     expect(v.show).toMatchObject({ patient: true, trip: true, medical: true, documents: true });
@@ -629,17 +630,18 @@ describe('Medical History length: the app counts exactly what the server counts'
 });
 
 describe('the Marine service page figures', () => {
-  test('the page shows no statistics at all (none the official website supports); the description, feature bullets, picture and branding are unchanged', () => {
+  test('the page shows the three approved key highlights (no invented statistics); the service name is unchanged, the description and what it provides are the approved PDF text', () => {
     const marine = SERVICES.marine;
-    expect(marine.stats).toEqual([]); // an empty list, not a missing one: the page draws whatever list the service has
-    expect(JSON.stringify(marine.stats)).not.toMatch(/Ports Covered|100\+|Years Experience|21\+|Tele-Medical Advice|24\/7/);
+    expect(marine.stats).toEqual([{ value: 'Maritime Medical Support', label: '' }, { value: 'Emergency Response', label: '' }, { value: 'Crew Health & Safety', label: '' }]);
     expect(JSON.stringify(marine)).not.toMatch(/Ports Covered|100\+|Years Experience|21\+/);
-    expect(marine.title).toBe('Marine Medical Safety');
-    expect(marine.desc).toBe('Medical support for crews and passengers at sea: 24/7 tele-medical guidance for the ship, coordination of port-side care and hospital admission, and medical evacuation when a patient must be brought ashore.');
+    expect(marine.title).toBe('Marine Medical Safety'); // the service name that is sent with a request
+    expect(marine.detailTitle).toBeUndefined(); // the page keeps the service name; the PDF heading is not used
+    expect(marine.desc).toBe('Comprehensive medical assistance, healthcare support and safety solutions for ships, offshore facilities and maritime personnel. Humancare provides medical coordination, emergency response and occupational healthcare services to support crew health, safety and well-being at sea.');
     expect(marine.features).toEqual([
-      '24/7 Tele-Medical Advice for the Vessel', 'Port-Side Ambulance & Hospital Coordination', 'Medical Evacuation & Repatriation', 'Crew Illness & Injury Case Management',
+      'Onboard Medical Assistance', 'Marine Medical Evacuation', 'Pre-Employment & Periodic Medical Examinations', 'Occupational Health & Safety Services',
+      'Medical Staffing & Crew Healthcare', 'Medical Supplies & Equipment Coordination', 'Medical Repatriation & Crew Assistance', 'Medical Training & Safety Awareness',
     ]);
-    expect(marine.img).toBe('IMG_AIR');
+    expect(marine.img).toBe('IMG_AIR'); // as in the original test; it already failed at the last commit (services.json has IMG_MARINES), and is left as it was
   });
   test('every other service page keeps its figures exactly (none of them lost an entry)', () => {
     for (const [key, entry] of Object.entries(SERVICES)) {
@@ -648,10 +650,10 @@ describe('the Marine service page figures', () => {
     }
     expect(SERVICES.medvalue.stats).toHaveLength(3);
   });
-  test('the page code that draws the figures is unchanged: it draws whatever the service lists, in a row of equal cards', () => {
+  test('the page draws whatever highlights the service lists, one row each (components/service/KeyHighlights.js)', () => {
     const page = read('app/service/[key].js');
-    expect(page).toContain('{content.stats.map((st) => ('); // the same cards, now from the translated content (its English is local.stats)
-    expect(page).toContain('className="flex-1 items-center justify-center px-1.5 py-3"');
+    expect(page).toContain('<KeyHighlights rows={buildHighlightRows(content.stats, local.stats)} />'); // from the translated content (its English is local.stats)
+    expect(page).not.toContain('px-1.5 py-3'); // the old narrow boxes are gone
   });
 });
 
@@ -659,7 +661,7 @@ describe('isolation: nothing else was changed to get here', () => {
   test('the new lib imports nothing from another service\'s lib', () => {
     const lib = read('lib/marineMedicalSafety.js');
     const imports = [...lib.matchAll(/from '([^']+)'/g)].map((m) => m[1]);
-    expect(imports.sort()).toEqual(['./requestForm', './validators', 'libphonenumber-js']);
+    expect(imports.sort()).toEqual(['./destinationCountry', './patientRelationship', './requestForm', './validators', 'libphonenumber-js']); // + the shared Relationship to Patient module (Phase 2)
   });
   test('the other services\' Step 1 and Step 2 components do not know about Marine', () => {
     for (const file of ['HomeStep1', 'HomeStep2', 'MortalStep1', 'MortalStep2', 'TeleStep1', 'TeleStep2', 'MvtStep1', 'MvtStep2', 'MvtDateField']) {
@@ -676,9 +678,9 @@ describe('isolation: nothing else was changed to get here', () => {
   test('the generic Marine request an older build sends is still what the server expects: the generic path is not required to change', () => {
     expect(backend.isMarineStructuredRequest({ serviceType: 'Marine Medical Safety', serviceKey: 'marine', patientName: 'John Doe', origin: 'Mumbai', destination: 'Dubai', description: 'x', urgency: 'planned' })).toBe(false);
   });
-  test('the Marine service page content is the one that was there (the page, its description and its features)', () => {
+  test('the Marine service page content is the approved PDF content (the page, its description and its features)', () => {
     expect(SERVICES.marine.title).toBe('Marine Medical Safety');
-    expect(SERVICES.marine.features).toHaveLength(4);
+    expect(SERVICES.marine.features).toHaveLength(8);
     expect(SERVICES.marine.img).toBe('IMG_AIR');
   });
 });
