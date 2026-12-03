@@ -20,7 +20,7 @@ const { apiDownload } = require('../api');
 const I18N = require('../../data/i18n.json');
 const { downloadDocument, downloadErrorInfo, ANDROID_REMOVE_DELAY_MS } = require('../download');
 
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 const read = (rel) => fs.readFileSync(path.join(__dirname, '..', '..', rel), 'utf8').replace(/\r\n/g, '\n');
 const SUMMARY = (id) => `/requests/me/${id}/summary`;
 let anchor;
@@ -114,7 +114,7 @@ describe('what the person is told when it goes wrong (every message exists in al
     [{ status: 403 }, 'docs_err_denied'], [{ status: 404 }, 'docs_err_missing'], [{ status: 409 }, 'docs_err_blocked'], [{ code: 'share_unavailable' }, 'docs_err_share'], [{ status: 500 }, 'docs_err_generic'], [{}, 'docs_err_generic'],
   ];
   test.each(CASES)('%j -> %s', (error, key) => { expect(downloadErrorInfo(Object.assign(new Error('server text must never be shown'), error)).key).toBe(key); });
-  test('each of those texts, the "downloading" toast and the button label exist in EN, HI, MR, GU, TE and AR (and are not the English text in the other five)', () => {
+  test('each of those texts, the "downloading" toast and the button label exist in EN, HI, AR, DE, JA and ZH-CN (and are not the English text in the other five)', () => {
     for (const key of ['docs_err_network', 'docs_err_session', 'docs_err_denied', 'docs_err_missing', 'docs_err_blocked', 'docs_err_share', 'docs_err_generic', 'rd_downloading', 'rd_download', 'net_offline_text']) {
       for (const lang of LANGS) {
         expect({ key, lang, ok: typeof I18N[lang][key] === 'string' && I18N[lang][key].trim() !== '' }).toEqual({ key, lang, ok: true });

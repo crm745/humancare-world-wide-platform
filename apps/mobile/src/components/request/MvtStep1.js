@@ -114,7 +114,7 @@ export function MvtStep1() {
 
       <Anchor id="location">
         <CityField
-          required label={mvtText(t, 'mvt_current_city')} testID="origin-city" structured={false}
+          required label={mvtText(t, 'mvt_current_city')} testID="origin-city" structured={false} localized
           value={draft.location} city={draft.originCity}
           countryIso={draft.countryIso} countryName={draft.country} restrictToCountry
           onChangeText={(location) => updateDraft({ location, originCity: null })}
@@ -125,7 +125,7 @@ export function MvtStep1() {
 
       <Anchor id="dest">
         <CityField
-          required label={mvtText(t, 'mvt_destination_city')} testID="destination-city" structured={false}
+          required label={mvtText(t, 'mvt_destination_city')} testID="destination-city" structured={false} localized
           value={draft.dest} city={draft.destCity}
           // A Domestic destination is held to the selected country (only its cities are suggested); an International one may be anywhere else.
           {...(draft.treatmentScope === 'domestic' ? { countryIso: draft.countryIso, countryName: draft.country, restrictToCountry: true } : {})}

@@ -197,7 +197,6 @@ export const URGENCY_OPTIONS = ['critical_6h', 'urgent_24h', 'planned'];
 // [draft field, API field, i18n label key]
 export const EQUIPMENT_OPTIONS = [
   ['equipOxygen', 'equipOxygen', 'equip_oxygen'],
-  ['equipCardiac', 'equipCardiacMonitor', 'equip_cardiac_monitor'],
   ['equipVentilator', 'equipVentilator', 'equip_ventilator'],
 ];
 // Reports attached to one request (the backend takes them one upload at a time).

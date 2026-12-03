@@ -37,20 +37,24 @@ describe('the selected locale is used', () => {
   });
   test('the app\'s locale when none is passed, and back again', () => {
     const date = new Date(2026, 9, 5, 14, 5);
-    setDateLocale('mr-IN');
-    expect(getDateLocale()).toBe('mr-IN');
-    expect(formatDate(date)).toBe(formatDate(date, 'mr-IN'));
-    expect(formatDisplayDate(date)).toBe(formatDate(date, 'mr-IN'));
+    setDateLocale('de-DE');
+    expect(getDateLocale()).toBe('de-DE');
+    expect(formatDate(date)).toBe(formatDate(date, 'de-DE'));
+    expect(formatDisplayDate(date)).toBe(formatDate(date, 'de-DE'));
     setDateLocale('en-GB');
     expect(formatDate(date)).toBe('05 Oct 2026');
   });
   test('time stays 24-hour in every language', () => {
     const date = new Date(2026, 0, 2, 14, 5);
-    for (const locale of ['en-GB', 'hi-IN', 'mr-IN', 'gu-IN', 'te-IN', 'ar']) {
+    for (const locale of ['en-GB', 'hi-IN', 'ar', 'de-DE', 'ja-JP', 'zh-CN']) {
       const out = formatTime(date, locale);
       expect(out).not.toMatch(/am|pm|AM|PM|ص|م$/);
       expect(out.length).toBeGreaterThanOrEqual(4);
     }
+  });
+  test.each(['ja-JP', 'zh-CN'])('%s: afternoon and midnight are written on the 24-hour clock, with no day-period word', (locale) => {
+    expect(formatTime(new Date(2026, 0, 2, 14, 5), locale)).toBe('14:05');
+    expect(formatTime(new Date(2026, 0, 2, 0, 5), locale)).toBe('00:05');
   });
   test('setDateLocale ignores a bad value', () => {
     setDateLocale('hi-IN');

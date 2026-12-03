@@ -70,7 +70,7 @@ describe('the options', () => {
   });
   test('every option reads in all six languages', () => {
     const keys = [...Object.values(M.MORTAL_SCOPE_LABEL_KEYS), ...Object.values(M.MORTAL_MODE_LABEL_KEYS), 'field_mortal_scope', 'field_mortal_mode'];
-    for (const lang of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) for (const key of keys) {
+    for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) for (const key of keys) {
       expect({ lang, key, ok: typeof i18n[lang][key] === 'string' && i18n[lang][key].trim().length > 0 }).toEqual({ lang, key, ok: true });
     }
     expect(t('mortal_scope_domestic')).toBe('Domestic');
@@ -180,7 +180,7 @@ describe('Step 2', () => {
     expect(read('components/request/fields.js')).toContain('maxFiles = MAX_REPORT_FILES');
   });
   test('the label is translated in every language', () => {
-    for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) {
+    for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
       expect({ lang, ok: i18n[lang].req_death_docs.length > 10 && i18n[lang].req_death_docs !== i18n.EN.req_death_docs }).toEqual({ lang, ok: true });
     }
   });
@@ -264,7 +264,7 @@ describe('the payload', () => {
 });
 
 describe('the draft and the service swap', () => {
-  const INITIAL = { service: '', name: '', transferScope: '', transportMode: '', relation: '', deathPlace: '', deathDate: '', date: '', files: [], urgency: '', care: [], mobility: '', equipOxygen: false, equipCardiac: false, equipVentilator: false };
+  const INITIAL = { service: '', name: '', transferScope: '', transportMode: '', relation: '', deathPlace: '', deathDate: '', date: '', files: [], urgency: '', care: [], mobility: '', equipOxygen: false, equipVentilator: false };
   test('starting a request gives an empty form with neither choice made', () => {
     expect(draftForService({ changingService: false }, 'mortal', INITIAL)).toMatchObject({ service: 'mortal', transferScope: '', transportMode: '' });
   });
@@ -397,14 +397,17 @@ describe('translations', () => {
   test('every new string exists in all six languages, and the five others are not just the English text', () => {
     for (const key of NEW_KEYS) {
       expect({ key, en: typeof i18n.EN[key] === 'string' && i18n.EN[key].length > 0 }).toEqual({ key, en: true });
-      for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) {
-        expect({ key, lang, ok: typeof i18n[lang][key] === 'string' && i18n[lang][key].trim().length > 0 && i18n[lang][key] !== i18n.EN[key] }).toEqual({ key, lang, ok: true });
+      for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
+        // "International" is also the German word: that one string may read as the English one.
+        const germanSame = lang === 'DE' && key === 'mortal_scope_international';
+        expect({ key, lang, ok: typeof i18n[lang][key] === 'string' && i18n[lang][key].trim().length > 0 && (germanSame || i18n[lang][key] !== i18n.EN[key]) }).toEqual({ key, lang, ok: true });
       }
     }
+    expect(i18n.DE.mortal_scope_international).toBe('International');
   });
   test('placeholders are kept in every language', () => {
-    for (const key of ['mortal_err_age', 'mortal_err_too_long']) for (const lang of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) expect(i18n[lang][key]).toContain('{{max}}');
-    for (const lang of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) expect(i18n[lang].mortal_upload_failed_files).toContain('{{names}}');
+    for (const key of ['mortal_err_age', 'mortal_err_too_long']) for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) expect(i18n[lang][key]).toContain('{{max}}');
+    for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) expect(i18n[lang].mortal_upload_failed_files).toContain('{{names}}');
   });
 });
 

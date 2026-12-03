@@ -88,7 +88,7 @@ const REQUEST_FIELDS = [
   'origin', 'destination', 'country', 'preferredDate', 'careLevel', 'description',
   'deceasedRelation', 'placeOfDeath', 'dateOfDeath', 'transferScope', 'transportMode', 'careRequirement', 'caretakerTypes', 'specialty', 'otherSpecialty', 'consultationType',
   'companyName', 'employeeCount', 'selectedProgrammes',
-  'mobility', 'equipOxygen', 'equipCardiacMonitor', 'equipVentilator', 'urgency',
+  'mobility', 'equipOxygen', 'equipVentilator', 'urgency',
   'travelType', 'criticalLevel', 'oxygenRequired', 'oxygenFlowLpm',
   'originCityName', 'originCountryCode', 'destinationCityName', 'destinationCountryCode',
   'reviewStatus', 'documentsRequestReason', 'submittedAt', 'reviewedAt', 'createdAt', 'updatedAt',

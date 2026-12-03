@@ -18,7 +18,7 @@ import { asksEquipment, parseOxygenLpm } from './requestForm';
 import { TELE_SCOPE_LABEL_KEYS, TELE_SERVICE_KEY, TELE_TYPE_LABEL_KEYS, isHouseCall } from './teleConsultation';
 import { MORTAL_MODE_LABEL_KEYS, MORTAL_SCOPE_LABEL_KEYS } from './mortalRemains';
 import { CARETAKER_KEYS, CARETAKER_LABEL_KEYS, HOURS_KEYS, HOURS_LABEL_KEYS, LEVEL_KEYS, LEVEL_LABEL_KEYS, HOME_SERVICE_KEY } from './homeHealthcare';
-import { MVT_OTHER_SPECIALTY, MVT_SERVICE_KEY, MVT_SCOPES, mvtText } from './medicalValueTravel';
+import { MVT_OTHER_SPECIALTY, MVT_SERVICE_KEY, MVT_SCOPES, mvtText, specialtyName } from './medicalValueTravel';
 import { MARINE_SCOPES, MARINE_SERVICE_KEY, chosenCriticalLevels, marineText } from './marineMedicalSafety';
 import { CORPORATE_SERVICE_KEY, chosenProgrammes, corporateText, parseEmployeeCount, programmeNames } from './corporateMedical';
 
@@ -26,7 +26,7 @@ const field = (key, label, value, full) => (hasValue(value) ? { key, label, valu
 const compact = (list) => list.filter(Boolean);
 
 const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'webp'];
-const EQUIPMENT = [['equipOxygen', 'equip_oxygen'], ['equipCardiac', 'equip_cardiac_monitor'], ['equipVentilator', 'equip_ventilator']];
+const EQUIPMENT = [['equipOxygen', 'equip_oxygen'], ['equipVentilator', 'equip_ventilator']];
 
 // Where each field the form collects now appears, per kind of service. The draft's key -> the section it is shown in. Every collected field
 // must be in here (a test walks the draft's keys against this list), so nothing collected can be left off the page.
@@ -35,7 +35,7 @@ export const FORM_FIELDS = {
     name: 'patient', age: 'patient', gender: 'patient', phone: 'patient', cc: 'patient', country: 'patient',
     location: 'trip', dest: 'trip', date: 'trip', urgency: 'medical', desc: 'medical', files: 'documents',
   },
-  transport: { care: 'medical', mobility: 'medical', equipOxygen: 'medical', equipCardiac: 'medical', equipVentilator: 'medical' },
+  transport: { care: 'medical', mobility: 'medical', equipOxygen: 'medical', equipVentilator: 'medical' },
   // Private Charter (revised form) asks these in place of care level, mobility, equipment and urgency.
   privatecharter: { travelType: 'trip', criticalLevel: 'medical', oxygenRequired: 'medical', oxygenFlowLpm: 'medical' },
   commercialair: { airlineMode: 'medical', oxygenLpm: 'medical' },
@@ -111,7 +111,8 @@ function mvtPatientFields(d, t) {
 }
 // Its medical rows: the Specialty ("Other: <text>" when Other) and the optional Preferred Treatment Date.
 function mvtMedicalRows(d, t) {
-  const specialty = d.specialty === MVT_OTHER_SPECIALTY ? (hasValue(d.otherSpecialty) ? `${MVT_OTHER_SPECIALTY}: ${d.otherSpecialty}` : MVT_OTHER_SPECIALTY) : d.specialty;
+  const name = specialtyName(d.specialty, t);
+  const specialty = d.specialty === MVT_OTHER_SPECIALTY && hasValue(d.otherSpecialty) ? `${name}: ${d.otherSpecialty}` : name;
   return compact([
     exactField('specialty', mvtText(t, 'mvt_specialty'), specialty, true),
     field('treatmentDate', mvtText(t, 'mvt_treatment_date'), formatDateOnly(d.date), true),
@@ -299,10 +300,9 @@ export function fieldsFor(serviceKey) {
     delete out.equipVentilator;
   }
   if (base === 'ground') {
-    // Ground Ambulance: critical levels and Oxygen with its flow rate; no Patient mobility, Cardiac monitor or Ventilator
+    // Ground Ambulance: critical levels and Oxygen with its flow rate; no Patient mobility or Ventilator
     Object.assign(out, { oxygenLpm: FORM_FIELDS.commercialair.oxygenLpm });
     delete out.mobility;
-    delete out.equipCardiac;
     delete out.equipVentilator;
   }
   if (base === 'mortal') Object.assign(out, FORM_FIELDS.mortal);

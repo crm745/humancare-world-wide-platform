@@ -279,7 +279,7 @@ export function buildSeed(corporateId, company = DEMO_COMPANY, bank = DEMO_BANK,
         mode: service,
         travelDate: scheduled,
         escort: service === 'Air Ambulance' ? 'Flight physician + ICU nurse' : service === 'Medical Escort' ? 'Doctor escort' : 'Paramedic',
-        equipment: condition === 'Critical' ? ['Ventilator', 'Cardiac monitor', 'Infusion pumps'] : ['Cardiac monitor', 'Oxygen'],
+        equipment: condition === 'Critical' ? ['Ventilator', 'Infusion pumps'] : ['Oxygen'],
       },
       documents: [
         { id: `${patientId}-D1`, name: 'Medical Summary', type: 'PDF', date: requested.toISOString(), status: 'Verified' },

@@ -9,7 +9,7 @@ const CASE = { referenceNumber: 'REQ-1301', patientName: 'Case Name' };
 const REQUEST = {
   serviceKey: 'commercialair_stretcher', patientName: 'Asha Rao', patientAge: 54, patientGender: 'Female', patientContact: '+91 98123 45678',
   origin: 'Mumbai', destination: 'Dubai', country: 'United Arab Emirates', preferredDate: new Date('2026-12-05T00:00:00Z'),
-  description: 'Post-angioplasty, stable.', careLevel: 'crit_icu,crit_ecmo', equipOxygen: true, equipOxygenLpm: 2.5, equipCardiacMonitor: false, urgency: 'urgent_24h',
+  description: 'Post-angioplasty, stable.', careLevel: 'crit_icu,crit_ecmo', equipOxygen: true, equipOxygenLpm: 2.5, urgency: 'urgent_24h',
 };
 const build = (over = {}, config) => buildActualCommercialFields(CASE, { ...REQUEST, ...over }, config);
 const codeOf = (fn) => { try { fn(); return null; } catch (e) { return e instanceof DealMappingError ? e.code : `other:${e.message}`; } };
@@ -107,6 +107,10 @@ describe('care level -> Critical Level', () => {
   test('the Private Charter-style Care Level list is never written', () => {
     expect(build()).not.toHaveProperty('UF_CRM_1794548015097');
   });
+  test.each(['crit_ward', 'crit_inotropic', 'crit_home'])('%s has no verified Bitrix option yet: refused, never dropped', (key) => {
+    expect(codeOf(() => build({ careLevel: key }))).toBe('enum_pending');
+    expect(codeOf(() => build({ careLevel: `crit_icu,${key}` }))).toBe('enum_pending');
+  });
   describe('every supported key must have a valid Critical Level option', () => {
     const GOOD = { icu: 6048, ventilated: 6050, tracheostomy: 6052, ecmo: 6054 };
     const withTable = (CRITICAL_LEVEL, careLevel = 'crit_icu') => build({ careLevel }, { options: { CRITICAL_LEVEL } });
@@ -139,55 +143,44 @@ describe('a null or malformed configuration', () => {
   });
 });
 
-describe('Required on Board (UF_CRM_1794830302): Oxygen 6006, Cardiac Monitor 6008', () => {
-  const selected = (equipOxygen, equipCardiacMonitor) => build({ equipOxygen, equipCardiacMonitor, equipOxygenLpm: 4 })[REQUIRED_ON_BOARD];
-  test('Oxygen only -> [6006], and its flow rate is sent', () => {
-    expect(selected(true, false)).toEqual([6006]);
-    expect(build({ equipOxygen: true, equipCardiacMonitor: false, equipOxygenLpm: 4 })[COMMERCIAL_FIELD.OXYGEN_FLOW_LPM]).toBe(4);
+describe('Required on Board (UF_CRM_1794830302): Oxygen 6006 only', () => {
+  const board = (equipOxygen, extra = {}) => build({ equipOxygen, equipOxygenLpm: 4, ...extra })[REQUIRED_ON_BOARD];
+  test('Oxygen -> [6006] (a plain number from the pinned table), and its flow rate is sent', () => {
+    expect(board(true)).toEqual([6006]);
+    expect(board(true)).toEqual([EQUIPMENT_OPTION.equipOxygen]);
+    expect(build({ equipOxygen: true, equipOxygenLpm: 4 })[COMMERCIAL_FIELD.OXYGEN_FLOW_LPM]).toBe(4);
   });
-  test('Cardiac Monitor only -> [6008], and no flow rate is sent', () => {
-    const fields = build({ equipOxygen: false, equipCardiacMonitor: true, equipOxygenLpm: 4 });
-    expect(fields[REQUIRED_ON_BOARD]).toEqual([6008]);
-    expect(fields).not.toHaveProperty(COMMERCIAL_FIELD.OXYGEN_FLOW_LPM);
-  });
-  test('both -> [6006, 6008], always in that order', () => {
-    expect(selected(true, true)).toEqual([6006, 6008]);
-  });
-  test('neither selected: the field is omitted, never an empty array', () => {
-    for (const [oxygen, cardiac] of [[false, false], [null, null], [undefined, undefined], [false, null], [null, false]]) {
-      const fields = build({ equipOxygen: oxygen, equipCardiacMonitor: cardiac, equipOxygenLpm: 4 });
+  test('no Oxygen: the field is omitted, never an empty array', () => {
+    for (const oxygen of [false, null, undefined]) {
+      const fields = build({ equipOxygen: oxygen, equipOxygenLpm: 4 });
       expect(fields).not.toHaveProperty(REQUIRED_ON_BOARD);
       expect(JSON.stringify(fields)).not.toContain('[]');
       expect(fields).not.toHaveProperty(COMMERCIAL_FIELD.OXYGEN_FLOW_LPM);
     }
   });
-  test('false, null and undefined each leave their option out', () => {
-    for (const unselected of [false, null, undefined]) {
-      expect(selected(true, unselected)).toEqual([6006]);
-      expect(selected(unselected, true)).toEqual([6008]);
-    }
-  });
-  test('the ids are plain numbers, from the pinned equipment table', () => {
-    expect(selected(true, true).every((id) => typeof id === 'number')).toBe(true);
-    expect(selected(true, true)).toEqual([EQUIPMENT_OPTION.equipOxygen, EQUIPMENT_OPTION.equipCardiacMonitor]);
+  test('the removed Cardiac monitor item is never sent, even when an older record still carries it', () => {
+    expect(EQUIPMENT_OPTION).not.toHaveProperty('equipCardiacMonitor');
+    expect(board(true, { equipCardiacMonitor: true })).toEqual([6006]);
+    expect(board(false, { equipCardiacMonitor: true })).toBeUndefined();
+    expect(JSON.stringify(build({ equipOxygen: false, equipCardiacMonitor: true }))).not.toContain('6008');
   });
   test('the Ventilator option (6010) is never sent, even when a Ventilator is supplied', () => {
     expect(EQUIPMENT_OPTION.equipVentilator).toBe(6010);
     for (const equipVentilator of [true, false, null, undefined]) {
-      expect(build({ equipOxygen: true, equipCardiacMonitor: true, equipVentilator })[REQUIRED_ON_BOARD]).toEqual([6006, 6008]);
-      expect(JSON.stringify(build({ equipOxygen: false, equipCardiacMonitor: false, equipVentilator }))).not.toContain('6010');
+      expect(board(true, { equipVentilator })).toEqual([6006]);
+      expect(JSON.stringify(build({ equipOxygen: false, equipVentilator }))).not.toContain('6010');
     }
   });
   test('the old Oxygen Required (Yes/No) and Cardiac Boolean fields are never sent', () => {
-    for (const [oxygen, cardiac] of [[true, true], [true, false], [false, true], [false, false], [null, null]]) {
-      const fields = build({ equipOxygen: oxygen, equipCardiacMonitor: cardiac, equipOxygenLpm: 4 });
+    for (const oxygen of [true, false, null]) {
+      const fields = build({ equipOxygen: oxygen, equipCardiacMonitor: true, equipOxygenLpm: 4 });
       expect(fields).not.toHaveProperty(OXYGEN_REQUIRED_OLD);
       expect(fields).not.toHaveProperty(CARDIAC_BOOLEAN_OLD);
     }
   });
   test('the field comes from the shared pinned constants', () => {
     expect(FIELD.REQUIRED_ON_BOARD).toBe(REQUIRED_ON_BOARD);
-    expect(EQUIPMENT_OPTION).toMatchObject({ equipOxygen: 6006, equipCardiacMonitor: 6008 });
+    expect(EQUIPMENT_OPTION).toMatchObject({ equipOxygen: 6006 });
   });
 });
 
@@ -218,22 +211,10 @@ describe('Treatment Urgency', () => {
   });
 });
 
-describe('Cardiac Monitor no longer needs a special Bitrix format', () => {
-  test('a checked Cardiac Monitor maps normally, with no error and no config', () => {
-    for (const config of [undefined, null, {}]) {
-      expect(codeOf(() => build({ equipCardiacMonitor: true }, config))).toBeNull();
-      expect(build({ equipCardiacMonitor: true }, config)[REQUIRED_ON_BOARD]).toEqual([6006, 6008]);
-    }
-  });
-  test('a leftover cardiacMonitorChecked config is ignored: nothing extra is sent', () => {
-    expect(build({ equipCardiacMonitor: true }, { cardiacMonitorChecked: 'Y' })).toEqual(build({ equipCardiacMonitor: true }));
-  });
-});
-
 describe('input safety and payload content', () => {
   test('the Case and request are not mutated', () => {
     const caseRecord = Object.freeze({ ...CASE });
-    const request = Object.freeze({ ...REQUEST, equipCardiacMonitor: true, equipVentilator: true });
+    const request = Object.freeze({ ...REQUEST, equipVentilator: true });
     const before = JSON.stringify({ caseRecord, request });
     buildActualCommercialFields(caseRecord, request);
     expect(JSON.stringify({ caseRecord, request })).toBe(before);

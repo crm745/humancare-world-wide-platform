@@ -9,7 +9,7 @@ const { toListItem } = require('../requestShape');
 const { isActiveRequest, statusCounts, ACTIVE_STATUSES } = require('../myRequestsView');
 const A = require('../activeRequests');
 
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 const tFor = (lang) => (key, values) => translate(I18N, lang, key, values);
 const t = tFor('EN');
 const read = (...p) => fs.readFileSync(path.join(__dirname, '..', '..', ...p), 'utf8').replace(/\r\n/g, '\n');

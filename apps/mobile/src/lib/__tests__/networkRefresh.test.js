@@ -9,7 +9,7 @@ const { createRefreshGuard, runNetworkRefresh, REFRESH_MIN_MS, REFRESH_MAX_MS } 
 
 const SRC = path.join(__dirname, '..', '..');
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8').replace(/\r\n/g, '\n');
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 
 describe('createRefreshGuard: one refresh at a time', () => {
   test('a second pull while one runs is the SAME run: the task runs once', async () => {

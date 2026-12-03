@@ -133,12 +133,12 @@ describe('no string of this screen is hard-coded English', () => {
 describe('translations for the flow, in all six languages', () => {
   const KEYS = ['change_mobile_title', 'change_email_title', 'change_contact_current', 'field_new_mobile', 'field_new_email', 'change_mobile_hint', 'change_email_hint',
     'cta_change', 'register_email_otp_title', 'change_err_mobile', 'change_err_email', 'change_otp_sent', 'change_mobile_updated', 'change_email_updated', 'change_send_mobile_btn', 'change_send_email_btn'];
-  test('every key exists in EN, HI, MR, GU, TE and AR', () => {
-    expect(Object.keys(i18n)).toEqual(['EN', 'HI', 'MR', 'GU', 'TE', 'AR']);
+  test('every key exists in EN, HI, AR, DE, JA and ZH-CN', () => {
+    expect(Object.keys(i18n)).toEqual(['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']);
     for (const lang of Object.keys(i18n)) for (const key of KEYS) expect(i18n[lang][key]).toBeTruthy();
   });
   test('the other five languages are translated, not copies of English', () => {
-    for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) for (const key of KEYS) expect(i18n[lang][key]).not.toBe(i18n.EN[key]);
+    for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) for (const key of KEYS) expect(i18n[lang][key]).not.toBe(i18n.EN[key]);
   });
   test('the password-only texts are gone from every language', () => {
     for (const lang of Object.keys(i18n)) {

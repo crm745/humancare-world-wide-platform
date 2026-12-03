@@ -9,7 +9,7 @@ const S = require('../sos');
 const { FAQS, OPS_EMAIL, EMERGENCY_TEL, REGIONAL_NUMBERS } = require('../../data/mock');
 
 const read = (...p) => fs.readFileSync(path.join(__dirname, '..', '..', ...p), 'utf8').replace(/\r\n/g, '\n');
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 const screen = read('app', 'help-support.js');
 
 describe('Email Support', () => {

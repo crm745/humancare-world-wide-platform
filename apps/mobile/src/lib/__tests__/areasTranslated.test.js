@@ -1,6 +1,6 @@
 /* global describe, test, expect, __dirname */
 // Service Detail pages, country names and dropdowns, Stretcher / Wheelchair options, Notifications, About HumanCare, Privacy Policy and Terms: all of their text goes through t() and is
-// translated in the six languages (English, Hindi, Marathi, Gujarati, Telugu, Arabic).
+// translated in the six languages (English, Hindi, Arabic, German, Japanese, Simplified Chinese).
 const fs = require('fs');
 const path = require('path');
 const I18N = require('../../data/i18n.json');
@@ -14,7 +14,7 @@ const { localizedServiceContent, STAT_LABEL_KEYS, STAT_VALUE_KEYS } = require('.
 const C = require('../countryNames');
 const { nameOf } = require('../phoneCountry');
 
-const CODES = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const CODES = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 const OTHERS = CODES.filter((c) => c !== 'EN');
 const SRC = path.join(__dirname, '..', '..');
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8').split('\r\n').join('\n');
@@ -72,7 +72,14 @@ describe('Service Detail pages', () => {
 });
 
 describe('country names and the Select Country dropdowns', () => {
-  test.each(OTHERS)('%s: every country in the list has a name in the language, and it is not the English one', (lang) => {
+  // Many German names are spelt as in English, so German is checked against known translations instead of "differs from English".
+  test('German: every country in the list has a name, and known countries have their German one', () => {
+    expect(COUNTRIES.filter((c) => !COUNTRY_NAMES.DE[c.code] || COUNTRY_NAMES.DE[c.code] === c.code).map((c) => c.code)).toEqual([]);
+    expect(COUNTRY_NAMES.DE).toMatchObject({
+      IN: 'Indien', DE: 'Deutschland', AT: 'Österreich', CH: 'Schweiz', FR: 'Frankreich', US: 'Vereinigte Staaten', GB: 'Vereinigtes Königreich', AE: 'Vereinigte Arabische Emirate',
+    });
+  });
+  test.each(OTHERS.filter((l) => l !== 'DE'))('%s: every country in the list has a name in the language, and it is not the English one', (lang) => {
     const missing = COUNTRIES.filter((c) => !COUNTRY_NAMES[lang][c.code]).map((c) => c.code);
     expect(missing).toEqual([]);
     const sameAsEnglish = COUNTRIES.filter((c) => COUNTRY_NAMES[lang][c.code] === c.name && /[A-Za-z]/.test(c.name) && !/^(India|Chad)$/.test(c.name)).map((c) => c.code);
@@ -82,8 +89,8 @@ describe('country names and the Select Country dropdowns', () => {
     expect(Object.keys(COUNTRY_NAME_BY_ISO).filter((iso) => !COUNTRY_NAMES[lang][iso])).toEqual([]);
   });
   test('the names are written in each language\'s script', () => {
-    const script = { HI: /[ऀ-ॿ]/, MR: /[ऀ-ॿ]/, GU: /[઀-૿]/, TE: /[ఀ-౿]/, AR: /[؀-ۿ]/ };
-    for (const lang of OTHERS) for (const [iso, name] of Object.entries(COUNTRY_NAMES[lang])) expect({ lang, iso, ok: script[lang].test(name) }).toEqual({ lang, iso, ok: true });
+    const script = { HI: /[ऀ-ॿ]/, AR: /[؀-ۿ]/, JA: /[぀-ヿ一-鿿]/, 'ZH-CN': /[一-鿿]/ };
+    for (const lang of Object.keys(script)) for (const [iso, name] of Object.entries(COUNTRY_NAMES[lang])) expect({ lang, iso, ok: script[lang].test(name) }).toEqual({ lang, iso, ok: true });
   });
   test('what is shown is localized; what is stored and sent stays English', () => {
     expect(C.countryName('IN', 'HI')).toBe(COUNTRY_NAMES.HI.IN);

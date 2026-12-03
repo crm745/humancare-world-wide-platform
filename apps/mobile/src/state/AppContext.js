@@ -76,8 +76,7 @@ export const INITIAL_DRAFT = {
   files: [], // medical reports: [{ uri, name, mimeType, size }], from the file picker or the camera
   // Medical page (patient transport only: see needsCareLevel). Urgency is asked for every service.
   mobility: [], // chosen keys of 'bedridden' | 'wheelchair' | 'walking': one or more for Private Charter, at most one for the other transport services
-  equipOxygen: false,
-  equipCardiac: false,
+  equipOxygen: null, // patient transport: Yes / No, not answered yet
   equipVentilator: false,
   teleScope: '', // Teleconsultation only: 'domestic' | 'international' (never preselected)
   teleType: '', // Teleconsultation only: 'online' | 'house_call' (never preselected)
@@ -89,7 +88,7 @@ export const INITIAL_DRAFT = {
   // Marine Medical Safety only (see lib/marineMedicalSafety.js). The Medical History is `desc`, the Date of Service is `date`, the places are `location` / `dest` (with
   // originCity / destCity when picked from the suggestions), the Oxygen flow rate is `oxygenLpm` and the reports are `files`.
   serviceScope: '', // 'domestic' | 'international' (never preselected)
-  marineCare: [], // the Critical Level keys chosen (crit_icu, crit_ventilated, crit_tracheostomy, crit_ecmo), in the order chosen; none is valid
+  marineCare: [], // the Critical Level keys chosen (crit_icu, crit_ventilated, crit_tracheostomy, crit_ward, crit_inotropic, crit_home), in the order chosen; none is valid
   marineOxygen: '', // 'yes' | 'no' | '' (not answered yet: it must be answered before sending)
   // Corporate Medical Solutions only (see lib/corporateMedical.js). The Name of Employee is `name` and the Gender is `gender`.
   corpCompany: '', // Company Name
@@ -106,7 +105,7 @@ export const INITIAL_DRAFT = {
   urgency: '', // 'critical_6h' | 'urgent_24h' | 'planned'
   // Private Charter only (revised form): replace care level, mobility, on-board equipment and urgency for that service.
   travelType: '', // 'patient_transfer' | 'organ_transfer'
-  criticalLevel: [], // multi-select: any of 'icu' | 'ventilated' | 'tracheostomy' | 'ecmo'; at least one is required
+  criticalLevel: [], // multi-select: any of 'icu' | 'ventilated' | 'tracheostomy' | 'ward' | 'inotropic' | 'home'; at least one is required
   oxygenRequired: null, // true | false; null until answered
   oxygenFlowLpm: '', // text; only meaningful (and only sent) when oxygenRequired is true
   changingService: false, // set while the person is picking another service from the request form

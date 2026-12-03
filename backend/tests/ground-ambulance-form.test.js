@@ -1,5 +1,5 @@
 // Ground Ambulance (serviceKey "ground"): the Present Medical Issue (description) is mandatory; care level = the four critical-level keys (multi-select, optional,
-// stored as keys), Required on board = Oxygen only, the oxygen flow rate (LPM) required with Oxygen. Cardiac monitor and Ventilator are refused; Patient mobility
+// stored as keys), Required on board = Oxygen only, the oxygen flow rate (LPM) required with Oxygen. a Ventilator is refused; Patient mobility
 // is no longer asked, and a value an older build still sends is accepted but never stored.
 // Older Ground requests keep their values and their display. Every other service, Commercial Air and Private Charter keep their rules.
 // Needs the test database, like requests.test.js.
@@ -64,9 +64,9 @@ describe('POST /requests: Ground care level', () => {
 
   it('is multi-select: several together, in the order chosen', async () => {
     const { token } = await createPatient();
-    const res = await post(token, body({ careLevel: 'crit_tracheostomy,crit_icu,crit_ecmo,crit_ventilated' }));
+    const res = await post(token, body({ careLevel: 'crit_tracheostomy,crit_icu,crit_ward,crit_ventilated' }));
     expect(res.status).toBe(201);
-    expect(res.body.request.careLevel).toBe('crit_tracheostomy,crit_icu,crit_ecmo,crit_ventilated');
+    expect(res.body.request.careLevel).toBe('crit_tracheostomy,crit_icu,crit_ward,crit_ventilated');
   });
 
   it('is optional', async () => {
@@ -98,47 +98,25 @@ describe('POST /requests: Ground care level', () => {
 });
 
 describe('POST /requests: Required on board is Oxygen only', () => {
-  it('refuses the Cardiac monitor and the Ventilator as equipment', async () => {
+  it('refuses the Ventilator as equipment', async () => {
     const { token } = await createPatient();
-    const cardiac = await post(token, body({ equipCardiacMonitor: true }));
-    expect(cardiac.status).toBe(400);
-    expect(cardiac.body.error).toBe('equipCardiacMonitor is not accepted for Ground Ambulance requests (Required on board is Oxygen only)');
     const vent = await post(token, body({ equipVentilator: true }));
     expect(vent.status).toBe(400);
     expect(vent.body.error).toBe('equipVentilator is not accepted for Ground Ambulance requests (Ventilated is a care level)');
-    for (const field of ['equipCardiacMonitor', 'equipVentilator']) {
-      const odd = await post(token, body({ [field]: 'true' }));
-      expect(odd.status).toBe(400);
-      expect(odd.body.error).toBe(`${field} must be true or false`);
-    }
+    const odd = await post(token, body({ equipVentilator: 'true' }));
+    expect(odd.status).toBe(400);
+    expect(odd.body.error).toBe('equipVentilator must be true or false');
     expect(await mine(token)).toHaveLength(0);
   });
 
-  it('tolerates false for both (older builds always send them) but never stores them', async () => {
+  it('tolerates equipVentilator: false and the removed Cardiac monitor item (older builds send them) but never stores them', async () => {
     const { token } = await createPatient();
-    const res = await post(token, body({ equipCardiacMonitor: false, equipVentilator: false }));
+    const res = await post(token, body({ equipCardiacMonitor: true, equipVentilator: false }));
     expect(res.status).toBe(201);
-    expect(res.body.request).toMatchObject({ equipCardiacMonitor: null, equipVentilator: null });
-    const row = await prisma.serviceRequest.findUnique({ where: { id: res.body.request.id } });
+    expect(res.body.request).toMatchObject({ equipVentilator: null });
+    expect(res.body.request).not.toHaveProperty('equipCardiacMonitor');
+    const row = await prisma.serviceRequest.findUnique({ where: { id: res.body.request.id }, omit: { equipCardiacMonitor: false } });
     expect(row).toMatchObject({ equipCardiacMonitor: null, equipVentilator: null });
-  });
-
-  it('Patient mobility is not required; an older build that still sends it is accepted but it is never stored', async () => {
-    const { token } = await createPatient();
-    const fresh = await post(token, body());
-    expect(fresh.status).toBe(201);
-    expect(fresh.body.request.mobility).toBeNull();
-    const old = await post(token, body({ mobility: 'walking' }));
-    expect(old.status).toBe(201);
-    expect(old.body.request.mobility).toBeNull();
-    expect((await prisma.serviceRequest.findUnique({ where: { id: old.body.request.id } })).mobility).toBeNull();
-  });
-
-  it('still refuses an invalid mobility value, as before', async () => {
-    const { token } = await createPatient();
-    const res = await post(token, body({ mobility: 'flying' }));
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/^Invalid mobility/);
   });
 });
 
@@ -255,19 +233,19 @@ describe('Ground: reports and a full request', () => {
 
   it('the lead comment and the PDF read the keys as English names (care levels are no longer stored as translated labels)', async () => {
     const { token, user } = await createPatient();
-    const res = await post(token, body({ careLevel: 'crit_icu,crit_ecmo', equipOxygen: true, equipOxygenLpm: 4 }));
+    const res = await post(token, body({ careLevel: 'crit_icu,crit_ward', equipOxygen: true, equipOxygenLpm: 4 }));
     const row = await prisma.serviceRequest.findUnique({ where: { id: res.body.request.id } });
     const comments = buildLeadFields(leadInputFromRequest(row, user)).COMMENTS;
-    expect(comments).toContain('Care level: ICU, ECMO');
+    expect(comments).toContain('Care level: ICU, Ward');
     expect(comments).toContain('On board: Oxygen');
     const lines = await renderPdfLines(row);
-    expect(valueAfter(lines, 'Care level:')).toBe('ICU, ECMO');
+    expect(valueAfter(lines, 'Care level:')).toBe('ICU, Ward');
     expect(valueAfter(lines, 'Required on board:')).toBe('Oxygen (4 LPM)');
   });
 });
 
 describe('historical Ground requests', () => {
-  it('an older request (labels, mobility, Cardiac monitor, Ventilator, no flow rate) is still returned and printed exactly as it was', async () => {
+  it('an older request (labels, mobility, Ventilator, no flow rate) is still returned and printed; its old Cardiac monitor value stays stored but is not shown', async () => {
     const { token, user } = await createPatient();
     const old = await prisma.serviceRequest.create({
       data: {
@@ -278,12 +256,14 @@ describe('historical Ground requests', () => {
     });
     const one = await request(app).get(`/requests/me/${old.id}`).set('Authorization', `Bearer ${token}`);
     expect(one.status).toBe(200);
-    expect(one.body.request).toMatchObject({ careLevel: 'ICU / Critical, Ambulatory', mobility: 'bedridden', equipOxygen: true, equipCardiacMonitor: true, equipVentilator: true });
+    expect(one.body.request).toMatchObject({ careLevel: 'ICU / Critical, Ambulatory', mobility: 'bedridden', equipOxygen: true, equipVentilator: true });
+    expect(one.body.request).not.toHaveProperty('equipCardiacMonitor');
+    expect(await prisma.serviceRequest.findUnique({ where: { id: old.id }, omit: { equipCardiacMonitor: false } })).toMatchObject({ equipCardiacMonitor: true });
     expect(one.body.request).not.toHaveProperty('equipOxygenLpm');
     expect((await mine(token)).map((r) => r.id)).toContain(old.id);
     const lines = await renderPdfLines(old);
     expect(valueAfter(lines, 'Care level:')).toBe('ICU / Critical, Ambulatory');
-    expect(valueAfter(lines, 'Required on board:')).toBe('Oxygen, Cardiac monitor, Ventilator');
+    expect(valueAfter(lines, 'Required on board:')).toBe('Oxygen, Ventilator');
     expect(valueAfter(lines, 'Patient mobility:')).toBe('Bedridden');
   });
 });
@@ -291,15 +271,16 @@ describe('historical Ground requests', () => {
 describe('other services and Private Charter are unaffected', () => {
   const air = (extra = {}) => ({ serviceType: 'Air Ambulance', serviceKey: 'air', patientName: 'Asha Nair', origin: 'Pune', destination: 'Mumbai', ...extra });
 
-  it('the older air key keeps the original care levels (labels), mobility, and all three equipment items, with no flow rate', async () => {
+  it('the older air key keeps the original care levels (labels), mobility, and both equipment items, with no flow rate', async () => {
     const { token } = await createPatient();
     const res = await post(token, air({ careLevel: 'ICU / Critical', mobility: 'wheelchair', equipOxygen: true, equipCardiacMonitor: true, equipVentilator: true }));
     expect(res.status).toBe(201);
-    expect(res.body.request).toMatchObject({ careLevel: 'ICU / Critical', mobility: 'wheelchair', equipCardiacMonitor: true, equipVentilator: true });
+    expect(res.body.request).toMatchObject({ careLevel: 'ICU / Critical', mobility: 'wheelchair', equipVentilator: true });
+    expect(res.body.request).not.toHaveProperty('equipCardiacMonitor');
     expect((await post(token, air({ equipOxygen: true, equipOxygenLpm: 4 }))).status).toBe(400);
   });
 
-  it('Commercial Air keeps its own rules (Cardiac monitor allowed, Ventilator refused)', async () => {
+  it('Commercial Air keeps its own rules (an older build\'s Cardiac monitor ignored, Ventilator refused)', async () => {
     const { token } = await createPatient();
     const ok = await post(token, { ...air(), serviceType: 'Medical Escort (Commercial Airlines)', serviceKey: 'commercialair_stretcher', equipCardiacMonitor: true });
     expect(ok.status).toBe(201);

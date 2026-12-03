@@ -19,10 +19,9 @@ const URGENCY_LABEL = { critical_6h: 'Critical (within 6h)', urgent_24h: 'Urgent
 // The Case (and Bitrix "Transfer Urgency") use the older three-step scale.
 const URGENCY_TO_CASE = { critical_6h: 'critical', urgent_24h: 'urgent', planned: 'routine' };
 
-// [request field, label]: the three things that can be asked for on board.
+// [request field, label]: the two things that can be asked for on board.
 const EQUIPMENT = [
   ['equipOxygen', 'Oxygen'],
-  ['equipCardiacMonitor', 'Cardiac monitor'],
   ['equipVentilator', 'Ventilator'],
 ];
 
@@ -32,16 +31,23 @@ const isTransportKey = (serviceKey) => /^(air|privatecharter|commercialair|groun
 
 // --- Commercial Air care level ("Critical level") ------------------------------------------------------------
 // Commercial Air has its OWN four care-level options, apart from the CARE_LEVEL_KEYS below (which Private Charter, and older
-// requests, use and which stay exactly as they are): ICU, Ventilated, Tracheostomy, ECMO. Stored as the keys, comma-joined
-// ("crit_icu,crit_ecmo"), in the same careLevel text column. One or more may be chosen, each at most once.
+// requests, use and which stay exactly as they are): ICU, Ventilated, Tracheostomy, Ward, Inotropic, Home. Stored as the keys, comma-joined
+// ("crit_icu,crit_ward"), in the same careLevel text column. One or more may be chosen, each at most once.
 const COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN = {
   crit_icu: 'ICU',
   crit_ventilated: 'Ventilated',
   crit_tracheostomy: 'Tracheostomy',
   crit_ecmo: 'ECMO',
+  crit_ward: 'Ward',
+  crit_inotropic: 'Inotropic',
+  crit_home: 'Home',
 };
-const COMMERCIAL_AIR_CARE_LEVEL_KEYS = Object.keys(COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN);
-// Why a careLevel is not acceptable for Commercial Air, or null when it is. Only the four keys; the old care levels, the old
+// ECMO is no longer offered: new requests refuse it. Its key and label stay so that older requests still read and sync.
+const RETIRED_CARE_LEVEL_KEYS = ['crit_ecmo'];
+// Every key a stored request may hold, and the ones a new request may choose.
+const STORED_CARE_LEVEL_KEYS = Object.keys(COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN);
+const COMMERCIAL_AIR_CARE_LEVEL_KEYS = STORED_CARE_LEVEL_KEYS.filter((key) => !RETIRED_CARE_LEVEL_KEYS.includes(key));
+// Why a careLevel is not acceptable for a new request, or null when it is. Only the offered keys; the old care levels, the old
 // translated labels and free text are refused. A string (not a list), like every other service's careLevel.
 function commercialAirCareLevelProblem(value) {
   const allowed = `Use one or more of: ${COMMERCIAL_AIR_CARE_LEVEL_KEYS.join(', ')} (comma-separated).`;
@@ -58,7 +64,7 @@ function commercialAirCareLevelProblem(value) {
 // required; without Oxygen it is refused. A positive number, up to OXYGEN_LPM_MAX, with at most one decimal.
 const isCommercialAirKey = (serviceKey) => /^commercialair(_|$)/.test(serviceKey || '');
 // Ground Ambulance ("ground") has the same medical page as Commercial Air, without Travel type: the four critical levels, Oxygen with its
-// flow rate, and no Patient mobility, Cardiac monitor or Ventilator. Its rules are keyed on this key alone (Private Charter and "air" are not it).
+// flow rate, and no Patient mobility or Ventilator. Its rules are keyed on this key alone (Private Charter and "air" are not it).
 const isGroundKey = (serviceKey) => /^ground(_|$)/.test(serviceKey || '');
 // The services that ask the critical levels (crit_*) and the oxygen flow rate.
 const usesCriticalLevelPage = (serviceKey) => isCommercialAirKey(serviceKey) || isGroundKey(serviceKey);
@@ -110,19 +116,21 @@ const CARE_LEVEL_LABEL_EN = {
 // Private Charter requests keep their values).
 const TRAVEL_TYPES = ['patient_transfer', 'organ_transfer'];
 const TRAVEL_TYPE_LABEL = { patient_transfer: 'Patient Transfer', organ_transfer: 'Organ Transfer' };
-const CRITICAL_LEVELS = ['icu', 'ventilated', 'tracheostomy', 'ecmo'];
-const CRITICAL_LEVEL_LABEL = { icu: 'ICU', ventilated: 'Ventilated', tracheostomy: 'Tracheostomy', ecmo: 'ECMO' };
+// CRITICAL_LEVELS is what a new request may choose. The labels also keep ECMO (no longer offered), for older requests.
+const CRITICAL_LEVELS = ['icu', 'ventilated', 'tracheostomy', 'ward', 'inotropic', 'home'];
+const CRITICAL_LEVEL_LABEL = { icu: 'ICU', ventilated: 'Ventilated', tracheostomy: 'Tracheostomy', ecmo: 'ECMO', ward: 'Ward', inotropic: 'Inotropic', home: 'Home' };
+const STORED_CRITICAL_LEVELS = Object.keys(CRITICAL_LEVEL_LABEL);
 const OXYGEN_FLOW_MIN = 1;
 const OXYGEN_FLOW_MAX = 60;
 
 // Critical Level is a MULTI-select: the request carries an array of keys; it is stored in one column as the keys joined
-// with commas, in the order of CRITICAL_LEVELS (so the same choice is always stored the same way). A value stored
+// with commas, in the order of CRITICAL_LEVEL_LABEL (so the same choice is always stored the same way). A value stored
 // before the multi-select (one key) is a list of one. Unknown keys in a stored value are dropped when read.
 const CRITICAL_LEVEL_COLUMN_MAX = 64;
 const criticalLevelList = (value) => {
   const raw = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [];
-  const keys = raw.map((item) => (typeof item === 'string' ? item.trim() : '')).filter((key) => CRITICAL_LEVELS.includes(key));
-  return CRITICAL_LEVELS.filter((key) => keys.includes(key));
+  const keys = raw.map((item) => (typeof item === 'string' ? item.trim() : '')).filter((key) => STORED_CRITICAL_LEVELS.includes(key));
+  return STORED_CRITICAL_LEVELS.filter((key) => keys.includes(key));
 };
 const criticalLevelColumn = (value) => { const list = criticalLevelList(value); return list.length ? list.join(',') : null; };
 const criticalLevelText = (value) => criticalLevelList(value).map((key) => CRITICAL_LEVEL_LABEL[key]).join(', ');
@@ -137,6 +145,6 @@ module.exports = {
   CARE_LEVEL_LABEL_EN,
   MOBILITY, MOBILITY_LABEL, mobilityText, URGENCY, URGENCY_LABEL, URGENCY_TO_CASE, EQUIPMENT, isTransportKey,
   isCommercialAirKey, isGroundKey, usesCriticalLevelPage, OXYGEN_LPM_MAX, oxygenLpmProblem,
-  COMMERCIAL_AIR_CARE_LEVEL_KEYS, COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN, commercialAirCareLevelProblem,
+  COMMERCIAL_AIR_CARE_LEVEL_KEYS, STORED_CARE_LEVEL_KEYS, COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN, commercialAirCareLevelProblem,
   PRIVATE_CHARTER_KEY, PRIVATE_CHARTER_SERVICE_TYPE, GENDERS, CARE_LEVEL_KEYS, CARE_LEVEL_EXCLUSIVE, CARE_LEVEL_LEGACY_LABELS,
 };

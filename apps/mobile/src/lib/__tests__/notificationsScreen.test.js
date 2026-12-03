@@ -128,7 +128,7 @@ describe('strings', () => {
   const KEYS = ['notif_pref_in_app', 'notif_pref_push', 'notif_mark_all_read', 'notif_delete', 'notif_action_failed',
     'notif_delete_title', 'notif_delete_message', 'notif_cancel', 'notif_delete_confirm'];
   test('every new string exists in all six languages', () => {
-    for (const lang of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) for (const key of KEYS) expect(typeof i18n[lang][key]).toBe('string');
-    for (const lang of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) for (const key of KEYS) expect(i18n[lang][key].length).toBeGreaterThan(2);
+    for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) for (const key of KEYS) expect(typeof i18n[lang][key]).toBe('string');
+    for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) for (const key of KEYS) expect(i18n[lang][key].length).toBeGreaterThan(['JA', 'ZH-CN'].includes(lang) ? 1 : 2); // a whole word is two characters in Japanese and Chinese
   });
 });

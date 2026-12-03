@@ -15,7 +15,7 @@ const { openLink, toastDuration, TOAST_MIN_MS, TOAST_MAX_MS } = require('../open
 
 const SRC = path.join(__dirname, '..', '..');
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8').split('\r\n').join('\n');
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
@@ -366,6 +366,6 @@ describe('the city field while offline: the person just types', () => {
   });
   test('the search is made again by itself when the connection returns; other failures still show their message', () => {
     expect(field).toContain("useRetryOnRestore({ failed: state === 'error' && !!(problem && problem.retry)");
-    expect(field).toContain('{problem.message}'); // busy / unavailable / refused searches are still worded
+    expect(field).toContain('{localized ? cityErrorText(t, problem) : problem.message}'); // busy / unavailable / refused searches are still worded
   });
 });

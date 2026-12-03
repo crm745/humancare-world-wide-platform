@@ -9,6 +9,8 @@ import {
 } from '../../lib/citySearch';
 import { isManualCityName, toCityChoice } from '../../lib/privateCharter';
 import { suggestionsFor } from '../../lib/locationRules';
+import { cityErrorText, cityNoMatchText } from '../../lib/cityMessages';
+import { countryDisplay } from '../../lib/countryNames';
 import { FieldLabel, Input, Text } from '../ui';
 import { Spinner } from '../Spinner';
 import { useListMaxHeight, useReveal } from '../keyboard';
@@ -26,10 +28,11 @@ import { COLORS } from '../../theme/colors';
 //   - `structured` (Private Charter): `city` holds the chosen city; typing again clears it (the form clears it in onChangeText) until another is
 //     chosen. A city is chosen by tapping a GeoNames suggestion, or, when GeoNames has no match, by tapping the explicit "Use “<text>”" option
 //     (`onManual`): the typed name is then kept as a manual city (no GeoNames id). Without `structured` (every other service) the text is the answer.
+//   - `localized` (Medical Value Travel, Marine Medical Safety; never with `structured`): the searching, empty and error messages are in the app's language.
 // The "problem" kept while offline: it makes the field try again when the connection returns, and is never shown.
 const QUIET_OFFLINE = Object.freeze({ kind: 'network', retry: true, message: '' });
 
-export default function CityField({ label, required, value = '', city = null, onChangeText, onSelect, error, testID, structured = false, countryIso = '', countryName = '', restrictToCountry = false, onManual }) {
+export default function CityField({ label, required, value = '', city = null, onChangeText, onSelect, error, testID, structured = false, countryIso = '', countryName = '', restrictToCountry = false, onManual, localized = false }) {
   const { t } = useApp();
   const { isOffline } = useNetwork();
   // Offline (or when the search cannot reach the server) the person just types: no search is made and nothing is shown about it. The field is a normal text field; the form says what it needs
@@ -176,17 +179,19 @@ export default function CityField({ label, required, value = '', city = null, on
           {state === 'loading' ? (
             <View className="flex-row items-center gap-2.5 px-3.5 py-3" accessibilityRole="progressbar" accessibilityLabel={t('a11y_searching_cities')}>
               <Spinner size={16} color={COLORS.primary} trackColor={COLORS.primarySoft} />
-              <Text className="text-[13px] text-muted">Searching…</Text>
+              <Text className="text-[13px] text-muted">{localized ? t('city_searching') : 'Searching…'}</Text>
             </View>
           ) : null}
           {state === 'done' && listed.length === 0 ? (
             <Text className="px-3.5 py-3 text-[13px] leading-[19px] text-muted">
-              {structured ? `No matching city${inCountry}. Check the spelling, or use what you typed.` : `No matching city${inCountry}. You can keep what you typed.`}
+              {localized
+                ? cityNoMatchText(t, { restricted: !!inCountry, country: countryDisplay(countryIso, countryName) })
+                : structured ? `No matching city${inCountry}. Check the spelling, or use what you typed.` : `No matching city${inCountry}. You can keep what you typed.`}
             </Text>
           ) : null}
           {state === 'error' && problem ? (
             <View className="px-3.5 py-3">
-              <Text className="text-[13px] leading-[19px] text-danger">{problem.message}</Text>
+              <Text className="text-[13px] leading-[19px] text-danger">{localized ? cityErrorText(t, problem) : problem.message}</Text>
               {problem.retry ? (
                 <Pressable
                   onPress={() => { shown.current = ''; run(value); }} accessibilityRole="button" accessibilityLabel={t('a11y_retry_city')}

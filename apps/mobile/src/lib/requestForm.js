@@ -11,10 +11,10 @@ import { isCorporateService } from './corporateMedical';
 const CARE_LEVEL_SERVICES = ['air', 'privatecharter', 'commercialair', 'ground'];
 export const needsCareLevel = (serviceKey) => CARE_LEVEL_SERVICES.includes(serviceKey);
 
-// Commercial Air and Ground Ambulance have their OWN care-level options: ICU, Ventilated, Tracheostomy, ECMO (stored and sent as these keys,
+// Commercial Air and Ground Ambulance have their OWN care-level options: ICU, Ventilated, Tracheostomy, Ward, Inotropic, Home (stored and sent as these keys,
 // never as the labels). Every other service keeps the original four (components/ui.js CARE_LEVELS). The two sets are never mixed: the backend
 // refuses anything else for these two, so swapping the service into or out of them starts the care level again (see draftForService).
-export const COMMERCIAL_AIR_CARE_LEVELS = ['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo'];
+export const COMMERCIAL_AIR_CARE_LEVELS = ['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ward', 'crit_inotropic', 'crit_home'];
 export const isGroundService = (serviceKey) => serviceKey === 'ground';
 // Ground Ambulance's medical page is Commercial Air's without Travel type: critical levels, Oxygen only on board (with its flow rate), no Patient mobility.
 // Keyed on 'ground' alone: Private Charter and the older 'air' key keep the original page.
@@ -48,11 +48,11 @@ export function oxygenLpmProblem(draft) {
 // Ground Ambulance: the Present medical issue (the description) is mandatory; whitespace alone does not count. Every other service is unchanged.
 export const presentIssueMissing = (draft) => isGroundService(draft.service) && !String(draft.desc == null ? '' : draft.desc).trim();
 
-// Commercial Air's medical page: Travel type (Stretcher or Wheelchair) is asked here, not on Step 1. Required on board is Oxygen and Cardiac
-// monitor only (the Ventilator is the Care Level "Ventilated"), and Patient mobility is not asked: Travel type takes its place.
+// Commercial Air's medical page: Travel type (Stretcher or Wheelchair) is asked here, not on Step 1. Required on board is Oxygen
+// only (the Ventilator is the Care Level "Ventilated"), and Patient mobility is not asked: Travel type takes its place.
 // Everything else (Private Charter, ground ambulance, ...) is unchanged.
 export const isCommercialAirService = (serviceKey) => serviceKey === 'commercialair';
-// Required on board per service: Commercial Air drops the Ventilator; Ground Ambulance is Oxygen only. Everything else keeps all three.
+// Required on board per service: Commercial Air drops the Ventilator; Ground Ambulance is Oxygen only. Everything else keeps both.
 export const asksEquipment = (serviceKey, field) => {
   if (isCommercialAirService(serviceKey)) return field !== 'equipVentilator';
   if (isGroundService(serviceKey)) return field === 'equipOxygen';
@@ -68,7 +68,7 @@ export const asksPatientMobility = (serviceKey) => needsCareLevel(serviceKey) &&
 // What belonged only to the previous service when the service is swapped from inside the form.
 const SERVICE_ONLY_FIELDS = { airlineMode: '', teleScope: '', teleType: '', address: '', allergies: '', oxygenLpm: '', mortalTransfer: '', transferScope: '', transportMode: '', relation: '', deathPlace: '', deathDate: '', homeAddress: '', homeCaretakers: [], homeCareHours: '', homeCareLevel: '', homeOxygen: '', treatmentScope: '', specialty: '', otherSpecialty: '', serviceScope: '', marineCare: [], marineOxygen: '', corpCompany: '', corpEmployees: '', corpProgrammes: [], corpAny: '', corpSpecial: '', corpOfficeAddress: '', corpOfficeCountry: '', corpOfficeCountryIso: '', sentRequest: null, uploaded: [], uploadErrors: {} };
 // Mobility is a list of chosen keys in the draft (lib/privateCharter.js mobilityList / singleChoice read it, whatever shape an older draft has): at most one for the transport services that ask it.
-const TRANSPORT_ONLY_FIELDS = { care: [], mobility: [], equipOxygen: false, equipCardiac: false, equipVentilator: false };
+const TRANSPORT_ONLY_FIELDS = { care: [], mobility: [], equipOxygen: null, equipVentilator: false };
 // What belongs to the Private Charter form alone.
 const CHARTER_ONLY_FIELDS = { travelType: '', criticalLevel: [], oxygenRequired: null, oxygenFlowLpm: '' };
 
@@ -85,8 +85,8 @@ export function draftForService(previous, service, initial) {
     ...(careSetChanges ? { care: [] } : {}),
     // Commercial Air does not ask Patient mobility or the Ventilator: nothing typed for another service is carried into it.
     ...(isCommercialAirService(service) ? { mobility: '', equipVentilator: false } : {}),
-    // Ground Ambulance asks neither Patient mobility, Cardiac monitor nor the Ventilator.
-    ...(isGroundService(service) ? { mobility: '', equipCardiac: false, equipVentilator: false } : {}),
+    // Ground Ambulance asks neither Patient mobility nor the Ventilator.
+    ...(isGroundService(service) ? { mobility: '', equipVentilator: false } : {}),
     // Teleconsultation has no Date of Service, no urgency and no documents: a date typed for another service is not its visit date (and its visit
     // date is not another service's date), and nothing typed elsewhere (files, urgency) is carried into it. Its own answers go on leaving (above).
     ...(isTeleService(previous.service) || isTeleService(service) ? { date: '' } : {}),

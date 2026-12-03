@@ -442,8 +442,8 @@ describe('the form screens', () => {
     const away = draftForService({ ...initial, ...DRAFT, changingService: true }, 'hospital', initial);
     expect(away).toMatchObject({ corpCompany: '', corpEmployees: '', corpProgrammes: [], corpAny: '', corpSpecial: '', corpOfficeAddress: '', corpOfficeCountry: '', corpOfficeCountryIso: '' });
   });
-  test('no translation file is touched: every new word has an English default here', () => {
-    for (const key of Object.keys(lib.CORPORATE_TEXT)) expect(i18n.EN[key]).toBeUndefined();
+  test('every word is in the dictionary with the same English as the default here', () => {
+    for (const key of Object.keys(lib.CORPORATE_TEXT)) expect(i18n.EN[key]).toBe(lib.CORPORATE_TEXT[key]);
     expect(lib.corporateText(t, 'corp_company')).toBe('Company Name');
     expect(lib.corporateText(t, 'corp_err_employees', { min: 1, max: 10000 })).toBe('Enter a whole number from 1 to 10000.');
     // the app's own translation wins when one is added later

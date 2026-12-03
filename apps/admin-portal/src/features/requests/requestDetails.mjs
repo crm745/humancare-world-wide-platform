@@ -7,6 +7,14 @@ const CARE_LEVEL_LABEL = {
   care_stable: 'Stable / Monitored',
   care_ambulatory: 'Ambulatory',
   care_na: 'Not Applicable',
+  // Critical level keys of Commercial Air, Ground and Marine. ECMO is no longer offered; older requests still hold it.
+  crit_icu: 'ICU',
+  crit_ventilated: 'Ventilated',
+  crit_tracheostomy: 'Tracheostomy',
+  crit_ecmo: 'ECMO',
+  crit_ward: 'Ward',
+  crit_inotropic: 'Inotropic',
+  crit_home: 'Home',
 };
 const MOBILITY_LABEL = { bedridden: 'Bedridden', wheelchair: 'Wheelchair', walking: 'Walking' };
 
@@ -31,7 +39,7 @@ export function mobilityLabel(value) {
 }
 
 const TRAVEL_TYPE_LABEL = { patient_transfer: 'Patient Transfer', organ_transfer: 'Organ Transfer' };
-const CRITICAL_LEVEL_LABEL = { icu: 'ICU', ventilated: 'Ventilated', tracheostomy: 'Tracheostomy', ecmo: 'ECMO' };
+const CRITICAL_LEVEL_LABEL = { icu: 'ICU', ventilated: 'Ventilated', tracheostomy: 'Tracheostomy', ecmo: 'ECMO', ward: 'Ward', inotropic: 'Inotropic', home: 'Home' };
 
 /** Private Charter: "patient_transfer" -> "Patient Transfer". Anything else is shown as stored. */
 export function travelTypeLabel(value) {
@@ -73,7 +81,6 @@ export function capitalise(value) {
 export function equipmentList(request) {
   const list = [];
   if (request.equipOxygen === true) list.push('Oxygen');
-  if (request.equipCardiacMonitor === true) list.push('Cardiac monitor');
   if (request.equipVentilator === true) list.push('Ventilator');
   return list;
 }

@@ -216,7 +216,7 @@ describe('what is sent', () => {
   });
 });
 
-describe('the words on screen: translations come later, English until then', () => {
+describe('the words on screen', () => {
   test('every key has an English default that is shown while no translation exists', () => {
     for (const key of Object.keys(MVT_TEXT)) expect(mvtText(t, key, { max: 129, country: 'India' })).not.toBe(key);
     expect(mvtText(t, 'mvt_err_age', { max: 129 })).toBe('Enter an age from 0 to 129.');
@@ -227,8 +227,8 @@ describe('the words on screen: translations come later, English until then', () 
     expect(mvtText(translated, 'mvt_specialty')).toBe('विशेषज्ञता');
     expect(mvtText(translated, 'mvt_history')).toBe('Medical History');
   });
-  test('no translation file was needed: none of these keys is in i18n.json yet (they are added in the translation phase)', () => {
-    for (const key of Object.keys(MVT_TEXT)) expect(Object.prototype.hasOwnProperty.call(i18n.EN, key)).toBe(false);
+  test('every key is in i18n.json with the same English as the default', () => {
+    for (const key of Object.keys(MVT_TEXT)) expect(i18n.EN[key]).toBe(MVT_TEXT[key]);
   });
 });
 
@@ -434,8 +434,8 @@ describe('isolation: nothing else was changed to get here', () => {
     expect(s1.match(/isMvtService/g)).toHaveLength(2); // the import and the one routing line
     expect(s2.match(/isMvtService/g)).toHaveLength(2);
   });
-  test('the translation file was not touched by this work (no MVT key in it)', () => {
-    expect(JSON.stringify(i18n)).not.toMatch(/"mvt_/);
+  test('the mvt_ keys in the dictionary are exactly the words of the form (none extra)', () => {
+    expect(Object.keys(i18n.EN).filter((key) => key.startsWith('mvt_')).sort()).toEqual(Object.keys(MVT_TEXT).sort());
   });
   test('the service page content (services.json) is the one that was there', () => {
     expect(SERVICES.medvalue.title).toBe('Medical Value Travel');

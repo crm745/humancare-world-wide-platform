@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  KEPT_FIELDS, REFUSED_FIELDS, RETIRED_LEGACY_FIELDS, TEXT_MAX, AGE_MAX, DESCRIPTION_MAX_BYTES, validateGenericRequest, unknownFieldsLogLine,
+  KEPT_FIELDS, REFUSED_FIELDS, RETIRED_LEGACY_FIELDS, RETIRED_FORM_FIELDS, TEXT_MAX, AGE_MAX, DESCRIPTION_MAX_BYTES, validateGenericRequest, unknownFieldsLogLine,
 } = require('../src/modules/requests/generic-request.validation');
 
 const body = (extra = {}) => ({ serviceType: 'Hospitalization Assistance', serviceKey: 'hospital', patientName: 'John Doe', origin: 'Pune', destination: 'Mumbai', ...extra });
@@ -20,13 +20,13 @@ describe('a body the generic path has always taken', () => {
 
   // What the mobile app's generic body sends (apps/mobile/src/app/request/review.js): the golden compatibility set. The values are what the form sends today.
   const MOBILE_BODIES = {
-    'Ground Ambulance': { serviceType: 'Ground Ambulance', serviceKey: 'ground', patientName: 'John Doe', patientAge: '61', patientGender: 'Male', patientLocation: 'Pune', patientContact: '+91 98765 43210', origin: 'Pune', destination: 'Mumbai', country: 'India', preferredDate: '2026-12-01', careLevel: 'crit_icu,crit_ecmo', description: 'Needs transport.', equipOxygen: true, equipOxygenLpm: 3, urgency: 'urgent_24h' },
-    'Commercial Air stretcher': { serviceType: 'Medical Escort (Commercial Airlines) — Stretcher (CAS)', serviceKey: 'commercialair_stretcher', patientName: 'John Doe', patientAge: '61', patientGender: 'Female', patientLocation: 'Mumbai', patientContact: '+971 50 111 2222', origin: 'Mumbai', destination: 'Dubai', country: 'United Arab Emirates', preferredDate: '2026-12-01', careLevel: 'crit_ventilated', equipOxygen: false, equipCardiacMonitor: true, urgency: 'planned' },
+    'Ground Ambulance': { serviceType: 'Ground Ambulance', serviceKey: 'ground', patientName: 'John Doe', patientAge: '61', patientGender: 'Male', patientLocation: 'Pune', patientContact: '+91 98765 43210', origin: 'Pune', destination: 'Mumbai', country: 'India', preferredDate: '2026-12-01', careLevel: 'crit_icu,crit_ward', description: 'Needs transport.', equipOxygen: true, equipOxygenLpm: 3, urgency: 'urgent_24h' },
+    'Commercial Air stretcher': { serviceType: 'Medical Escort (Commercial Airlines) — Stretcher (CAS)', serviceKey: 'commercialair_stretcher', patientName: 'John Doe', patientAge: '61', patientGender: 'Female', patientLocation: 'Mumbai', patientContact: '+971 50 111 2222', origin: 'Mumbai', destination: 'Dubai', country: 'United Arab Emirates', preferredDate: '2026-12-01', careLevel: 'crit_ventilated', equipOxygen: false, urgency: 'planned' },
     'Hospitalization': { serviceType: 'Hospitalization Assistance', serviceKey: 'hospital', patientName: 'John Doe', patientAge: '40', patientGender: 'Male', patientLocation: 'Pune', patientContact: '+91 98765 43210', origin: 'Pune', destination: 'Pune', country: 'India', preferredDate: '2026-12-01', description: 'Planned admission.', urgency: 'planned' },
     'Corporate Medical': { serviceType: 'Corporate Medical Solutions', serviceKey: 'corporate', patientName: 'John Doe', patientAge: '35', patientGender: 'Male', patientLocation: 'Pune', patientContact: '+91 98765 43210', origin: 'Pune', destination: 'Pune', description: 'Annual checkups.', urgency: 'planned' },
     'older Marine': { serviceType: 'Marine Medical Safety', serviceKey: 'marine', patientName: 'John Doe', patientAge: '33', patientGender: 'Male', patientLocation: 'Mumbai', patientContact: '+91 98765 43210', origin: 'Mumbai', destination: 'Dubai', country: 'India', description: 'Crew injury.', urgency: 'urgent_24h' },
     'older Medical Value Travel': { serviceType: 'Medical Value Travel', serviceKey: 'medvalue', patientName: 'John Doe', patientAge: '50', patientGender: 'Female', patientLocation: 'Delhi', patientContact: '+91 98765 43210', origin: 'Delhi', destination: 'Singapore', country: 'India', description: 'Heart valve surgery.', urgency: 'planned' },
-    'the older "air" key': { serviceType: 'Air Ambulance', serviceKey: 'air', patientName: 'John Doe', patientAge: '70', patientGender: 'Male', patientLocation: 'Pune', patientContact: '+91 98765 43210', origin: 'Pune', destination: 'Mumbai', careLevel: 'ICU / Critical, Ambulatory', mobility: 'bedridden', equipOxygen: true, equipCardiacMonitor: false, equipVentilator: false, urgency: 'critical_6h' },
+    'the older "air" key': { serviceType: 'Air Ambulance', serviceKey: 'air', patientName: 'John Doe', patientAge: '70', patientGender: 'Male', patientLocation: 'Pune', patientContact: '+91 98765 43210', origin: 'Pune', destination: 'Mumbai', careLevel: 'ICU / Critical, Ambulatory', mobility: 'bedridden', equipOxygen: true, equipVentilator: false, urgency: 'critical_6h' },
     'no serviceKey (a very old build)': { serviceType: 'Ground Ambulance', patientName: 'John Doe', origin: 'Pune', destination: 'Mumbai' },
     'an older Teleconsultation body': { serviceType: 'Tele Consultation & House Call', serviceKey: 'tele', patientName: 'John Doe', patientAge: '29', patientGender: 'Female', patientLocation: 'Pune', patientContact: '+91 98765 43210', origin: 'Pune', destination: 'Pune', description: 'Fever.', urgency: 'planned' },
   };
@@ -60,10 +60,10 @@ describe('a body the generic path has always taken', () => {
     const { start, end, keys } = sentKeysOf(mobileGenericBodySource());
     expect(start).toBeGreaterThan(-1); // if buildBody() is rewritten, this fails loudly instead of the check silently reading nothing
     expect(end).toBeGreaterThan(start);
-    for (const key of ['serviceType', 'serviceKey', 'patientName', 'patientAge', 'patientGender', 'patientLocation', 'patientContact', 'origin', 'destination', 'country', 'preferredDate', 'careLevel', 'description', 'mobility', 'equipOxygen', 'equipOxygenLpm', 'equipCardiacMonitor', 'equipVentilator', 'urgency']) {
-      expect(keys).toContain(key); // all nineteen, the conditional ones included
+    for (const key of ['serviceType', 'serviceKey', 'patientName', 'patientAge', 'patientGender', 'patientLocation', 'patientContact', 'origin', 'destination', 'country', 'preferredDate', 'careLevel', 'description', 'mobility', 'equipOxygen', 'equipOxygenLpm', 'equipVentilator', 'urgency']) {
+      expect(keys).toContain(key); // all eighteen, the conditional ones included
     }
-    expect(keys.length).toBeGreaterThanOrEqual(19);
+    expect(keys.length).toBeGreaterThanOrEqual(18);
   });
 
   test('every key the mobile app\'s generic body builds is a kept key of the backend generic path (none would be silently dropped)', () => {
@@ -103,7 +103,7 @@ describe('a body the generic path has always taken', () => {
 
   test('a key the validator keeps really is kept (the other half of the contract: the keys on the list reach createRequest)', () => {
     const { keys } = sentKeysOf(mobileGenericBodySource());
-    const sample = { serviceType: 'Ground Ambulance', serviceKey: 'ground', patientName: 'John Doe', patientAge: '61', patientGender: 'Male', patientLocation: 'Pune', patientContact: '+91 98765 43210', origin: 'Pune', destination: 'Mumbai', country: 'India', preferredDate: '2099-01-01', careLevel: 'crit_icu', description: 'x', mobility: 'walking', equipOxygen: true, equipOxygenLpm: 3, equipCardiacMonitor: false, equipVentilator: false, urgency: 'urgent_24h' };
+    const sample = { serviceType: 'Ground Ambulance', serviceKey: 'ground', patientName: 'John Doe', patientAge: '61', patientGender: 'Male', patientLocation: 'Pune', patientContact: '+91 98765 43210', origin: 'Pune', destination: 'Mumbai', country: 'India', preferredDate: '2099-01-01', careLevel: 'crit_icu', description: 'x', mobility: 'walking', equipOxygen: true, equipOxygenLpm: 3, equipVentilator: false, urgency: 'urgent_24h' };
     const { data, unknownFields, error } = validateGenericRequest(sample);
     expect(error).toBeUndefined();
     expect(unknownFields).toEqual([]);
@@ -220,8 +220,8 @@ describe('care level: text of at most 191 characters, whatever the service', () 
 
 describe('the medical page fields pass through exactly as the controller validated them', () => {
   test('mobility, the three equipment flags, the flow rate and urgency', () => {
-    const { data } = run({ mobility: 'walking', equipOxygen: true, equipOxygenLpm: 2.5, equipCardiacMonitor: false, equipVentilator: false, urgency: 'planned' });
-    expect(data).toMatchObject({ mobility: 'walking', equipOxygen: true, equipOxygenLpm: 2.5, equipCardiacMonitor: false, equipVentilator: false, urgency: 'planned' });
+    const { data } = run({ mobility: 'walking', equipOxygen: true, equipOxygenLpm: 2.5, equipVentilator: false, urgency: 'planned' });
+    expect(data).toMatchObject({ mobility: 'walking', equipOxygen: true, equipOxygenLpm: 2.5, equipVentilator: false, urgency: 'planned' });
   });
   test('absent and null send nothing on', () => {
     const { data } = run({ mobility: null, equipOxygen: null, urgency: null });
@@ -285,6 +285,16 @@ describe('unknown keys: stage 1 (ignored, names reported, never values)', () => 
     const { data, unknownFields } = run({ medicalSummary: 'x', documentUrl: 'y', additionalInfo: 'z', specialRequirements: 'a', referralSource: 'b' });
     expect(unknownFields).toEqual([]);
     for (const key of RETIRED_LEGACY_FIELDS) expect(data).not.toHaveProperty(key);
+  });
+  test('an item removed from the form (Cardiac monitor) is ignored without a word, so an installed app build still works', () => {
+    expect(RETIRED_FORM_FIELDS).toEqual(['equipCardiacMonitor']);
+    expect(KEPT_FIELDS).not.toContain('equipCardiacMonitor');
+    for (const value of [true, false, 'yes']) {
+      const { data, unknownFields, error } = run({ equipCardiacMonitor: value });
+      expect(error).toBeUndefined();
+      expect(unknownFields).toEqual([]);
+      expect(data).not.toHaveProperty('equipCardiacMonitor');
+    }
   });
   test('the keys the structured services use are unknown here (they are ignored, not stored)', () => {
     const { data, unknownFields } = run({ treatmentScope: 'domestic', serviceScope: 'domestic', specialty: 'Oncology', currentCity: { text: 'x' }, homeAddress: 'x', utcOffsetMinutes: 0 });

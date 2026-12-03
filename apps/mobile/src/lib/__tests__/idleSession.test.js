@@ -189,7 +189,7 @@ describe('where it is wired', () => {
   });
   test('the explanation exists in all six languages', () => {
     const I18N = require('../../data/i18n.json');
-    for (const lang of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) expect(I18N[lang].idle_signed_out).toContain('30');
-    for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) expect(I18N[lang].idle_signed_out).not.toBe(I18N.EN.idle_signed_out);
+    for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) expect(I18N[lang].idle_signed_out).toContain('30');
+    for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) expect(I18N[lang].idle_signed_out).not.toBe(I18N.EN.idle_signed_out);
   });
 });

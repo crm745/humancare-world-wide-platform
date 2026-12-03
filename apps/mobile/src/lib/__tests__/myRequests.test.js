@@ -433,7 +433,7 @@ describe('translations of the new labels', () => {
   test('every key exists in all six languages, and the other five are translated', () => {
     expect(Object.keys(i18n)).toHaveLength(6);
     for (const lang of Object.keys(i18n)) for (const key of KEYS) expect(i18n[lang][key]).toBeTruthy();
-    for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) for (const key of KEYS) expect(i18n[lang][key]).not.toBe(i18n.EN[key]);
+    for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) for (const key of KEYS) expect(i18n[lang][key]).not.toBe(i18n.EN[key]);
   });
   test('the {{placeholders}} are the same in every language', () => {
     const names = (s) => (s.match(/[{][{][a-z]+[}][}]/g) || []).sort().join();

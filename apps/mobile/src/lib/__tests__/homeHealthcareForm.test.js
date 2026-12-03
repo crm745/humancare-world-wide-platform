@@ -30,7 +30,7 @@ const t = tIn('EN');
 const anchors = (source) => [...source.matchAll(/<Anchor id="(\w+)"/g)].map((m) => m[1]);
 const wrong = (problems) => problems.filter(([, bad]) => bad).map(([id]) => id);
 const NOW = new Date(2026, 10, 17, 10, 0, 0); // 17 Nov 2026, local
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 const family = '\u{1F468}‍\u{1F469}‍\u{1F467}';
 
 const draft = (extra = {}) => ({
@@ -443,7 +443,7 @@ describe('new and legacy requests', () => {
 });
 
 describe('the draft, the submit and the service swap', () => {
-  const INITIAL = { service: '', name: '', date: '', desc: '', files: [], oxygenLpm: '', homeAddress: '', homeCaretakers: [], homeCareHours: '', homeCareLevel: '', homeOxygen: '', urgency: '', care: [], mobility: '', equipOxygen: false, equipCardiac: false, equipVentilator: false };
+  const INITIAL = { service: '', name: '', date: '', desc: '', files: [], oxygenLpm: '', homeAddress: '', homeCaretakers: [], homeCareHours: '', homeCareLevel: '', homeOxygen: '', urgency: '', care: [], mobility: '', equipOxygen: false, equipVentilator: false };
   test('starting a request gives an empty form: no care selection preselected', () => {
     expect(draftForService({ changingService: false }, 'homecare', INITIAL)).toMatchObject({ service: 'homecare', homeAddress: '', homeCaretakers: [], homeCareHours: '', homeCareLevel: '', homeOxygen: '' });
     const src = read('state/AppContext.js');
@@ -485,7 +485,7 @@ describe('translations: all six languages', () => {
   test('every new string exists in all six languages, and the five others are real translations (not the English text)', () => {
     for (const key of NEW_KEYS) {
       expect({ key, en: typeof i18n.EN[key] === 'string' && i18n.EN[key].length > 0 }).toEqual({ key, en: true });
-      for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) {
+      for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
         expect({ key, lang, ok: typeof i18n[lang][key] === 'string' && i18n[lang][key].trim().length > 0 && i18n[lang][key] !== i18n.EN[key] }).toEqual({ key, lang, ok: true });
       }
     }

@@ -46,6 +46,18 @@ export const MVT_SPECIALTIES = [
   'Other',
 ];
 export const MVT_OTHER_SPECIALTY = 'Other';
+// The translation key of each specialty, in the order of the list above. Only the words on screen are translated: the stored and sent value stays the English one.
+const SPECIALTY_KEYS = [
+  'cardiology', 'oncology', 'orthopedics', 'neurology', 'transplant', 'gastroenterology', 'urology', 'nephrology', 'gynecology', 'pediatrics', 'ophthalmology', 'ent', 'dermatology', 'dental', 'bariatric', 'spine', 'pulmonology', 'endocrinology', 'plastic', 'general_surgery', 'internal_medicine', 'rehabilitation', 'ayurveda', 'other',
+];
+// What a specialty is called on screen. A value that is not on the list is shown as it is.
+export function specialtyName(value, t) {
+  const i = MVT_SPECIALTIES.indexOf(value);
+  if (i < 0) return value;
+  const key = `specialty_${SPECIALTY_KEYS[i]}`;
+  const found = typeof t === 'function' ? t(key) : key;
+  return found && found !== key ? found : value;
+}
 export const GENDERS = ['Male', 'Female', 'Other'];
 
 export const NAME_MAX = 191;
@@ -354,6 +366,7 @@ export const isNewMvtRequest = (request) => mvtFieldsOf(request).ok;
 export function mvtFromRequest(request, t) {
   const parsed = mvtFieldsOf(request);
   if (!parsed.ok) return null;
-  const specialty = parsed.specialty === MVT_OTHER_SPECIALTY ? `${parsed.specialty}: ${parsed.other}` : parsed.specialty;
+  const name = specialtyName(parsed.specialty, t); // the words on screen only; what is stored stays English
+  const specialty = parsed.specialty === MVT_OTHER_SPECIALTY ? `${name}: ${parsed.other}` : name;
   return { scope: mvtText(t, `mvt_scope_${request.transferScope}`), specialty, history: parsed.history };
 }

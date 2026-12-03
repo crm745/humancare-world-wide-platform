@@ -1,6 +1,6 @@
 /* global describe, test, expect */
 // The words of a server refusal, in the person's language (M1): the backend sends a stable code (and field / params / fieldCodes) with every refusal of the request and document-upload API, and the app
-// turns it into the dictionary text of EN, HI, MR, GU, TE or AR, with the server's English message as the fallback. Pure (no React, no native modules).
+// turns it into the dictionary text of EN, HI, AR, DE, JA or ZH-CN, with the server's English message as the fallback. Pure (no React, no native modules).
 import I18N from '../../data/i18n.json';
 import SERVER_ERRORS from '../../data/serverErrorKeys.json';
 import { translate } from '../translate';
@@ -8,7 +8,7 @@ import { errorText } from '../errorText';
 import { fieldErrorsFromError } from '../privateCharter';
 import { localizedServerError, localizedFieldError, FIELD_LABEL_KEYS, SERVER_ERROR_CODES } from '../serverErrors';
 
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 const tFor = (lang) => (key, values) => translate(I18N, lang, key, values);
 const refusal = (extra = {}, message = 'The server said no (in English)') => Object.assign(new Error(message), { status: 400, ...extra });
 
@@ -40,8 +40,9 @@ describe('a refusal with a known code is shown in each of the six languages', ()
       expect(text).not.toMatch(/\{[a-z]+\}/); // every placeholder was filled
     }
   });
-  test('the translated text is really in the other script (Hindi / Marathi Devanagari, Gujarati, Telugu, Arabic)', () => {
-    const SCRIPT = { HI: /[ऀ-ॿ]/, MR: /[ऀ-ॿ]/, GU: /[઀-૿]/, TE: /[ఀ-౿]/, AR: /[؀-ۿ]/ };
+  test('the translated text is really in the other script (Hindi Devanagari, Arabic, Japanese, Chinese; German is Latin and must differ from English)', () => {
+    const SCRIPT = { HI: /[ऀ-ॿ]/, AR: /[؀-ۿ]/, JA: /[぀-ヿ一-鿿]/, 'ZH-CN': /[一-鿿]/ };
+    for (const code of ['date_past', 'request_closed', 'file_infected', 'rate_limited', 'validation_failed']) expect(localizedServerError(refusal({ code }), tFor('DE'))).not.toBe(localizedServerError(refusal({ code }), tFor('EN')));
     for (const [lang, script] of Object.entries(SCRIPT)) {
       for (const code of ['date_past', 'request_closed', 'file_infected', 'rate_limited', 'validation_failed']) {
         expect({ lang, code, ok: script.test(localizedServerError(refusal({ code }), tFor(lang))) }).toEqual({ lang, code, ok: true });
@@ -98,15 +99,15 @@ describe('fallback behaviour', () => {
     expect(localizedServerError(refusal({ code: 'date_past' }), undefined)).toBeNull();
   });
   test('errorText: a coded refusal is translated, an uncoded or unknown one keeps the server\'s message', () => {
-    expect(errorText(refusal({ code: 'request_closed' }), tFor('GU'))).toBe(I18N.GU.srv_request_closed);
-    expect(errorText(refusal({}, 'Some English from the server'), tFor('GU'))).toBe('Some English from the server');
-    expect(errorText(refusal({ code: 'brand_new_code' }, 'Some English from the server'), tFor('GU'))).toBe('Some English from the server');
+    expect(errorText(refusal({ code: 'request_closed' }), tFor('DE'))).toBe(I18N.DE.srv_request_closed);
+    expect(errorText(refusal({}, 'Some English from the server'), tFor('DE'))).toBe('Some English from the server');
+    expect(errorText(refusal({ code: 'brand_new_code' }, 'Some English from the server'), tFor('DE'))).toBe('Some English from the server');
   });
   test('errorText: the app\'s own errors and session codes keep their existing handling and come first', () => {
     const own = Object.assign(new Error('Could not reach the server. Please try again.'), { code: 'network' });
-    expect(errorText(own, tFor('TE'))).toBe(I18N.TE.err_network_short);
+    expect(errorText(own, tFor('JA'))).toBe(I18N.JA.err_network_short);
     const login = Object.assign(new Error('Invalid credentials'), { status: 401, code: 'invalid_credentials' });
-    expect(errorText(login, tFor('TE'))).toBe('Invalid credentials'); // not a request/upload code: unchanged
+    expect(errorText(login, tFor('JA'))).toBe('Invalid credentials'); // not a request/upload code: unchanged
   });
 });
 
@@ -117,19 +118,19 @@ describe('a refused field (fieldCodes) is shown under its field in the person\'s
     fieldCodes: { patientName: { code: 'required' }, preferredDate: { code: 'date_past' }, age: { code: 'number_range', params: { min: 1, max: 120 } }, odd: { code: 'validation_failed' } },
   };
   test('with a translator each message is the dictionary text (no label in front: it sits under its own field)', () => {
-    const out = fieldErrorsFromError(err(data), tFor('MR'));
-    expect(out.patientName).toBe(I18N.MR.req_required);
-    expect(out.preferredDate).toBe(I18N.MR.srv_date_past);
-    expect(out.age).toBe('1 ते 120 दरम्यानची पूर्ण संख्या टाका.');
-    expect(out.odd).toBe(I18N.MR.srv_validation_failed);
+    const out = fieldErrorsFromError(err(data), tFor('ZH-CN'));
+    expect(out.patientName).toBe(I18N['ZH-CN'].req_required);
+    expect(out.preferredDate).toBe(I18N['ZH-CN'].srv_date_past);
+    expect(out.age).toBe('请输入 1 到 120 的整数。');
+    expect(out.odd).toBe(I18N['ZH-CN'].srv_validation_failed);
   });
   test('without a translator, or without codes, it is the server\'s text exactly as before', () => {
     const plain = fieldErrorsFromError(err(data));
     expect(plain).toEqual(data.fields);
-    expect(fieldErrorsFromError(err({ fields: data.fields }), tFor('MR'))).toEqual(data.fields);
+    expect(fieldErrorsFromError(err({ fields: data.fields }), tFor('ZH-CN'))).toEqual(data.fields);
   });
   test('a field with an unknown code keeps the server\'s message', () => {
-    const out = fieldErrorsFromError(err({ fields: { a: 'English a' }, fieldCodes: { a: { code: 'never_heard_of_it' } } }), tFor('TE'));
+    const out = fieldErrorsFromError(err({ fields: { a: 'English a' }, fieldCodes: { a: { code: 'never_heard_of_it' } } }), tFor('JA'));
     expect(out.a).toBe('English a');
   });
   test('localizedFieldError handles bad input', () => {
@@ -166,11 +167,11 @@ describe('a refused file in the upload list (stored with its English message onl
     expect(localizedUploadMessage('The file content does not match its type. Allowed: PDF, JPG, PNG, WEBP, DOC, DOCX.', tFor('HI'))).toBe(I18N.HI.srv_file_mismatch);
     expect(localizedUploadMessage('The uploaded file is empty.', tFor('AR'))).toBe(I18N.AR.srv_file_empty);
     expect(localizedUploadMessage('A request can hold at most 30 documents.', tFor('EN'))).toBe('You can attach up to 30 files.');
-    expect(localizedUploadMessage('A Mortal Remains request can have at most 10 documents.', tFor('GU'))).toContain('10');
-    expect(localizedUploadMessage('This request is cancelled, so documents can no longer be added. Please contact HumanCare if you need to share something.', tFor('TE'))).toBe(I18N.TE.srv_request_closed);
-    expect(localizedUploadMessage('Unsupported file type. Allowed: PDF, JPG, PNG, WEBP, DOC, DOCX.', tFor('MR'))).toBe(I18N.MR.req_file_type);
+    expect(localizedUploadMessage('A Mortal Remains request can have at most 10 documents.', tFor('DE'))).toContain('10');
+    expect(localizedUploadMessage('This request is cancelled, so documents can no longer be added. Please contact HumanCare if you need to share something.', tFor('JA'))).toBe(I18N.JA.srv_request_closed);
+    expect(localizedUploadMessage('Unsupported file type. Allowed: PDF, JPG, PNG, WEBP, DOC, DOCX.', tFor('ZH-CN'))).toBe(I18N['ZH-CN'].req_file_type);
     expect(localizedUploadMessage('File too large', tFor('HI'))).toBe(I18N.HI.req_file_big);
-    expect(localizedUploadMessage('We could not scan this file for viruses right now, so it was not saved. Please try again in a moment.', tFor('TE'))).toBe(I18N.TE.srv_scan_unavailable);
+    expect(localizedUploadMessage('We could not scan this file for viruses right now, so it was not saved. Please try again in a moment.', tFor('JA'))).toBe(I18N.JA.srv_scan_unavailable);
   });
   test('anything else (including the app\'s own already-translated messages) is left as stored', () => {
     for (const message of ['Upload failed. Please try again.', 'Some other server text', '', null, undefined, 5, I18N.HI.up_failed_generic]) expect(localizedUploadMessage(message, tFor('HI'))).toBeNull();

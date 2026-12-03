@@ -41,7 +41,7 @@ describe('the sections and rows of each of the eight services', () => {
   });
   test('Air Ambulance - Commercial Air: the travel type (Stretcher), the critical level and what is needed on board', () => {
     const rows = rowsOf(build('commercialair'));
-    expect(rows).toMatchObject({ 'Travel type:': 'Stretcher', 'From:': 'Mumbai', 'To:': 'Dubai', 'Date Of Service:': 'Tue Dec 01 2026', 'Urgency:': 'Planned', 'Required on board:': 'Oxygen (3 LPM), Cardiac monitor' });
+    expect(rows).toMatchObject({ 'Travel type:': 'Stretcher', 'From:': 'Mumbai', 'To:': 'Dubai', 'Date Of Service:': 'Tue Dec 01 2026', 'Urgency:': 'Planned', 'Required on board:': 'Oxygen (3 LPM)' });
     expect(rows['Care level:']).toBeTruthy();
     expect(rows['Care level:']).not.toMatch(/crit_/); // a stored key is never printed as a key
   });

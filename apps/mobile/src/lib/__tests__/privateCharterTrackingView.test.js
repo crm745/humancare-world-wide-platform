@@ -194,7 +194,7 @@ describe('cancellation', () => {
     expect(I18N.EN[rows[3].titleKey]).toBe('Cancelled');
   });
 
-  test.each(['EN', 'HI', 'MR', 'GU', 'TE', 'AR'])('%s: the cancellation label is translated and is not the milestone title', (lang) => {
+  test.each(['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'])('%s: the cancellation label is translated and is not the milestone title', (lang) => {
     expect(I18N[lang].tcp_cancelled_label).toBeTruthy();
     expect(I18N[lang].tcp_cancelled_label).not.toBe(I18N[lang].tcp_m_flight_scheduled);
   });
@@ -316,7 +316,7 @@ describe('timeline accessibility labels', () => {
     expect(label(rows[3])).toMatch(/^Flight scheduling, Current step, /);
   });
 
-  test.each(['EN', 'HI', 'MR', 'GU', 'TE', 'AR'])('%s: every label is built from translated text, never a raw key or "undefined"', (lang) => {
+  test.each(['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'])('%s: every label is built from translated text, never a raw key or "undefined"', (lang) => {
     const t = (key) => I18N[lang][key];
     const requests = Object.values({
       a: review('awaiting_documents'), b: review('in_review', { submittedAt: SUBMITTED }), c: review('approved', { reviewedAt: REVIEWED }),
@@ -353,7 +353,7 @@ describe('colours', () => {
 });
 
 describe('translations', () => {
-  const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+  const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 
   test('the six supported languages are present', () => {
     expect(Object.keys(I18N)).toEqual(LANGS);
@@ -396,8 +396,9 @@ describe('translations', () => {
   });
 
   test('the new languages are translated, not copies of English', () => {
-    ['HI', 'MR', 'GU', 'TE', 'AR'].forEach((l) => {
-      const same = MODEL_TEXT_KEYS.filter((k) => I18N[l][k] === I18N.EN[k]);
+    ['HI', 'AR', 'DE', 'JA', 'ZH-CN'].forEach((l) => {
+      // "Route" is also the German word.
+      const same = MODEL_TEXT_KEYS.filter((k) => I18N[l][k] === I18N.EN[k] && !(l === 'DE' && k === 'tcp_route_heading'));
       expect(same).toEqual([]);
     });
   });

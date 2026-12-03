@@ -13,7 +13,7 @@ const { cardView } = require('../myRequestsView');
 const { storedServiceName, toListItem } = require('../requestShape');
 const { BANNER_SERVICES } = require('../trackingBannerConfig');
 
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 const tFor = (lang) => (key, values) => translate(i18n, lang, key, values);
 const read = (rel) => fs.readFileSync(path.join(__dirname, '..', '..', rel), 'utf8');
 

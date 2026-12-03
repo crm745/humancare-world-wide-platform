@@ -16,7 +16,7 @@ const full = {
   id: 501, userId: 9, referenceNumber: 'REQ-1501', serviceType: 'Private Charter', serviceKey: 'privatecharter', patientName: 'Maria Fernandez', patientAge: 61, patientGender: 'female',
   patientLocation: 'City Hospital, Mumbai', patientContact: '+971501234567', origin: 'Mumbai, Maharashtra, India', destination: 'Dubai, Dubai, United Arab Emirates', country: 'AE',
   preferredDate: '2099-01-01T00:00:00.000Z', careLevel: 'care_icu,care_stable', description: 'Needs an ICU transfer.\nOxygen on board.', mobility: 'bedridden',
-  equipOxygen: true, equipCardiacMonitor: false, equipVentilator: null, urgency: 'urgent_24h', status: 'submitted', bitrixLeadId: null,
+  equipOxygen: true, equipCardiacMonitor: true, equipVentilator: null, urgency: 'urgent_24h', status: 'submitted', bitrixLeadId: null,
   createdAt: '2026-11-01T09:00:00.000Z', reviewStatus: 'changes_requested', submittedAt: '2026-11-01T09:30:00.000Z', reviewedAt: '2026-11-01T11:00:00.000Z',
   documentsRequestReason: 'Please add the fitness-to-fly certificate.',
   user,
@@ -54,7 +54,7 @@ const approved = {
 // Everything optional is missing: the page must say so rather than invent anything.
 const sparse = {
   id: 503, userId: 9, referenceNumber: 'REQ-1503', serviceType: 'Private Charter', patientName: 'Sparse Patient', patientAge: null, patientGender: null, patientLocation: null, patientContact: null,
-  origin: 'A', destination: 'B', country: null, preferredDate: null, careLevel: null, description: null, mobility: null, equipOxygen: null, equipCardiacMonitor: null, equipVentilator: null, urgency: null,
+  origin: 'A', destination: 'B', country: null, preferredDate: null, careLevel: null, description: null, mobility: null, equipOxygen: null, equipVentilator: null, urgency: null,
   createdAt: '2026-11-01T09:00:00.000Z', reviewStatus: 'in_review', submittedAt: null, documentsRequestReason: null,
   user: { id: 9, name: 'Maria Fernandez', email: 'maria@example.com', mobile: null },
   requestDocuments: [], requestEvents: [], case: null, documentSummary: { current: 0, awaitingScan: 0, scanErrors: 0, infected: 0, awaitingReview: 0, approved: 0, rejected: 0 },
@@ -105,6 +105,7 @@ test.describe('details page content', () => {
     await expect(info).toContainText('Urgent (24h)');
     await expect(info).toContainText('Bedridden');
     await expect(info).toContainText('Oxygen');
+    await expect(info).not.toContainText('Cardiac monitor'); // removed item: not shown even when an older record carries it
     await expect(info).not.toContainText('Ventilator');
     await expect(info).toContainText('Needs an ICU transfer.');
     await expect(info).toContainText('2099'); // the preferred date, as that calendar day

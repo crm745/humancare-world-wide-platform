@@ -17,8 +17,10 @@ export const isMarineService = (serviceKey) => serviceKey === MARINE_SERVICE_KEY
 
 // The patient sees this choice as "Service Scope". Sent as `serviceScope`; the server keeps it in transfer_scope.
 export const MARINE_SCOPES = ['domestic', 'international'];
-// The Critical Level options, in the order shown, and the keys the server accepts (the same four as Ground Ambulance and Commercial Air). One or more, or none.
-export const CRITICAL_LEVEL_KEYS = ['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo'];
+// The Critical Level options, in the order shown, and the keys the server accepts (the same ones as Ground Ambulance and Commercial Air). One or more, or none.
+export const CRITICAL_LEVEL_KEYS = ['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ward', 'crit_inotropic', 'crit_home'];
+// ECMO is no longer offered, but requests that already hold it still read translated.
+const READABLE_LEVEL_KEYS = [...CRITICAL_LEVEL_KEYS, 'crit_ecmo'];
 export const GENDERS = ['Male', 'Female', 'Other'];
 
 export const NAME_MAX = 191;
@@ -217,7 +219,7 @@ export function contactE164(callingCode, nationalNumber) {
 // A place as the server takes it: { geonameId } when it was picked from the suggestions, { text } (exactly as typed) when it was typed.
 export const cityRef = (city, text) => (city && city.geonameId ? { geonameId: city.geonameId } : { text: String(text == null ? '' : text) });
 
-// The chosen Critical Level keys, in the order the person chose them, only the four approved ones, each once.
+// The chosen Critical Level keys, in the order the person chose them, only the approved ones, each once.
 export const chosenCriticalLevels = (draft) => {
   const list = Array.isArray(draft && draft.marineCare) ? draft.marineCare : [];
   return list.filter((key, i) => CRITICAL_LEVEL_KEYS.includes(key) && list.indexOf(key) === i);
@@ -295,7 +297,7 @@ export function marineFromRequest(request, t) {
   const parsed = parseMarineDescription(request && request.description);
   if (!parsed.ok || !request || !MARINE_SCOPES.includes(request.transferScope)) return null;
   const keys = String(request.careLevel || '').split(',').map((piece) => piece.trim()).filter(Boolean);
-  const levels = keys.map((key) => (CRITICAL_LEVEL_KEYS.includes(key) ? t(key) : key));
+  const levels = keys.map((key) => (READABLE_LEVEL_KEYS.includes(key) ? t(key) : key));
   const lpm = Number(request.equipOxygenLpm);
   let oxygen = null;
   if (request.equipOxygen === true) oxygen = request.equipOxygenLpm != null && Number.isFinite(lpm) && lpm > 0 ? t('equip_oxygen_lpm', { n: lpm }) : t('equip_oxygen');

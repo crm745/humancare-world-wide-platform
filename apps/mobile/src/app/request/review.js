@@ -156,7 +156,6 @@ export default function RequestReview() {
           equipOxygen: d.equipOxygen,
           // Commercial Air and Ground only, and only while Oxygen is on: the flow rate in LPM, as a number.
           ...(needsOxygenRate(d.service) && d.equipOxygen ? { equipOxygenLpm: parseOxygenLpm(d.oxygenLpm) } : {}),
-          ...(asksEquipment(d.service, 'equipCardiac') ? { equipCardiacMonitor: d.equipCardiac } : {}),
           ...(asksEquipment(d.service, 'equipVentilator') ? { equipVentilator: d.equipVentilator } : {}),
         } : {}),
         urgency: d.urgency || undefined,

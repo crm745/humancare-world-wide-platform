@@ -26,7 +26,9 @@ test('mobility: one key as before, several keys joined, anything else shown as s
 });
 
 test('equipment lists only what is true', () => {
-  assert.deepEqual(equipmentList({ equipOxygen: true, equipCardiacMonitor: false, equipVentilator: null }), ['Oxygen']);
+  assert.deepEqual(equipmentList({ equipOxygen: true, equipVentilator: null }), ['Oxygen']);
+  // the removed Cardiac monitor item is never listed, even if an older record still carries it
+  assert.deepEqual(equipmentList({ equipCardiacMonitor: true }), []);
   assert.deepEqual(equipmentList({}), []);
 });
 
@@ -162,4 +164,10 @@ test('Private Charter travel type, critical level and oxygen read as labels; any
   // An older request has no answer: nothing is invented.
   assert.equal(oxygenLabel({ oxygenRequired: null }), null);
   assert.equal(oxygenLabel({}), null);
+});
+
+test('critical levels: the new options read by name, and ECMO on older requests still does', () => {
+  assert.equal(criticalLevelLabel('home,ward,ecmo,inotropic'), 'ECMO, Ward, Inotropic, Home');
+  assert.equal(careLevelLabel('crit_icu,crit_ward,crit_inotropic,crit_home'), 'ICU, Ward, Inotropic, Home');
+  assert.equal(careLevelLabel('crit_ecmo'), 'ECMO');
 });

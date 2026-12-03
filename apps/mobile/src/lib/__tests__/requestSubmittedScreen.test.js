@@ -9,7 +9,7 @@ const A = require('../submittedAnimation');
 const read = (...p) => fs.readFileSync(path.join(__dirname, '..', '..', ...p), 'utf8').replace(/\r\n/g, '\n');
 const screen = read('app', 'request', 'submitted.js');
 const mark = read('components', 'request', 'SubmittedMark.js');
-const LANGS = ['EN', 'HI', 'MR', 'GU', 'TE', 'AR'];
+const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
 
 describe('nothing of the old celebration is left', () => {
   test('no "Thank you" wording and no handshake emoji on the screen, and its translation keys are gone', () => {

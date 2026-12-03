@@ -35,13 +35,30 @@ describe('saving and restoring', () => {
   });
 });
 
+describe('the new codes, and the languages the app no longer has', () => {
+  test.each(['DE', 'JA', 'ZH-CN'])('%s is saved and restored', async (code) => {
+    const storage = memoryStorage();
+    expect(await saveLanguage(storage, code)).toBe(true);
+    expect(storage.data[LANGUAGE_STORAGE_KEY]).toBe(code);
+    expect(await resolveInitialLanguage({ storage, getLocales: deviceIs('en-GB') })).toBe(code);
+  });
+  test.each(['MR', 'GU', 'TE'])('a saved %s preference falls back to the phone\'s language, else English, and is not rewritten', async (code) => {
+    const storage = memoryStorage({ [LANGUAGE_STORAGE_KEY]: code });
+    expect(await loadSavedLanguage(storage)).toBeNull();
+    expect(await resolveInitialLanguage({ storage, getLocales: deviceIs('hi-IN') })).toBe('HI');
+    expect(await resolveInitialLanguage({ storage, getLocales: deviceIs(`${code.toLowerCase()}-IN`) })).toBe('EN');
+    expect(await saveLanguage(storage, code)).toBe(false);
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+});
+
 describe('the language the app starts in', () => {
   test('no saved choice: the phone\'s language', async () => {
     const storage = memoryStorage();
     expect(await resolveInitialLanguage({ storage, getLocales: deviceIs('hi-IN') })).toBe('HI');
-    expect(await resolveInitialLanguage({ storage, getLocales: deviceIs('mr-IN') })).toBe('MR');
-    expect(await resolveInitialLanguage({ storage, getLocales: deviceIs('gu-IN') })).toBe('GU');
-    expect(await resolveInitialLanguage({ storage, getLocales: deviceIs('te-IN') })).toBe('TE');
+    expect(await resolveInitialLanguage({ storage, getLocales: deviceIs('de-DE') })).toBe('DE');
+    expect(await resolveInitialLanguage({ storage, getLocales: deviceIs('ja-JP') })).toBe('JA');
+    expect(await resolveInitialLanguage({ storage, getLocales: deviceIs('zh-CN') })).toBe('ZH-CN');
     expect(await resolveInitialLanguage({ storage, getLocales: deviceIs('ar-AE') })).toBe('AR');
     expect(await resolveInitialLanguage({ storage, getLocales: deviceIs('en-IN') })).toBe('EN');
   });
@@ -56,10 +73,10 @@ describe('the language the app starts in', () => {
     const empty = memoryStorage();
     await resolveInitialLanguage({ storage: empty, getLocales: deviceIs('hi-IN') });
     expect(empty.setItem).not.toHaveBeenCalled();
-    const saved = memoryStorage({ [LANGUAGE_STORAGE_KEY]: 'TE' });
+    const saved = memoryStorage({ [LANGUAGE_STORAGE_KEY]: 'JA' });
     await resolveInitialLanguage({ storage: saved, getLocales: deviceIs('hi-IN') });
     expect(saved.setItem).not.toHaveBeenCalled();
-    expect(saved.data[LANGUAGE_STORAGE_KEY]).toBe('TE');
+    expect(saved.data[LANGUAGE_STORAGE_KEY]).toBe('JA');
   });
   test('a corrupted or retired saved value falls back to the phone\'s language, and is left as it is', async () => {
     for (const bad of ['FR', '', 'hi', '{"a":1}', 'constructor', '\u0000']) {

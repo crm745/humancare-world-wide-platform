@@ -97,7 +97,7 @@ describe('B. Contact Information', () => {
     expect(screen).toContain("accessibilityLabel={`${t(value ? 'cta_change' : 'cta_add')} ${label}`}");
     expect(screen.split("t(value ? 'cta_change' : 'cta_add')").length - 1).toBe(2); // the label and the visible text
     expect(i18n.EN.cta_add).toBe('Add');
-    for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) {
+    for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
       expect(i18n[lang].cta_add).toBeTruthy();
       expect(i18n[lang].cta_add).not.toBe(i18n.EN.cta_add);
       expect(i18n[lang].cta_add).not.toBe(i18n[lang].cta_change);
@@ -186,8 +186,9 @@ describe('translations', () => {
     expect(i18n.EN.pd_account_label).toBe('Patient account');
   });
   test('every language except English is actually translated for the new labels', () => {
-    for (const lang of ['HI', 'MR', 'GU', 'TE', 'AR']) {
+    for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
       for (const key of ['pd_section_verify', 'pd_section_account', 'pd_email_verification', 'pd_account_verification', 'pd_email_pending_note', 'pd_account_type', 'pd_patient', 'pd_member_since']) {
+        if (lang === 'DE' && key === 'pd_patient') continue; // "Patient" is also the German word
         expect(i18n[lang][key]).not.toBe(i18n.EN[key]);
       }
     }
