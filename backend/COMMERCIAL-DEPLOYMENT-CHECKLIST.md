@@ -25,7 +25,10 @@ What the code does today:
   duplicate-content rules are unchanged; it is recorded as the SYSTEM (audit `actorType: "system"`, `source: "document_auto_share"`), under the
   designated Admin account named by its own `ADMIN_ID` setting (re-verified on every run), never as an ordinary Admin-authorized share.
   **Turning it on is still a separate decision from completing this checklist**: it answers "how", it does not itself constitute the "decision
-  recorded" checkbox above, and Wheelchair has no equivalent yet.
+  recorded" checkbox above.
+- An equivalent, fully INDEPENDENT mechanism exists for Commercial Wheelchair only: `BITRIX_COMMERCIAL_WHEELCHAIR_DOCUMENT_AUTO_SHARE_ENABLED` /
+  `BITRIX_COMMERCIAL_WHEELCHAIR_DOCUMENT_AUTO_SHARE_ADMIN_ID`. Same rules as above, hard-scoped to `commercialair_wheelchair`; each mechanism's switch
+  and Admin are separate, so one being off never affects the other. See "Wheelchair document auto-share activation" below.
 - A manual Admin API route exists (`POST /admin/requests/:id/documents/:docId/share`; for Commercial, `:docId` is the Case document id). It needs `BITRIX_COMMERCIAL_DOCUMENTS_ENABLED=true`.
 - **The Admin Portal has no screen for sharing Commercial documents.**
 
@@ -80,6 +83,8 @@ Names only. Real values go in the deployment secret store or the server's enviro
 | `BITRIX_COMMERCIAL_STAGE_SYNC_ENABLED` | Processing of inbound Deal events and the reconciliation sweep |
 | `BITRIX_COMMERCIAL_QUOTATION_ENABLED` | Quotation processing |
 | `BITRIX_COMMERCIAL_STRETCHER_DOCUMENT_AUTO_SHARE_ENABLED` (needs `BITRIX_COMMERCIAL_STRETCHER_DOCUMENT_AUTO_SHARE_ADMIN_ID` too) | Automatic Stretcher-only document sharing in production (see section 1); a SEPARATE switch from `DOCUMENT_AUTO_SHARE` |
+| `BITRIX_COMMERCIAL_WHEELCHAIR_DOCUMENT_AUTO_SHARE_ENABLED` | Wheelchair Medical Report auto-sharing only. It does NOT enable Deal creation (that is `BITRIX_COMMERCIAL_WHEELCHAIR_DEAL_ENABLED`) |
+| `BITRIX_COMMERCIAL_WHEELCHAIR_DOCUMENT_AUTO_SHARE_ADMIN_ID` | The designated Admin the automatic Wheelchair sharing acts under (a number, not a switch; required together with the switch above) |
 
 - [ ] The backlog has been reviewed before a Deal switch is turned on. Commercial Deal events are recorded when a request is saved even while the switch is off, and the waiting ones are sent afterwards.
 - [ ] Automatic quotation detection is planned with **both** `STAGE_SYNC` and `QUOTATION` on: detection happens while inbound Deal events are processed.
@@ -88,6 +93,19 @@ Names only. Real values go in the deployment secret store or the server's enviro
   `created_at` is on/after this exact UTC instant (`YYYY-MM-DDTHH:mm:ss.sssZ`). Missing or invalid FAILS CLOSED (no new Stretcher Deal is created);
   an already-ambiguous event is still looked up/reconciled regardless. Do not set it until the business owner has confirmed the exact activation
   time, and confirm every request that must stay untouched has an earlier `created_at`.
+
+### Wheelchair document auto-share activation
+
+Both switches default to off. Wheelchair Deal creation and Wheelchair document auto-sharing are SEPARATE: turning on one never turns on the other.
+
+- [ ] An actual Bitrix24 Deal link with a Deal ID already exists for the request (sharing only ever considers such requests; with Wheelchair Deal creation off there are none to share).
+- [ ] `BITRIX_COMMERCIAL_DOCUMENTS_ENABLED=true` (shared with Stretcher: turning it on affects both), `BITRIX_SYNC_ENABLED=true` and `BITRIX_DEAL_PROFILE=actual`.
+- [ ] `BITRIX_PRODUCTION_DATA_ENABLED=true` (with `NODE_ENV=production` and a non-development database); without it only `E2E-TEST` records are processed.
+- [ ] The designated Admin exists, has role `admin` and status `active`, and is neither disabled nor locked (checked read-only; it is re-checked on every sweep).
+- [ ] The backlog of eligible, unshared Wheelchair Medical Reports (clean scan, patient upload, open Case with an actual Deal) has been inspected BEFORE activation. There is no activation cutoff: the first sweeps share every such report, up to 20 per 30-second pass.
+- [ ] A staging test with a synthetic (`E2E-TEST`) Wheelchair request passed: one clean report shared once, a revoked share not recreated, Stretcher unaffected.
+- [ ] Only then set the two Wheelchair variables above (approval required).
+- **Rollback:** set `BITRIX_COMMERCIAL_WHEELCHAIR_DOCUMENT_AUTO_SHARE_ENABLED` to anything other than `true` and restart only the relevant worker, after approval. Shares already created stay; revoke them through the Admin route if needed.
 
 ### Quotation configuration
 

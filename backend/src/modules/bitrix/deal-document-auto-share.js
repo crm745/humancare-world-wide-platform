@@ -248,6 +248,49 @@ async function sweepCommercialStretcherAutoShare(overrides = {}) {
   }
 }
 
+// ---- PRODUCTION Commercial Wheelchair auto-share (a SEPARATE mechanism, independent of the Stretcher one above) -----------------
+// Same design as the Stretcher mechanism: its OWN switch and OWN designated Admin, hard-scoped to ONE serviceKey, never reading the development-only or the
+// Stretcher settings, sharing only through authorizeShare(automation: true). Switching either one off never affects the other.
+const WHEELCHAIR_SERVICE_KEY = 'commercialair_wheelchair';
+const PRODUCTION_WHEELCHAIR_SWITCH = 'BITRIX_COMMERCIAL_WHEELCHAIR_DOCUMENT_AUTO_SHARE_ENABLED';
+const PRODUCTION_WHEELCHAIR_ADMIN_ID = 'BITRIX_COMMERCIAL_WHEELCHAIR_DOCUMENT_AUTO_SHARE_ADMIN_ID';
+
+/** { settings: { adminId } } or { problem }: its own switch (exactly "true", OFF by default) and its own Admin id; no NODE_ENV or database check. */
+function readProductionWheelchairSettings(env = process.env) {
+  if (env[PRODUCTION_WHEELCHAIR_SWITCH] !== 'true') return { problem: 'switch_off' };
+  const adminText = env[PRODUCTION_WHEELCHAIR_ADMIN_ID];
+  if (typeof adminText !== 'string' || !/^[1-9]\d{0,9}$/.test(adminText)) return { problem: 'admin_id_missing_or_invalid' };
+  return { settings: { adminId: Number(adminText) } };
+}
+
+// -> { ok: true, adminId } | { ok: false, code }. Every call: the switch, the existing Commercial documents capability and the designated Admin.
+async function productionWheelchairGate(ctx) {
+  const { settings, problem } = readProductionWheelchairSettings(ctx.env);
+  if (problem) return { ok: false, code: problem };
+  if (!serviceCapabilityStatus(WHEELCHAIR_SERVICE_KEY, 'documents_share', ctx.env).allowed) return { ok: false, code: 'documents_share_switched_off' };
+  const blocked = await adminProblem(ctx, settings.adminId);
+  if (blocked) return { ok: false, code: blocked };
+  return { ok: true, adminId: settings.adminId };
+}
+
+/** The production Commercial Wheelchair sweep: commercialCandidates narrowed to commercialair_wheelchair only, then the SAME authorizeShare (automation: true). */
+async function sweepCommercialWheelchairAutoShare(overrides = {}) {
+  const ctx = buildContext(overrides);
+  try {
+    const open = await productionWheelchairGate(ctx);
+    if (!open.ok) return { outcome: 'disabled', code: open.code, results: [] };
+    const candidates = await commercialCandidates(ctx, {
+      requestIds: overrides.requestIds, limit: overrides.limit || SWEEP_LIMIT, services: [WHEELCHAIR_SERVICE_KEY],
+    });
+    const results = [];
+    for (const document of candidates) results.push(await shareOne(ctx, open.adminId, { requestId: document.serviceRequestId, documentId: document.id }));
+    return { outcome: 'done', results };
+  } catch (err) {
+    ctx.log.error(`[document-auto-share] commercial-wheelchair-production sweep: ${codeOf(err)}`);
+    return { outcome: 'error', code: codeOf(err), results: [] };
+  }
+}
+
 // The hooks used by the scan and the approval: best-effort, silent while the switch is off, and they can never throw.
 const afterScanClean = (documentId, overrides) => autoShareDocument(documentId, overrides).catch(() => ({ outcome: 'error' }));
 const afterRequestApproved = (requestId, overrides) => autoShareRequest(requestId, overrides).catch(() => ({ outcome: 'error', results: [] }));
@@ -255,4 +298,5 @@ const afterRequestApproved = (requestId, overrides) => autoShareRequest(requestI
 module.exports = {
   readSettings, adminProblem, gate, autoShareDocument, autoShareRequest, sweep, afterScanClean, afterRequestApproved, REQUIRED_DATABASES, SWEEP_LIMIT,
   STRETCHER_SERVICE_KEY, PRODUCTION_STRETCHER_SWITCH, PRODUCTION_STRETCHER_ADMIN_ID, readProductionStretcherSettings, productionStretcherGate, sweepCommercialStretcherAutoShare,
+  WHEELCHAIR_SERVICE_KEY, PRODUCTION_WHEELCHAIR_SWITCH, PRODUCTION_WHEELCHAIR_ADMIN_ID, readProductionWheelchairSettings, productionWheelchairGate, sweepCommercialWheelchairAutoShare,
 };
