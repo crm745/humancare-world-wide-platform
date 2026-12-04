@@ -618,6 +618,9 @@ async function getReviewRequest(requestId) {
   const id = numericId(requestId, 'The request');
   const request = await prisma.serviceRequest.findFirst({
     where: { id, reviewStatus: { not: null } },
+    // Cardiac Monitor is a retired form item that the client leaves out everywhere (src/db/prisma.js). Admin staff still need the value an
+    // older request holds, so this one query opts back in. No other query does, and no new request can set it.
+    omit: { equipCardiacMonitor: false },
     include: {
       user: { select: { id: true, name: true, email: true, mobile: true } },
       requestDocuments: { select: ADMIN_DOCUMENT_SELECT, orderBy: { id: 'asc' } },

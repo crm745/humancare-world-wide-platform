@@ -27,8 +27,10 @@ test('mobility: one key as before, several keys joined, anything else shown as s
 
 test('equipment lists only what is true', () => {
   assert.deepEqual(equipmentList({ equipOxygen: true, equipVentilator: null }), ['Oxygen']);
-  // the removed Cardiac monitor item is never listed, even if an older record still carries it
-  assert.deepEqual(equipmentList({ equipCardiacMonitor: true }), []);
+  // the retired Cardiac Monitor item is listed for an older request, and only for an exact true
+  assert.deepEqual(equipmentList({ equipCardiacMonitor: true }), ['Cardiac Monitor']);
+  assert.deepEqual(equipmentList({ equipOxygen: true, equipCardiacMonitor: true, equipVentilator: true }), ['Oxygen', 'Ventilator', 'Cardiac Monitor']);
+  for (const value of [false, null, undefined, 'true', 1, 'yes']) assert.deepEqual(equipmentList({ equipCardiacMonitor: value }), []);
   assert.deepEqual(equipmentList({}), []);
 });
 

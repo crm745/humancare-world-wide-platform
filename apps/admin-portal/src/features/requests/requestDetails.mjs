@@ -82,6 +82,8 @@ export function equipmentList(request) {
   const list = [];
   if (request.equipOxygen === true) list.push('Oxygen');
   if (request.equipVentilator === true) list.push('Ventilator');
+  // Retired item: no new request can carry it, but admins still see what an older request recorded (only an exact true).
+  if (request.equipCardiacMonitor === true) list.push('Cardiac Monitor');
   return list;
 }
 

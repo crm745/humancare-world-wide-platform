@@ -105,7 +105,7 @@ test.describe('details page content', () => {
     await expect(info).toContainText('Urgent (24h)');
     await expect(info).toContainText('Bedridden');
     await expect(info).toContainText('Oxygen');
-    await expect(info).not.toContainText('Cardiac monitor'); // removed item: not shown even when an older record carries it
+    await expect(info).toContainText('Cardiac Monitor'); // retired item: an older record that carries it still shows it to admins
     await expect(info).not.toContainText('Ventilator');
     await expect(info).toContainText('Needs an ICU transfer.');
     await expect(info).toContainText('2099'); // the preferred date, as that calendar day
