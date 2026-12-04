@@ -324,7 +324,7 @@ describe('P2: external links and toast duration', () => {
     const raw = files.filter((f) => /Linking\.openURL\(/.test(read(f)));
     expect(raw).toEqual(['components/request/CityField.js']); // (that one already has its own .catch)
     for (const file of ['app/help-support.js', 'app/request-details.js', 'app/request/submitted.js', 'components/sos/SosModal.js', 'components/RecaptchaNotice.js']) expect({ file, uses: read(file).includes('useOpenLink()') }).toEqual({ file, uses: true });
-    expect(read('lib/useOpenLink.js')).toContain("toast(t('link_open_failed'))");
+    expect(read('lib/useOpenLink.js')).toContain("toast(failureMessage || t('link_open_failed'))");
   });
   test('a toast stays long enough to read: 2.2 s for a short message, up to 7 s for a long one', () => {
     expect(toastDuration('Saved.')).toBe(TOAST_MIN_MS);

@@ -113,7 +113,7 @@ export default function Login() {
           source={LOGO} accessible accessibilityLabel={t('gs_logo_label')} resizeMode="contain"
           style={{ width: LOGO_W, height: LOGO_W / LOGO_RATIO, alignSelf: 'center', marginBottom: 14 }}
         />
-        <Heading className="text-center text-[29.5px]">{t('login_title_back')}</Heading>
+        <Heading className="text-center text-[29.5px]">{t('login_title')}</Heading>
         <Text className="mb-6 mt-2.5 text-center text-[16.5px] text-muted">{t('login_sub_back')}</Text>
         <ModeToggle mode={mode} onChange={switchTo} t={t} />
 

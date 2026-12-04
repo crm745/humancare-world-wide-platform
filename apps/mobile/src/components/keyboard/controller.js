@@ -41,6 +41,7 @@ export const KeyboardEvents = real ? real.KeyboardEvents : FallbackEvents;
 // The ONE keyboard listener of the app (see keyboardStore.js).
 export const keyboardStore = createKeyboardStore(KeyboardEvents, () => Dimensions.get('screen').height);
 export const useKeyboardState = () => useSyncExternalStore(keyboardStore.subscribe, keyboardStore.get, keyboardStore.get);
+export const useKeyboardHidden = () => useSyncExternalStore(keyboardStore.subscribe, keyboardStore.isHidden, keyboardStore.isHidden);
 
 const PassThrough = ({ children }) => children;
 
@@ -113,7 +114,8 @@ const FallbackSticky = ({ offset, enabled, onLayout, style, children, ...props }
     if (!keyboardStore.get().open && ref.current && ref.current.measureInWindow) ref.current.measureInWindow((_x, y, _w, h) => { setBase(y + h); });
   };
   return (
-    <View ref={ref} {...props} onLayout={handleLayout} style={[style, shift > 0 ? { transform: [{ translateY: -shift }] } : null]}>
+    // The transform is always written, also as 0: a transform that is only taken out of a style can stay on the view on Android, leaving the bar up.
+    <View ref={ref} {...props} onLayout={handleLayout} style={[style, { transform: [{ translateY: shift > 0 ? -shift : 0 }] }]}>
       {children}
     </View>
   );

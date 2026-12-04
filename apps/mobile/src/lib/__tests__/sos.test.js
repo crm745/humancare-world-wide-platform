@@ -206,10 +206,10 @@ describe('the same flow as the Home banner', () => {
     expect(bar).toContain("t('sos_title')");
     expect(bar).toContain("t('sos_sub')");
   });
-  test('the modal dials the same number, after the same question and two buttons', () => {
-    expect(modal).toContain('open(emergencyUrl(EMERGENCY_TEL))'); // (useOpenLink: Linking.openURL, with a message if the phone cannot dial)
-    expect(modal).toContain("import { EMERGENCY_DISPLAY, EMERGENCY_TEL } from '../../data/mock';");
-    expect(modal).toContain('onClose(); open(');
+  test('the dialog dials through the one link opener (a message if the phone cannot), with no number of its own', () => {
+    expect(modal).toContain('act(emergencyUrl(line.tel), line)');
+    expect(modal).toContain("import { SOS_HELPLINES } from '../../data/mock';");
+    expect(modal).not.toMatch(/\+91|\+968|9699999065|92402959/);
     expect(S.emergencyUrl('+919699999065')).toBe('tel:+919699999065');
   });
   test('Services has no red banner of its own any more; Home keeps it', () => {
@@ -245,26 +245,30 @@ describe('the same flow as the Home banner', () => {
 });
 
 describe('the words', () => {
-  const t = (lang, key, values) => translate(i18n, lang, key, values);
-  test('the label and the confirmation exist in all six languages; the English wording is the one that was hard-coded', () => {
-    for (const key of ['sos_fab_a11y', 'sos_modal_title', 'sos_modal_body', 'sos_modal_cancel', 'sos_modal_call']) {
+  const KEYS = ['sos_fab_a11y', 'sos_help_title', 'sos_help_sub', 'sos_modal_cancel', 'sos_call_a11y', 'sos_whatsapp_a11y', 'sos_open_failed', 'sub_call_btn', 'country_india', 'country_oman'];
+  test('every word of the button and the dialog exists in all six languages', () => {
+    for (const key of KEYS) {
       for (const lang of Object.keys(i18n)) expect(typeof i18n[lang][key]).toBe('string');
     }
-    expect(i18n.EN.sos_fab_a11y).toBe('SOS emergency assistance, call our 24/7 team');
-    expect(i18n.EN.sos_modal_title).toBe('Call Emergency Assistance?');
+    expect(i18n.EN.sos_help_title).toBe('Emergency Help');
+    expect(i18n.EN.sos_help_sub).toBe('Our team is available 24/7.');
     expect(i18n.EN.sos_modal_cancel).toBe('Cancel');
-    expect(i18n.EN.sos_modal_call).toBe('Call Now');
-    expect(t('EN', 'sos_modal_body', { number: '+91 96999 99065' })).toBe('This will immediately call our 24/7 emergency line at +91 96999 99065.');
+    expect(i18n.EN.sub_call_btn).toBe('Call');
   });
-  test('the body keeps its {{number}} place in every language, so the number can be set in bold', () => {
-    for (const lang of Object.keys(i18n)) expect(i18n[lang].sos_modal_body).toContain('{{number}}');
+  test('the screen reader labels and the failure message carry the number', () => {
+    const values = { country: 'India', number: '+91 96999 99065' };
+    expect(translate(i18n, 'EN', 'sos_call_a11y', values)).toBe('Call India, +91 96999 99065');
+    expect(translate(i18n, 'EN', 'sos_whatsapp_a11y', { country: 'Oman', number: '+968 9240 2959' })).toBe('WhatsApp Oman, +968 9240 2959');
+    for (const lang of Object.keys(i18n)) expect(translate(i18n, lang, 'sos_open_failed', { number: 'N1' })).toContain('N1');
+  });
+  test('the old question and its "Call Now" are gone', () => {
     for (const lang of Object.keys(i18n)) {
-      const text = t(lang, 'sos_modal_body', { number: 'N1' });
-      expect(text.split('N1')).toHaveLength(2);
+      for (const key of ['sos_modal_title', 'sos_modal_body', 'sos_modal_call']) expect(i18n[lang][key]).toBeUndefined();
     }
   });
-  test('the modal has no hard-coded English left', () => {
+  test('the dialog has no hard-coded English except the WhatsApp name', () => {
     const modal = read('../../components/sos/SosModal.js');
-    for (const text of ['Call Emergency Assistance?', '"Cancel"', '"Call Now"', 'This will immediately call']) expect(modal).not.toContain(text);
+    for (const text of ['Emergency Help', 'Our team is available', '"Cancel"', "'Cancel'", 'label="Call"', "'India'", "'Oman'"]) expect(modal).not.toContain(text);
+    expect(modal).toContain("const WHATSAPP = 'WhatsApp';");
   });
 });

@@ -259,3 +259,69 @@ describe('THE BUG: the popup came back and ran the whole app (Getting Started) w
     ['lib/authGuard.js', 'components/AuthGate.js', 'components/OtpScreen.js', 'lib/session.js'].forEach((f) => expect(read(f)).not.toMatch(/googleCallback|googleLogin|googleWebFlow/));
   });
 });
+
+describe('an answer that does not match what is waiting never starts the app in the popup', () => {
+  // runs lib/googleCallback.web.js against a fake popup window
+  function openPopup({ hash, pending, now = Date.now() }) {
+    const stored = new Map(pending ? [[flow.PENDING_KEY, JSON.stringify(pending)]] : []);
+    const posted = [];
+    const window = {
+      location: { hash, pathname: '/', search: '' },
+      localStorage: { getItem: (k) => (stored.has(k) ? stored.get(k) : null), setItem: (k, v) => stored.set(k, v) },
+      history: { replaceState: jest.fn() },
+      close: jest.fn(),
+    };
+    const channels = [];
+    class BroadcastChannel { constructor() { channels.push(this); } postMessage(m) { posted.push(m); } close() { this.closed = true; } }
+    const source = read('lib/googleCallback.web.js').replace(/^import .*$/m, '').replace('export const', 'const');
+    const names = ['CHANNEL_NAME', 'PENDING_KEY', 'RESULT_KEY', 'isOurCallback', 'parseCallbackHash'];
+    const run = new Function('window', 'BroadcastChannel', ...names, `${source}\nreturn googleCallback;`);
+    const googleCallback = run(window, BroadcastChannel, ...names.map((n) => flow[n]));
+    return { googleCallback, window, stored, posted, channels, now };
+  }
+  const HASH = '#state=S1&id_token=abc.def.ghi';
+
+  test('unmatched: closes once the window waiting for this very state says it has the answer, and not for any other', () => {
+    const p = openPopup({ hash: HASH, pending: null });
+    p.channels[0].onmessage({ data: { accepted: 'OTHER' } });
+    expect(p.window.close).not.toHaveBeenCalled();
+    p.channels[0].onmessage({ data: { accepted: 'S1' } });
+    expect(p.window.close).toHaveBeenCalledTimes(1);
+    expect(p.channels[0].closed).toBe(true);
+  });
+  test('the waiting window answers only for its own state, and removes only its own note', () => {
+    const web = read('lib/googleAuth.web.js');
+    expect(web).toContain('channel?.postMessage({ accepted: state });');
+    expect(web.indexOf('if (outcome.ignore) return;')).toBeLessThan(web.indexOf('channel?.postMessage('));
+    expect(web).toContain("?.state === state) window.localStorage.removeItem(PENDING_KEY);");
+  });
+
+  test('matched: handed over through storage and the channel, and the window closes', () => {
+    const p = openPopup({ hash: HASH, pending: { state: 'S1', nonce: 'N1', at: Date.now() } });
+    expect(p.googleCallback.matched).toBe(true);
+    expect(p.stored.has(flow.RESULT_KEY)).toBe(true);
+    expect(p.posted).toHaveLength(1);
+    expect(p.window.close).toHaveBeenCalled();
+  });
+  test.each([
+    ['nothing is waiting (the attempt ran out of time)', null],
+    ['another attempt replaced it', { state: 'S2', nonce: 'N2', at: Date.now() }],
+    ['it is stale', { state: 'S1', nonce: 'N1', at: Date.now() - flow.PENDING_MAX_AGE_MS - 1000 }],
+  ])('%s: still not the app; no token is stored; the address is cleared', (_name, pending) => {
+    const p = openPopup({ hash: HASH, pending });
+    expect(p.googleCallback).toMatchObject({ state: 'S1', matched: false }); // truthy: _layout shows the note, not the app
+    expect(p.stored.has(flow.RESULT_KEY)).toBe(false);
+    expect(p.window.history.replaceState).toHaveBeenCalled();
+    expect(p.posted).toHaveLength(1); // a window still waiting for S1 checks state and nonce itself
+    expect(p.window.close).not.toHaveBeenCalled();
+  });
+  test('an ordinary address is not touched', () => {
+    const p = openPopup({ hash: '#section', pending: null });
+    expect(p.googleCallback).toBe(null);
+    expect(p.window.history.replaceState).not.toHaveBeenCalled();
+    expect(p.posted).toHaveLength(0);
+  });
+  test('the note removes the boot picture', () => {
+    expect(read('components/GoogleCallbackScreen.js')).toContain('useEffect(() => { hideBootSplash(); }, []);');
+  });
+});

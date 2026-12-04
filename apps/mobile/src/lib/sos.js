@@ -1,7 +1,7 @@
 // The floating SOS button's rules. Pure (no React, no native modules), so they can be unit-tested.
 //
-// What the button does is not decided here: it opens the same "Call Emergency Assistance?" confirmation as the red SOS
-// banner on Home (components/sos/SosModal.js), which dials the same 24/7 line. This file only says WHERE the button
+// What the button does is not decided here: it opens the same "Emergency Help" dialog as the red SOS
+// banner on Home (components/sos/SosModal.js). This file says WHERE the button
 // shows and WHERE it sits.
 export const FAB_CORE = 56; // the red circle (the only tappable part)
 export const FAB_RIGHT = 16; // the core's distance from the right edge
@@ -75,8 +75,9 @@ export function scrollPadFor({ ownPad = 0, visible = false, clearance = 0, items
   return Math.max(own, clearance);
 }
 
-// The number the confirmation dials: the app's one 24/7 emergency line (data/mock.js EMERGENCY_TEL).
+// What the SOS dialog opens for a helpline (data/mock.js SOS_HELPLINES): the phone's dialler, or a WhatsApp chat with nothing pre-written.
 export const emergencyUrl = (tel) => `tel:${tel}`;
+export const whatsappUrl = (number) => `https://wa.me/${number}`;
 
 // ---- the pulse -----------------------------------------------------------------------------------------------------
 export const PULSE = Object.freeze({ runs: 3, duration: 1800, rest: 500, scaleFrom: 0.86, scaleTo: 1.2, opacityFrom: 0.6, opacityTo: 0 });

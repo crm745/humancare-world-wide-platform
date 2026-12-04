@@ -187,6 +187,11 @@ export const COUNTRY_NAMES = [...new Set(COUNTRY_CODES.map((code) => COUNTRY_NAM
 // 24/7 emergency line used by the Home SOS button and Help & Support "Call Alarm Desk".
 export const EMERGENCY_TEL = '+919699999065';
 export const EMERGENCY_DISPLAY = '+91 96999 99065';
+// The helplines of the SOS dialog (components/sos/SosModal.js), in the order shown. `whatsapp` is the number as wa.me takes it.
+export const SOS_HELPLINES = [
+  { iso: 'IN', label: 'country_india', display: EMERGENCY_DISPLAY, tel: EMERGENCY_TEL, whatsapp: '919699999065' },
+  { iso: 'OM', label: 'country_oman', display: '+968 9240 2959', tel: '+96892402959', whatsapp: '96892402959' },
+];
 export const OPS_EMAIL = 'ops@humancareworldwide.com';
 
 
