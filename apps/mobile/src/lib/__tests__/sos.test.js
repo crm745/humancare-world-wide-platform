@@ -209,7 +209,7 @@ describe('the same flow as the Home banner', () => {
   test('the dialog dials through the one link opener (a message if the phone cannot), with no number of its own', () => {
     expect(modal).toContain('act(emergencyUrl(line.tel), line)');
     expect(modal).toContain("import { SOS_HELPLINES } from '../../data/mock';");
-    expect(modal).not.toMatch(/\+91|\+968|9699999065|92402959/);
+    expect(modal).not.toMatch(/\+91|\+971|9699999065|585787878/);
     expect(S.emergencyUrl('+919699999065')).toBe('tel:+919699999065');
   });
   test('Services has no red banner of its own any more; Home keeps it', () => {
@@ -258,7 +258,7 @@ describe('the words', () => {
   test('the screen reader labels and the failure message carry the number', () => {
     const values = { country: 'India', number: '+91 96999 99065' };
     expect(translate(i18n, 'EN', 'sos_call_a11y', values)).toBe('Call India, +91 96999 99065');
-    expect(translate(i18n, 'EN', 'sos_whatsapp_a11y', { country: 'Oman', number: '+968 9240 2959' })).toBe('WhatsApp Oman, +968 9240 2959');
+    expect(translate(i18n, 'EN', 'sos_whatsapp_a11y', { country: 'UAE', number: '+971 585 787878' })).toBe('WhatsApp UAE, +971 585 787878');
     for (const lang of Object.keys(i18n)) expect(translate(i18n, lang, 'sos_open_failed', { number: 'N1' })).toContain('N1');
   });
   test('the old question and its "Call Now" are gone', () => {
@@ -268,7 +268,7 @@ describe('the words', () => {
   });
   test('the dialog has no hard-coded English except the WhatsApp name', () => {
     const modal = read('../../components/sos/SosModal.js');
-    for (const text of ['Emergency Help', 'Our team is available', '"Cancel"', "'Cancel'", 'label="Call"', "'India'", "'Oman'"]) expect(modal).not.toContain(text);
+    for (const text of ['Emergency Help', 'Our team is available', '"Cancel"', "'Cancel'", 'label="Call"', "'India'", "'UAE'"]) expect(modal).not.toContain(text);
     expect(modal).toContain("const WHATSAPP = 'WhatsApp';");
   });
 });

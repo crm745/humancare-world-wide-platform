@@ -190,7 +190,7 @@ export const EMERGENCY_DISPLAY = '+91 96999 99065';
 // The helplines of the SOS dialog (components/sos/SosModal.js), in the order shown. `whatsapp` is the number as wa.me takes it.
 export const SOS_HELPLINES = [
   { iso: 'IN', label: 'country_india', display: EMERGENCY_DISPLAY, tel: EMERGENCY_TEL, whatsapp: '919699999065' },
-  { iso: 'OM', label: 'country_oman', display: '+968 9240 2959', tel: '+96892402959', whatsapp: '96892402959' },
+  { iso: 'AE', label: 'country_uae_global', display: '+971 585 787878', tel: '+971585787878', whatsapp: '971585787878' },
 ];
 export const OPS_EMAIL = 'ops@humancareworldwide.com';
 

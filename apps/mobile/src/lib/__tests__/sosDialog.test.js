@@ -11,16 +11,16 @@ const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8').split('\r\n')
 const dialog = read('components/sos/SosModal.js');
 
 describe('the two helplines, from one list', () => {
-  test('India (the existing constant) and then Oman', () => {
+  test('India (the existing constant) and then the UAE', () => {
     expect(SOS_HELPLINES).toEqual([
       { iso: 'IN', label: 'country_india', display: '+91 96999 99065', tel: '+919699999065', whatsapp: '919699999065' },
-      { iso: 'OM', label: 'country_oman', display: '+968 9240 2959', tel: '+96892402959', whatsapp: '96892402959' },
+      { iso: 'AE', label: 'country_uae_global', display: '+971 585 787878', tel: '+971585787878', whatsapp: '971585787878' },
     ]);
     expect([SOS_HELPLINES[0].display, SOS_HELPLINES[0].tel]).toEqual([EMERGENCY_DISPLAY, EMERGENCY_TEL]);
   });
   test('each Call and each WhatsApp opens its own address, with no message written in advance', () => {
-    expect(SOS_HELPLINES.map((line) => emergencyUrl(line.tel))).toEqual(['tel:+919699999065', 'tel:+96892402959']);
-    expect(SOS_HELPLINES.map((line) => whatsappUrl(line.whatsapp))).toEqual(['https://wa.me/919699999065', 'https://wa.me/96892402959']);
+    expect(SOS_HELPLINES.map((line) => emergencyUrl(line.tel))).toEqual(['tel:+919699999065', 'tel:+971585787878']);
+    expect(SOS_HELPLINES.map((line) => whatsappUrl(line.whatsapp))).toEqual(['https://wa.me/919699999065', 'https://wa.me/971585787878']);
   });
   test('every line gets both buttons', () => {
     expect(dialog).toContain('{SOS_HELPLINES.map((line, index) => {');
@@ -43,7 +43,7 @@ describe('opening and closing', () => {
   test('after a link is opened, or could not be, the dialog closes; the message then carries the number', async () => {
     expect(dialog).toContain("const act = (url, line) => open(url, t('sos_open_failed', { number: ltr(line.display) })).then(onClose);");
     const onError = jest.fn();
-    await expect(openLink('tel:+96892402959', { open: () => Promise.reject(new Error('no dialler')), onError })).resolves.toBe(false);
+    await expect(openLink('tel:+971585787878', { open: () => Promise.reject(new Error('no dialler')), onError })).resolves.toBe(false);
     expect(onError).toHaveBeenCalledTimes(1);
   });
   test('the old Call / Cancel pop-up is not used anywhere', () => {

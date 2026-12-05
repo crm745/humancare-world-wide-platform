@@ -20,6 +20,14 @@ const SHAPES = {
       <Rect width="9" height="20" fill="#C8102E" />
     </>
   ),
+  AE: (
+    <>
+      <Rect width="28" height="20" fill="#FFFFFF" />
+      <Rect x="7" width="21" height="6.67" fill="#00732F" />
+      <Rect x="7" y="13.33" width="21" height="6.67" fill="#000000" />
+      <Rect width="7" height="20" fill="#FF0000" />
+    </>
+  ),
 };
 
 export function HelplineFlag({ iso }) {
