@@ -78,7 +78,6 @@ function WebDateField({ label, required, value, onChange, error, past }) {
   return (
     <View>
       <FieldLabel required={required}>{label}</FieldLabel>
-      {/* eslint-disable-next-line react/no-unknown-property -- plain DOM <input>, web-only branch */}
       <input
         type="date"
         required={required}

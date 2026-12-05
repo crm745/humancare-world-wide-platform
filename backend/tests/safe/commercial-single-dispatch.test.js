@@ -74,10 +74,12 @@ function makeDb() {
       if (sql.includes('WHERE id <>')) return [{ c: BigInt([...events.values()].filter((e) => e.id !== values[0] && (e.status !== 'pending' || e.attempts > 0)).length) }];
       throw new Error(`unexpected statement: ${sql.slice(0, 90)}`);
     }),
-    // The scoped Commercial candidate statement: [event, entity, status, serviceKey, manualReview%, profile, synthetic%, productionData, marker%, productionData, runName, caseId, eventId, limit]
+    // The scoped Commercial candidate statement: [event, entity, status, serviceKey, manualReview%, profile, synthetic%, productionData, marker%, productionData,
+    // runName, enforceCutoff, cutoff, cutoff, caseId, eventId, limit]. productionData is always 0 in this suite (DATABASE_URL is humancare_dev), so enforceCutoff
+    // is always 0 too: the cutoff clause is bound but inert here. The cutoff itself is exercised end to end in commercial-deal-worker.test.js.
     $queryRawUnsafe: jest.fn(async (sql, ...v) => {
       queries.push(flat(sql));
-      const [, , status, serviceKey, , profile, , productionData, , , runName, caseId, eventId] = v;
+      const [, , status, serviceKey, , profile, , productionData, , , runName, , , , caseId, eventId] = v;
       return [...events.values()].filter((e) => e.status === status && (!e.next_attempt_at || e.next_attempt_at.getTime() <= clock.t) && e.service_key === serviceKey && e.profile === profile && e.case_id === caseId && e.id === eventId
         && (status === 'ambiguous' || productionData === 1 || e.patient_name.startsWith('E2E-TEST'))
         && (productionData === 1 || e.patient_name === runName)
@@ -374,7 +376,7 @@ describe('a scoped pass serves one service', () => {
     await store.findCandidateIds(fake, 'pending', 5, { caseIds: [61], eventIds: [61] }, 'actual', S);
     const [sql, ...params] = fake.$queryRawUnsafe.mock.calls[0];
     expect(flat(sql)).toContain('AND o.case_id IN (?) AND o.id IN (?) ORDER BY o.id');
-    expect(params).toEqual(['bitrix.deal.create', 'case', 'pending', S, 'manual_review_required%', 'actual', 'ZZ-SYNTHETIC%', 0, 'E2E-TEST%', 0, null, 61, 61, 5]);
+    expect(params).toEqual(['bitrix.deal.create', 'case', 'pending', S, 'manual_review_required%', 'actual', 'ZZ-SYNTHETIC%', 0, 'E2E-TEST%', 0, null, 0, null, null, 61, 61, 5]);
   });
 });
 

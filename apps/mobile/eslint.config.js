@@ -14,6 +14,16 @@ const { jsExtensions } = require('eslint-config-expo/flat/utils/extensions.js');
 // Listing .ts here would make the import rules try to parse the TypeScript sources inside packages (expo-router, expo-file-system ...).
 const extensions = ['.android', '.ios', '.web', '.native', ''].flatMap((platform) => jsExtensions.map((ext) => platform + ext));
 
+// Globals for the Jest unit tests (src/lib/__tests__, run in the node test environment).
+const testGlobals = Object.fromEntries(
+  [
+    // Jest
+    'describe', 'it', 'test', 'expect', 'jest', 'beforeAll', 'beforeEach', 'afterAll', 'afterEach',
+    // Node (CommonJS)
+    '__dirname', '__filename',
+  ].map((name) => [name, 'readonly'])
+);
+
 module.exports = defineConfig([
   ...core,
   ...react,
@@ -45,6 +55,12 @@ module.exports = defineConfig([
         'shared-node-browser': true,
       },
     },
+  },
+  {
+    files: ['src/lib/__tests__/**/*.js'],
+    languageOptions: { globals: testGlobals },
+    // Many tests also declare their globals with a /* global ... */ comment; don't flag that as a redeclaration.
+    rules: { 'no-redeclare': ['warn', { builtinGlobals: false }] },
   },
   {
     ignores: ['dist/*'],

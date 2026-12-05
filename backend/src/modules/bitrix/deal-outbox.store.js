@@ -13,6 +13,7 @@ const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constant
 const { DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, dealRecoveryIdempotencyKey } = require('./deal-outbox');
 const { isCommercialDealKey } = require('./bitrix-config');
 const { TEST_MARKER } = require('../../common/safety/test-data-marker');
+const { activationCutoff, SERVICE_KEY: STRETCHER_SERVICE_KEY } = require('./commercial-stretcher-cutoff');
 
 // A manual-review marker, in last_error (the status vocabulary is fixed by M6, so "ambiguous" stays the status).
 const MANUAL_REVIEW_PREFIX = 'manual_review_required';
@@ -21,9 +22,11 @@ const MAX_ERROR_LENGTH = 500;
 // approval path is exercised), but that identity must NEVER be dispatched to a live Bitrix24 portal: the candidate queries below never offer such an
 // event, in any status, for any profile, whatever it is stamped with. It is a literal here on purpose: this module must not depend on the synthetic engine.
 const SYNTHETIC_IDENTITY_PREFIX = 'ZZ-SYNTHETIC';
+const LIVE_TARGET_SERVICE_KEY = 'commercialair_stretcher';
+const MAX_LIVE_TARGETS = 3;
 
-// Why a Commercial Deal event must not be CREATED in Bitrix24, as a short code, or null when it may be. Age is never a reason: a pending event stays
-// eligible however old it is. Test records follow the rule above (matched without regard to case, as the database's LIKE does).
+// Why a Commercial Deal event must not be CREATED in Bitrix24, as a short code, or null when it may be. In production-data mode, new Commercial
+// Stretcher creation is additionally restricted to requests created on/after BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM. Test records follow the rule above.
 // findCandidateIds applies the same rules in SQL; the worker and the recovery repeat them with this on the loaded rows.
 // `allowClosed` is for work that cannot create a Deal (looking up an ambiguous creation, adopting an existing Deal): a closed Case or request is then
 // not a reason. Every other rule still applies.
@@ -106,7 +109,10 @@ const SCOPED_CANDIDATES_SQL = `
 // for an E2E-TEST record, so that other records do not fill the batch; the worker checks the exact marker again before the call.
 // And unless `productionData`, only the record of the CURRENT E2E run is offered, whatever the status: `runName` is the exact patient name made from the
 // server-side run id (commercial-e2e-identity.js), null without one (then nothing is offered: `= NULL` matches no row). BINARY: exact, not case-insensitive.
-async function findCommercialCandidateIds(db, status, limit, profile, serviceKey, productionData, runName) {
+async function findCommercialCandidateIds(db, status, limit, profile, serviceKey, productionData, runName, env) {
+  const enforceCutoff = productionData && serviceKey === STRETCHER_SERVICE_KEY ? 1 : 0;
+  const cutoffValue = enforceCutoff ? activationCutoff(env) : null;
+  const cutoff = cutoffValue ? new Date(cutoffValue) : null;
   const rows = await db.$queryRaw`
     SELECT o.id AS id
     FROM integration_outbox o
@@ -125,6 +131,7 @@ async function findCommercialCandidateIds(db, status, limit, profile, serviceKey
       AND sr.patient_name NOT LIKE ${`${SYNTHETIC_IDENTITY_PREFIX}%`}
       AND (o.status = 'ambiguous' OR ${productionData ? 1 : 0} = 1 OR sr.patient_name LIKE ${`${TEST_MARKER}%`})
       AND (${productionData ? 1 : 0} = 1 OR BINARY sr.patient_name = ${runName})
+      AND (o.status = 'ambiguous' OR ${enforceCutoff} = 0 OR (${cutoff} IS NOT NULL AND sr.created_at >= ${cutoff}))
     ORDER BY o.id
     LIMIT ${limit}`;
   return rows.map((row) => Number(row.id));
@@ -150,30 +157,91 @@ const COMMERCIAL_SCOPED_CANDIDATES_SQL = `
       AND sr.patient_name NOT LIKE ?
       AND (o.status = 'ambiguous' OR ? = 1 OR sr.patient_name LIKE ?)
       AND (? = 1 OR BINARY sr.patient_name = ?)
+      AND (o.status = 'ambiguous' OR ? = 0 OR (? IS NOT NULL AND sr.created_at >= ?))
       AND o.case_id IN (%CASES%)
       AND o.id IN (%EVENTS%)
     ORDER BY o.id
     LIMIT ?`;
 
-async function findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName) {
+async function findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName, env) {
+  const enforceCutoff = productionData && serviceKey === STRETCHER_SERVICE_KEY ? 1 : 0;
+  const cutoffValue = enforceCutoff ? activationCutoff(env) : null;
+  const cutoff = cutoffValue ? new Date(cutoffValue) : null;
   const caseIds = normalizeCaseIds(scope.caseIds);
   const eventIds = normalizeEventIds(scope.eventIds, caseIds);
   if (!caseIds || !eventIds) return []; // never a whole service, and never a whole Case
   const rows = await db.$queryRawUnsafe(
     COMMERCIAL_SCOPED_CANDIDATES_SQL.replace('%CASES%', marks(caseIds)).replace('%EVENTS%', marks(eventIds)),
-    DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, status, serviceKey, `${MANUAL_REVIEW_PREFIX}%`, profile, `${SYNTHETIC_IDENTITY_PREFIX}%`, productionData ? 1 : 0, `${TEST_MARKER}%`, productionData ? 1 : 0, runName, ...caseIds, ...eventIds, limit,
+    DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, status, serviceKey, `${MANUAL_REVIEW_PREFIX}%`, profile, `${SYNTHETIC_IDENTITY_PREFIX}%`, productionData ? 1 : 0, `${TEST_MARKER}%`, productionData ? 1 : 0, runName, enforceCutoff, cutoff, cutoff, ...caseIds, ...eventIds, limit,
+  );
+  return rows.map((row) => Number(row.id));
+}
+
+function normalizeLiveTargets(targets) {
+  if (!Array.isArray(targets) || targets.length === 0 || targets.length > MAX_LIVE_TARGETS) return [];
+  const valid = [];
+  const seen = new Set();
+  for (const target of targets) {
+    if (!target || typeof target !== 'object') return [];
+    const { requestId, userId } = target;
+    if (!Number.isSafeInteger(requestId) || requestId <= 0 || !Number.isSafeInteger(userId) || userId <= 0) return [];
+    const key = `${requestId}:${userId}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    valid.push({ requestId, userId });
+  }
+  return valid;
+}
+
+// Separate parameterised candidate query for explicitly allowlisted Commercial Stretcher live E2E targets (1-3 exact request+owner pairs).
+// Never used for scoped dispatch, Private Charter, Wheelchair, or when productionData=true. Excludes ZZ-SYNTHETIC and E2E-TEST names regardless of collation.
+async function findLiveTargetCandidateIds(db, status, limit, profile, serviceKey, targets) {
+  if (serviceKey !== LIVE_TARGET_SERVICE_KEY) return [];
+  if (!Number.isSafeInteger(limit) || limit <= 0) return [];
+  const validTargets = normalizeLiveTargets(targets);
+  if (!validTargets.length) return [];
+  const pairPredicates = validTargets.map(() => '(sr.id = ? AND sr.user_id = ?)').join(' OR ');
+  const sql = `
+    SELECT o.id AS id
+    FROM integration_outbox o
+    JOIN cases c ON c.id = o.case_id
+    JOIN service_requests sr ON sr.id = c.service_request_id
+    WHERE o.event_type = ?
+      AND o.entity_type = ?
+      AND o.status = ?
+      AND o.next_attempt_at <= UTC_TIMESTAMP(3)
+      AND (o.locked_until IS NULL OR o.locked_until <= UTC_TIMESTAMP(3))
+      AND sr.service_key = ?
+      AND (o.status = 'ambiguous' OR (c.status NOT IN ('completed', 'cancelled') AND sr.status NOT IN ('completed', 'cancelled')))
+      AND sr.bitrix_lead_id IS NULL
+      AND (o.last_error IS NULL OR o.last_error NOT LIKE ?)
+      AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(o.payload, '$.profile')), 'test') = ?
+      AND TRIM(sr.patient_name) <> ''
+      AND UPPER(TRIM(sr.patient_name)) NOT LIKE ?
+      AND UPPER(TRIM(sr.patient_name)) NOT LIKE ?
+      AND (${pairPredicates})
+    ORDER BY o.id
+    LIMIT ?`;
+  const rows = await db.$queryRawUnsafe(
+    sql,
+    DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, status, LIVE_TARGET_SERVICE_KEY, `${MANUAL_REVIEW_PREFIX}%`, profile,
+    `${SYNTHETIC_IDENTITY_PREFIX}%`, `${TEST_MARKER}%`, ...validTargets.flatMap((t) => [t.requestId, t.userId]), limit,
   );
   return rows.map((row) => Number(row.id));
 }
 
 // `serviceKey` names the ONE Deal service whose events are wanted (default Private Charter). A key with no Deal service gets nothing.
 // `productionData` and `runName` matter to Commercial only; they default to false and null (marker required, and no run: nothing is offered).
-async function findCandidateIds(db, status, limit, scope, profile = null, serviceKey = PRIVATE_CHARTER_KEY, productionData = false, runName = null) {
+async function findCandidateIds(db, status, limit, scope, profile = null, serviceKey = PRIVATE_CHARTER_KEY, productionData = false, runName = null, targets = [], env = process.env) {
   if (serviceKey !== PRIVATE_CHARTER_KEY) {
     if (!isCommercialDealKey(serviceKey)) return [];
-    return scope
-      ? findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName)
-      : findCommercialCandidateIds(db, status, limit, profile, serviceKey, productionData, runName);
+    if (scope) return findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName, env);
+    const ids = await findCommercialCandidateIds(db, status, limit, profile, serviceKey, productionData, runName, env);
+    if (serviceKey !== LIVE_TARGET_SERVICE_KEY || productionData) return ids;
+    const liveIds = await findLiveTargetCandidateIds(db, status, limit, profile, serviceKey, targets);
+    if (!liveIds.length) return ids;
+    const liveSet = new Set(liveIds);
+    return [...liveIds, ...ids.filter((id) => !liveSet.has(id))].slice(0, limit);
   }
   const caseIds = normalizeCaseIds(scope && scope.caseIds);
   const eventIds = normalizeEventIds(scope && scope.eventIds, caseIds);

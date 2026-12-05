@@ -4,6 +4,7 @@
 jest.mock('../../src/db/prisma', () => ({ prisma: {} }));
 
 const { recoverDealEvent, RecoveryError } = require('../../src/modules/bitrix/deal-recovery.service');
+const { ACTUAL_FIELD } = require('../../src/modules/bitrix/bitrix-profiles');
 
 const PC = 'privatecharter';
 const S = 'commercialair_stretcher';
@@ -22,7 +23,7 @@ function setUp(serviceKey) {
   kase = {
     id: 7, referenceNumber: REF, serviceRequestId: 3, status: 'submitted',
     serviceRequest: {
-      id: 3, serviceKey, status: 'submitted', bitrixLeadId: null, patientName: 'Asha Rao', patientContact: '+919812345678', preferredDate: new Date('2030-03-05T00:00:00Z'),
+      id: 3, userId: 12, serviceKey, status: 'submitted', bitrixLeadId: null, patientName: 'Asha Rao', patientContact: '+919812345678', preferredDate: new Date('2030-03-05T00:00:00Z'),
       ...(serviceKey === PC && { reviewStatus: 'approved', patientAge: 54, patientGender: 'female', travelType: 'patient_transfer', origin: 'Mumbai', destination: 'Delhi', criticalLevel: 'icu', oxygenRequired: false, country: 'IN' }),
     },
   };
@@ -38,7 +39,7 @@ function setUp(serviceKey) {
   };
   prisma = {
     integrationOutbox: { findUnique: jest.fn(async () => ({ id: 1, eventType: 'bitrix.deal.create', caseId: 7, payload: { caseId: 7, profile: 'actual' } })) },
-    case: { findUnique: jest.fn(async () => ({ referenceNumber: REF, serviceRequest: { serviceKey: kase.serviceRequest.serviceKey } })) },
+    case: { findUnique: jest.fn(async () => ({ referenceNumber: REF, serviceRequestId: kase.serviceRequestId, serviceRequest: { id: kase.serviceRequest.id, userId: kase.serviceRequest.userId, serviceKey: kase.serviceRequest.serviceKey, patientName: kase.serviceRequest.patientName } })) },
     $transaction: jest.fn(async (cb) => cb(tx)),
   };
   api = {
@@ -251,5 +252,148 @@ describe.each([[S], [W]])('%s in development: confirm_no_deal and requeue', (ser
     setUp(serviceKey);
     expect(await code(requeue())).toBe('409:external_call_evidence');
     expect(created).toHaveLength(0);
+  });
+});
+
+// ---- live production E2E allowlist in recovery ---------------------------------------------------------------------------------------------------
+describe('live production E2E allowlist in recovery', () => {
+  const LIVE_ENV = () => ({
+    BITRIX_SYNC_ENABLED: 'true',
+    BITRIX_DEAL_PROFILE: 'actual',
+    [FLAGS[S]]: 'true',
+    NODE_ENV: 'production',
+    DATABASE_URL: 'mysql://u:p@db.invalid:3306/humancare_prod',
+    BITRIX_COMMERCIAL_LIVE_E2E_TARGETS: '3:12',
+    BITRIX_COMMERCIAL_LIVE_E2E_EXPIRES: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  });
+  const matchingDeal = (over = {}) => ({
+    ID: '55',
+    CATEGORY_ID: '0',
+    STAGE_ID: 'NEW',
+    UF_CRM_1795176618: REF,
+    UF_CRM_6A2FB92FE1881: ['2848'],
+    [ACTUAL_FIELD.PATIENT_NAME]: 'Asha Rao',
+    ...over,
+  });
+  const adopt = (over = {}) => recover({ mode: 'adopt_deal', reasonCode: 'deal_found_in_bitrix', dealId: '55', env: LIVE_ENV(), ...over });
+
+  beforeEach(() => {
+    setUp(S);
+    api.findDealsByReference.mockResolvedValue({ status: 'single', dealIds: ['55'], stageId: 'NEW' });
+    api.getDeal.mockResolvedValue({ status: 'ok', deal: matchingDeal() });
+  });
+
+  test('recovery selects serviceRequestId, request id and userId on the initial Case lookup', async () => {
+    await adopt();
+    expect(prisma.case.findUnique).toHaveBeenCalledWith({
+      where: { id: 7 },
+      select: { referenceNumber: true, serviceRequestId: true, serviceRequest: { select: { id: true, userId: true, serviceKey: true, patientName: true } } },
+    });
+  });
+
+  test('an allowlisted Stretcher target adopts its verified Deal without BITRIX_COMMERCIAL_E2E_RUN_ID', async () => {
+    api.getDeal.mockResolvedValue({ status: 'ok', deal: matchingDeal({ [ACTUAL_FIELD.PATIENT_NAME]: '  Asha Rao  ' }) });
+    expect(await adopt()).toMatchObject({ status: 'completed', bitrixDealId: '55', newEventId: null });
+    expect(link).toMatchObject({ bitrixDealId: '55', categoryId: '0', profile: 'actual' });
+    expect(audit).toHaveLength(1);
+  });
+
+  test.each([
+    ['wrong owner', () => { kase.serviceRequest.userId = 99; }],
+    ['wrong request ID', () => { kase.serviceRequest.id = 4; }],
+  ])('recovery rejects %s against the allowlist', async (_name, mutate) => {
+    mutate();
+    expect(await code(adopt())).toBe('409:e2e_identity_not_verified');
+    nothingWritten();
+    expect(link.bitrixDealId).toBeNull();
+  });
+
+  test('recovery rejects an expired target', async () => {
+    const expiredEnv = { ...LIVE_ENV(), BITRIX_COMMERCIAL_LIVE_E2E_EXPIRES: new Date(Date.now() - 1000).toISOString() };
+    expect(await code(adopt({ env: expiredEnv }))).toBe('409:e2e_identity_not_verified');
+    nothingWritten();
+  });
+
+  test.each([
+    ['different patient name on Bitrix Deal', { [ACTUAL_FIELD.PATIENT_NAME]: 'Priya Nair' }],
+    ['missing patient name on Bitrix Deal', { [ACTUAL_FIELD.PATIENT_NAME]: undefined }],
+    ['wrong Required Service on Bitrix Deal', { UF_CRM_6A2FB92FE1881: ['2850'] }],
+    ['wrong Category on Bitrix Deal', { CATEGORY_ID: '38' }],
+    ['wrong reference on Bitrix Deal', { UF_CRM_1795176618: 'HC-999999' }],
+  ])('recovery rejects %s', async (_name, dealOver) => {
+    api.getDeal.mockResolvedValue({ status: 'ok', deal: matchingDeal(dealOver) });
+    expect(await code(adopt())).toBe('409:e2e_identity_not_verified');
+    nothingWritten();
+    expect(link.bitrixDealId).toBeNull();
+  });
+
+  test('recovery rejects ownership change under transaction lock', async () => {
+    const txCase = { ...kase, serviceRequest: { ...kase.serviceRequest, userId: 99 }, bitrixDealLink: link };
+    prisma.$transaction.mockImplementation(async (cb) => cb({
+      $queryRaw: jest.fn(async () => [{ ...event, event_type: 'bitrix.deal.create' }]),
+      $executeRaw: jest.fn(async () => 1),
+      case: { findUnique: jest.fn(async () => txCase) },
+      integrationOutbox: { create: jest.fn() },
+      bitrixDealLink: { update: jest.fn() },
+      auditLog: { create: jest.fn() },
+    }));
+    expect(await code(adopt())).toBe('409:event_changed');
+    expect(link.bitrixDealId).toBeNull();
+    expect(audit).toHaveLength(0);
+  });
+
+  describe('TOCTOU identity checks between initial read and locked Case read', () => {
+    const withLockedCase = (lockedCase) => {
+      prisma.$transaction.mockImplementation(async (cb) => cb({
+        $queryRaw: jest.fn(async () => [{ ...event, event_type: 'bitrix.deal.create' }]),
+        $executeRaw: jest.fn(async () => 1),
+        case: { findUnique: jest.fn(async () => ({ ...lockedCase, bitrixDealLink: link })) },
+        integrationOutbox: { create: jest.fn() },
+        bitrixDealLink: { update: jest.fn(({ data }) => Object.assign(link, data)) },
+        auditLog: { create: jest.fn(async ({ data }) => { audit.push(data); }) },
+      }));
+    };
+
+    test.each([
+      ['patientName changes to another patient', () => ({ ...kase, serviceRequest: { ...kase.serviceRequest, patientName: 'Priya Nair' } }), {}],
+      ['patientName changes to E2E marker even when E2E run id is set', () => ({ ...kase, serviceRequest: { ...kase.serviceRequest, patientName: 'E2E-TEST RUN-20261127-001' } }), { BITRIX_COMMERCIAL_E2E_RUN_ID: 'RUN-20261127-001' }],
+      ['userId changes to another allowlisted owner', () => ({ ...kase, serviceRequest: { ...kase.serviceRequest, userId: 13 } }), { BITRIX_COMMERCIAL_LIVE_E2E_TARGETS: '3:12,3:13' }],
+      ['request id changes to another allowlisted request', () => ({ ...kase, serviceRequestId: 4, serviceRequest: { ...kase.serviceRequest, id: 4 } }), { BITRIX_COMMERCIAL_LIVE_E2E_TARGETS: '3:12,4:12' }],
+      ['serviceKey changes', () => ({ ...kase, serviceRequest: { ...kase.serviceRequest, serviceKey: W } }), {}],
+      ['Case referenceNumber changes', () => ({ ...kase, referenceNumber: 'HC-999999' }), {}],
+    ])('rejects with 409:event_changed when %s under lock (and makes no Bitrix call inside tx)', async (_name, makeLocked, envOver) => {
+      withLockedCase(makeLocked());
+      const env = { ...LIVE_ENV(), ...envOver };
+      api.findDealsByReference.mockClear();
+      api.getDeal.mockClear();
+      expect(await code(adopt({ env }))).toBe('409:event_changed');
+      expect(link.bitrixDealId).toBeNull();
+      expect(audit).toHaveLength(0);
+      expect(api.findDealsByReference).toHaveBeenCalledTimes(1);
+      expect(api.getDeal).toHaveBeenCalledTimes(1);
+    });
+
+    test('rejects with 409:event_changed when Case serviceRequestId differs even with unchanged serviceRequest object', async () => {
+      prisma.case.findUnique.mockResolvedValueOnce({
+        referenceNumber: REF,
+        serviceRequestId: 4,
+        serviceRequest: { id: kase.serviceRequest.id, userId: kase.serviceRequest.userId, serviceKey: kase.serviceRequest.serviceKey, patientName: kase.serviceRequest.patientName },
+      });
+      withLockedCase({ ...kase, serviceRequestId: 3 });
+      api.findDealsByReference.mockClear();
+      api.getDeal.mockClear();
+      expect(await code(adopt())).toBe('409:event_changed');
+      expect(link.bitrixDealId).toBeNull();
+      expect(audit).toHaveLength(0);
+      expect(api.findDealsByReference).toHaveBeenCalledTimes(1);
+      expect(api.getDeal).toHaveBeenCalledTimes(1);
+    });
+
+    test('allows adoption when only surrounding whitespace on patientName differs under lock', async () => {
+      withLockedCase({ ...kase, serviceRequest: { ...kase.serviceRequest, patientName: '  Asha Rao  ' } });
+      expect(await adopt()).toMatchObject({ status: 'completed', bitrixDealId: '55', newEventId: null });
+      expect(link.bitrixDealId).toBe('55');
+      expect(audit).toHaveLength(1);
+    });
   });
 });

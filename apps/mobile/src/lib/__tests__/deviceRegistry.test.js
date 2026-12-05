@@ -1,4 +1,4 @@
-/* global describe, test, expect, jest, beforeEach */
+/* global describe, test, expect, jest */
 // The push-device lifecycle (lib/deviceRegistry.js) with storage, Expo and the API faked: no phone, no network.
 import fs from 'fs';
 import path from 'path';

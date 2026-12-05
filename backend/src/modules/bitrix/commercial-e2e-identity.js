@@ -15,6 +15,7 @@ const { REQUIRED_SERVICE_OPTION } = require('./bitrix-deal-commercial');
 const { ACTUAL_PROFILE, ACTUAL_FIELD } = require('./bitrix-profiles');
 const { dealProblem } = require('./bitrix-profile-runtime');
 const { TEST_MARKER, isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
+const { isLiveTarget } = require('../../common/safety/commercial-live-targets');
 
 const RUN_ID_VARIABLE = 'BITRIX_COMMERCIAL_E2E_RUN_ID';
 const RUN_ID = /^RUN-[A-Za-z0-9][A-Za-z0-9-]{2,39}$/; // for example RUN-20261127-001
@@ -31,6 +32,7 @@ function expectedPatientName(env = process.env) {
 // Is the STORED record this run's? null (also for a record that is not guarded) or a code. No database, no network.
 function e2eRecordProblem(request, env = process.env) {
   if (!isGuardedRecord(request, env)) return null;
+  if (isLiveTarget(request, env)) return null;
   if (!env[RUN_ID_VARIABLE]) return 'e2e_run_id_missing';
   const expected = expectedPatientName(env);
   if (!expected) return 'e2e_run_id_invalid';
@@ -40,7 +42,7 @@ function e2eRecordProblem(request, env = process.env) {
 // The same, and the run id belongs to ONE request only. Used before a Deal is created or adopted.
 async function e2eRunProblem(prisma, request, env = process.env) {
   const problem = e2eRecordProblem(request, env);
-  if (problem || !isGuardedRecord(request, env)) return problem;
+  if (problem || !isGuardedRecord(request, env) || isLiveTarget(request, env)) return problem;
   const carriers = await prisma.serviceRequest.count({ where: { patientName: expectedPatientName(env) } });
   return carriers === 1 ? null : 'e2e_run_id_not_unique';
 }
@@ -55,6 +57,12 @@ function e2eDealProblem({ request, reference, dealId, deal, env = process.env })
   if (problem) return `e2e_${problem}`;
   const services = [].concat(deal[FIELD.REQUIRED_SERVICE] ?? []).filter((value) => value !== false && value !== '').map(String);
   if (services.length !== 1 || services[0] !== String(REQUIRED_SERVICE_OPTION[request.serviceKey])) return 'e2e_required_service_mismatch';
+  if (isLiveTarget(request, env)) {
+    const dealName = deal[ACTUAL_FIELD.PATIENT_NAME];
+    return typeof dealName === 'string' && typeof request.patientName === 'string' && dealName.trim() === request.patientName.trim()
+      ? null
+      : 'e2e_deal_patient_name_mismatch';
+  }
   return deal[ACTUAL_FIELD.PATIENT_NAME] === expectedPatientName(env) ? null : 'e2e_deal_patient_name_mismatch';
 }
 

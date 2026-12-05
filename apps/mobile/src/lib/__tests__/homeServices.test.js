@@ -111,7 +111,7 @@ describe('the services keep their navigation, Corporate Medical Solutions includ
 });
 
 describe('Marine Medical Safety and Medical Value Travel are full services, with the standard flow', () => {
-  const NEW = [['marine', 'Marine Medical Safety', 'IMG_AIR'], ['medvalue', 'Medical Value Travel', 'IMG_HOSPITAL']];
+  const NEW = [['marine', 'Marine Medical Safety', 'IMG_MARINES', 'IMG_MARINES'], ['medvalue', 'Medical Value Travel', 'IMG_MEDICAL_VALUE', 'IMG_HOSPITAL']];
   const services = JSON.parse(read('../../data/services.json'));
   test.each(NEW)('%s is the existing kind of tile: no placeholder, no route, opened as /service/<key>', (key) => {
     const entry = HOME_SERVICES.find((s) => s.key === key);
@@ -132,10 +132,12 @@ describe('Marine Medical Safety and Medical Value Travel are full services, with
     for (const st of svc.stats) { expect(st.value).toBeTruthy(); if (key !== 'marine') expect(st.label).toBeTruthy(); }
     expect(svc.features.length).toBeGreaterThanOrEqual(4);
   });
-  test.each(NEW)('%s uses a picture the app already has', (key, title, img) => {
+  // the page picture (services.json) and the Home tile picture (mock.js) are checked separately: Medical Value Travel's page has its own banner, its tile still uses the hospital picture
+  test.each(NEW)('%s uses a picture the app already has', (key, title, img, tileImg) => {
     expect(services[key].img).toBe(img);
     expect(read('../../data/images.js')).toContain(`  ${img}: require(`);
-    expect(SERVICE_TILES.find((s) => s.key === key).img).toBe(img);
+    expect(read('../../data/images.js')).toContain(`  ${tileImg}: require(`);
+    expect(SERVICE_TILES.find((s) => s.key === key).img).toBe(tileImg);
   });
   test('the service titles are unique, so a saved request finds its service again by its title', () => {
     const { serviceKeyFromTitle } = require('../requestShape');
@@ -334,7 +336,7 @@ describe('one icon per service everywhere: Home\'s ServiceIcon is the only place
       if (!m) continue;
       for (const name of m[1].split(',').map((x) => x.trim().split(/\s+as\s+/)[0])) if (SERVICE_LIKE.includes(name)) hits.push(`${rel(f)}:${name}`);
     }
-    expect(hits.sort()).toEqual(['app/notifications.js:Hospital', 'app/notifications.js:Plane']); // notification categories (flight, hospital), not services
+    expect(hits.sort()).toEqual([]); // the notifications screen no longer imports a service-like icon either
   });
   test('the old hand-and-heart Mortal Remains drawing is gone everywhere', () => {
     for (const f of files) expect({ file: rel(f), old: /M19 14c1\.49|M12 5 9\.04|\bHEART\b/.test(src(f)) }).toEqual({ file: rel(f), old: false });

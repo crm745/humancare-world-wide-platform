@@ -33,6 +33,7 @@ const { buildProfileDealFields, linkProfileProblem } = require('./bitrix-profile
 const { MANUAL_REVIEW_PREFIX, commercialDealEligibilityProblem } = require('./deal-outbox.store');
 const { isCommercialDealKey } = require('./bitrix-config');
 const { dealServiceFor, dealServiceStatus } = require('./deal-services');
+const { isLiveTarget } = require('../../common/safety/commercial-live-targets');
 const { isGuardedRecord, e2eRecordProblem, e2eRunProblem, e2eDealProblem, needsAdoptionCheck, adoptionProblem } = require('./commercial-e2e-identity');
 
 const MODES = ['requeue', 'confirm_no_deal', 'adopt_deal'];
@@ -64,6 +65,21 @@ function validateInput({ actor, caseId, eventId, mode, reasonCode, dealId }) {
   }
 }
 
+function liveTargetChanged(verifiedCase, lockedCase, env) {
+  const before = verifiedCase && verifiedCase.serviceRequest;
+  const after = lockedCase && lockedCase.serviceRequest;
+  if (!isLiveTarget(before, env) && !isLiveTarget(after, env)) return false;
+  if (!before || !after) return true;
+  return lockedCase.serviceRequestId !== verifiedCase.serviceRequestId
+    || after.id !== before.id
+    || after.userId !== before.userId
+    || after.serviceKey !== before.serviceKey
+    || typeof after.patientName !== 'string'
+    || typeof before.patientName !== 'string'
+    || after.patientName.trim() !== before.patientName.trim()
+    || lockedCase.referenceNumber !== verifiedCase.referenceNumber;
+}
+
 function writeAudit(tx, action, ctx) {
   return appendAuditLog(tx, {
     caseId: ctx.caseId, entityType: 'integration_outbox', entityId: ctx.eventId, action,
@@ -84,7 +100,7 @@ async function recoverDealEvent({ prisma, api, env = process.env, actor, caseId,
   // Read-only look first (no lock); everything is checked again under lock below.
   const first = await prisma.integrationOutbox.findUnique({ where: { id: eventId } });
   if (!first || first.eventType !== DEAL_CREATE_EVENT || first.caseId !== caseId) throw refuse(404, 'event_not_found', 'No such Deal event for this Case.');
-  const caseForReference = await prisma.case.findUnique({ where: { id: caseId }, select: { referenceNumber: true, serviceRequest: { select: { serviceKey: true, patientName: true } } } });
+  const caseForReference = await prisma.case.findUnique({ where: { id: caseId }, select: { referenceNumber: true, serviceRequestId: true, serviceRequest: { select: { id: true, userId: true, serviceKey: true, patientName: true } } } });
   if (!caseForReference) throw refuse(404, 'case_not_found', 'No such Case.');
   // Recovery works only in the profile the event was queued under (BITRIX_DEAL_PROFILE, no default): the lookup uses that profile's
   // category and reference field, so a Deal of the other pipeline can never be adopted or matched.
@@ -160,7 +176,9 @@ async function recoverDealEvent({ prisma, api, env = process.env, actor, caseId,
       throw refuse(409, 'not_eligible', 'The Case is not eligible for a Bitrix Deal.');
     }
     // The record verified against Bitrix must still be the same under the lock.
-    if (mode === 'adopt_deal' && e2eRecordProblem(request, env)) throw refuse(409, 'event_changed', 'The Case changed; nothing was done.');
+    if (mode === 'adopt_deal' && (e2eRecordProblem(request, env) || liveTargetChanged(caseForReference, caseRecord, env))) {
+      throw refuse(409, 'event_changed', 'The Case changed; nothing was done.');
+    }
     const link = caseRecord.bitrixDealLink;
     if (!link) throw refuse(409, 'deal_link_missing', 'The Case has no Deal link.');
     if (linkProfileProblem(link, active)) throw refuse(409, 'profile_mismatch', 'The Case\'s Deal link belongs to a different Bitrix profile.');

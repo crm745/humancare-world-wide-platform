@@ -33,14 +33,14 @@ jest.mock('react', () => {
 const AsyncStorage = require('@react-native-async-storage/async-storage').default;
 const { apiGet, apiPost } = require('../api');
 const attempts = require('../paymentAttempts');
-const { usePayment, CHECK_TIMEOUT_MS } = require('../usePayment');
+const { usePayment: paymentHook, CHECK_TIMEOUT_MS } = require('../usePayment');
 
 let current;
 let onChanged;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 function render(props = {}) {
   mockRt.i = 0;
-  current = usePayment({ invoice: { id: 1, balance: '100.00' }, requestId: 7, onChanged, ...props });
+  current = paymentHook({ invoice: { id: 1, balance: '100.00' }, requestId: 7, onChanged, ...props });
   const queued = mockRt.queue.splice(0);
   for (const s of queued) { if (typeof s.cleanup === 'function') s.cleanup(); s.cleanup = s.run(); }
   return current;

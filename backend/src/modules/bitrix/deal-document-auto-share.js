@@ -22,6 +22,17 @@
 // run: role "admin", status "active", not disabled, not locked), and it works ONLY against the local development database: it refuses under NODE_ENV=production, and
 // unless DATABASE_URL names humancare_dev on a loopback host AND the database server itself answers SELECT DATABASE() = humancare_dev. Audit rows say actor type "system",
 // source "document_auto_share". Nothing here calls Bitrix24 or changes or deletes a document.
+//
+// PRODUCTION Commercial Stretcher auto-share (sweepCommercialStretcherAutoShare, near the bottom of this file) is a SEPARATE mechanism, not a relaxation of the one above:
+// it never checks NODE_ENV or the database name (the gate() above is, and stays, development-only), and it never reads DOCUMENT_AUTO_SHARE or DOCUMENT_AUTO_SHARE_ADMIN_ID.
+// It is OFF by default and needs its OWN explicit switch (BITRIX_COMMERCIAL_STRETCHER_DOCUMENT_AUTO_SHARE_ENABLED=true) and its OWN designated Admin
+// (BITRIX_COMMERCIAL_STRETCHER_DOCUMENT_AUTO_SHARE_ADMIN_ID, re-verified on every run exactly like the Admin above). It is hard-scoped to ONE serviceKey
+// ("commercialair_stretcher"): Wheelchair and Private Charter are never touched by it, whatever its switch says. It still requires the existing
+// BITRIX_COMMERCIAL_DOCUMENTS_ENABLED capability (with the master switch and the actual profile) to be on, and it shares through the SAME authorizeShare(automation: true)
+// as every other automatic share here, so every existing safeguard (ownership, clean scan, checksum, Deal-actual-profile link, one-share-per-content, a revoked share
+// never coming back) applies unchanged. Audit rows are therefore still actor type "system", source "document_auto_share": since the development-only gate() above can
+// never run while NODE_ENV=production, such a row found in a PRODUCTION database can only have been written by this mechanism, which already makes it unambiguously
+// traceable and distinguishable from an Admin-authorized share (actor type "admin", source "admin_portal"). See COMMERCIAL-DEPLOYMENT-CHECKLIST.md section 1.
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { developmentDatabaseProblem } = require('../../common/safety/single-stage-runner');
@@ -135,8 +146,11 @@ async function autoShareRequest(requestId, overrides = {}) {
 }
 
 // Commercial medical reports with no share, narrowed to what could be authorized (so refusable rows do not fill the batch).
-async function commercialCandidates(ctx, { requestIds, limit }) {
-  const serviceKeys = Object.keys(COMMERCIAL_DEAL_FLAGS).filter((key) => serviceCapabilityStatus(key, 'documents_share', ctx.env).allowed);
+// `services` narrows which serviceKey(s) are even considered (default: every Commercial service whose capability is on); every key given is still re-checked
+// against the capability itself, so a caller can never widen eligibility, only narrow it.
+async function commercialCandidates(ctx, { requestIds, limit, services } = {}) {
+  const candidateKeys = services || Object.keys(COMMERCIAL_DEAL_FLAGS);
+  const serviceKeys = candidateKeys.filter((key) => serviceCapabilityStatus(key, 'documents_share', ctx.env).allowed);
   if (!serviceKeys.length) return [];
   const documents = await ctx.prisma.document.findMany({
     where: {
@@ -185,8 +199,59 @@ async function sweep(overrides = {}) {
   }
 }
 
+// ---- PRODUCTION Commercial Stretcher auto-share (a SEPARATE mechanism; see the file header) -----------------------------------
+// Scope: this serviceKey only. Never read by commercialCandidates' default scope (which is every Commercial service), only by
+// stretcherProductionSweep below, which always passes `services: [STRETCHER_SERVICE_KEY]` explicitly.
+const STRETCHER_SERVICE_KEY = 'commercialair_stretcher';
+const PRODUCTION_STRETCHER_SWITCH = 'BITRIX_COMMERCIAL_STRETCHER_DOCUMENT_AUTO_SHARE_ENABLED';
+const PRODUCTION_STRETCHER_ADMIN_ID = 'BITRIX_COMMERCIAL_STRETCHER_DOCUMENT_AUTO_SHARE_ADMIN_ID';
+
+/** { settings: { adminId } } or { problem }, exactly like readSettings above but for the production Stretcher-only switch: no NODE_ENV or database check,
+ *  its own switch and its own Admin id, OFF by default (`switch_off` is the normal, quiet state). */
+function readProductionStretcherSettings(env = process.env) {
+  if (env[PRODUCTION_STRETCHER_SWITCH] !== 'true') return { problem: 'switch_off' };
+  const adminText = env[PRODUCTION_STRETCHER_ADMIN_ID];
+  if (typeof adminText !== 'string' || !/^[1-9]\d{0,9}$/.test(adminText)) return { problem: 'admin_id_missing_or_invalid' };
+  return { settings: { adminId: Number(adminText) } };
+}
+
+// -> { ok: true, adminId } | { ok: false, code }. Every call: the switch, the existing Commercial documents capability (master switch, actual profile,
+// BITRIX_COMMERCIAL_DOCUMENTS_ENABLED) and the designated Admin, re-verified exactly like gate() above. Never checks NODE_ENV or the database name.
+async function productionStretcherGate(ctx) {
+  const { settings, problem } = readProductionStretcherSettings(ctx.env);
+  if (problem) return { ok: false, code: problem };
+  if (!serviceCapabilityStatus(STRETCHER_SERVICE_KEY, 'documents_share', ctx.env).allowed) return { ok: false, code: 'documents_share_switched_off' };
+  const blocked = await adminProblem(ctx, settings.adminId);
+  if (blocked) return { ok: false, code: blocked };
+  return { ok: true, adminId: settings.adminId };
+}
+
+/** The production Commercial Stretcher sweep: the same safety-net sweep as `sweep()` above, narrowed to commercialair_stretcher documents only, gated by its
+ *  OWN switch and Admin (never DOCUMENT_AUTO_SHARE, never the development database check). Every document still goes through the SAME authorizeShare
+ *  (automation: true), so ownership, clean scan, checksum, the actual-profile Deal link, one-share-per-content and "a revoked share is never re-shared" are
+ *  unchanged. `requestIds` and `limit` narrow it like the sweep above. OFF by default; fails closed on any missing or unverifiable configuration. */
+async function sweepCommercialStretcherAutoShare(overrides = {}) {
+  const ctx = buildContext(overrides);
+  try {
+    const open = await productionStretcherGate(ctx);
+    if (!open.ok) return { outcome: 'disabled', code: open.code, results: [] };
+    const candidates = await commercialCandidates(ctx, {
+      requestIds: overrides.requestIds, limit: overrides.limit || SWEEP_LIMIT, services: [STRETCHER_SERVICE_KEY],
+    });
+    const results = [];
+    for (const document of candidates) results.push(await shareOne(ctx, open.adminId, { requestId: document.serviceRequestId, documentId: document.id }));
+    return { outcome: 'done', results };
+  } catch (err) {
+    ctx.log.error(`[document-auto-share] commercial-stretcher-production sweep: ${codeOf(err)}`);
+    return { outcome: 'error', code: codeOf(err), results: [] };
+  }
+}
+
 // The hooks used by the scan and the approval: best-effort, silent while the switch is off, and they can never throw.
 const afterScanClean = (documentId, overrides) => autoShareDocument(documentId, overrides).catch(() => ({ outcome: 'error' }));
 const afterRequestApproved = (requestId, overrides) => autoShareRequest(requestId, overrides).catch(() => ({ outcome: 'error', results: [] }));
 
-module.exports = { readSettings, adminProblem, gate, autoShareDocument, autoShareRequest, sweep, afterScanClean, afterRequestApproved, REQUIRED_DATABASE, SWEEP_LIMIT };
+module.exports = {
+  readSettings, adminProblem, gate, autoShareDocument, autoShareRequest, sweep, afterScanClean, afterRequestApproved, REQUIRED_DATABASE, SWEEP_LIMIT,
+  STRETCHER_SERVICE_KEY, PRODUCTION_STRETCHER_SWITCH, PRODUCTION_STRETCHER_ADMIN_ID, readProductionStretcherSettings, productionStretcherGate, sweepCommercialStretcherAutoShare,
+};

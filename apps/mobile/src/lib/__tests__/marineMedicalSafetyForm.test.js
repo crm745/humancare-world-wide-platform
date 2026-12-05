@@ -641,7 +641,7 @@ describe('the Marine service page figures', () => {
       'Onboard Medical Assistance', 'Marine Medical Evacuation', 'Pre-Employment & Periodic Medical Examinations', 'Occupational Health & Safety Services',
       'Medical Staffing & Crew Healthcare', 'Medical Supplies & Equipment Coordination', 'Medical Repatriation & Crew Assistance', 'Medical Training & Safety Awareness',
     ]);
-    expect(marine.img).toBe('IMG_AIR'); // as in the original test; it already failed at the last commit (services.json has IMG_MARINES), and is left as it was
+    expect(marine.img).toBe('IMG_MARINES'); // services.json gives Marine its own picture (IMG_MARINES)
   });
   test('every other service page keeps its figures exactly (none of them lost an entry)', () => {
     for (const [key, entry] of Object.entries(SERVICES)) {
@@ -681,6 +681,6 @@ describe('isolation: nothing else was changed to get here', () => {
   test('the Marine service page content is the approved PDF content (the page, its description and its features)', () => {
     expect(SERVICES.marine.title).toBe('Marine Medical Safety');
     expect(SERVICES.marine.features).toHaveLength(8);
-    expect(SERVICES.marine.img).toBe('IMG_AIR');
+    expect(SERVICES.marine.img).toBe('IMG_MARINES');
   });
 });

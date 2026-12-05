@@ -343,11 +343,28 @@ describe('wiring: the hooks, the sweep and the scope', () => {
   test('the document job runs the sweep first and then the existing worker', async () => {
     const job = require('../../src/jobs/bitrix-deal-document.job');
     expect(job).toMatchObject({ name: 'bitrix-deal-document', intervalMs: 30000, runOnStart: false });
-    expect(code('src/jobs/bitrix-deal-document.job.js')).toMatch(/await sweepAutoShare\(\);[\s\S]*runDealDocumentWorker\(\)/);
+    expect(code('src/jobs/bitrix-deal-document.job.js')).toMatch(/await sweepAutoShare\(\);[\s\S]*await sweepCommercialStretcherAutoShare\(\);[\s\S]*runDealDocumentWorker\(\)/);
   });
   test('the module sends nothing to Bitrix, changes no document and does not use .env or payments', () => {
     const text = code('src/modules/bitrix/deal-document-auto-share.js');
     for (const forbidden of [/bitrix-deal\.api|bitrix\.service|getDeal|updateDealFiles|fetch\(/, /dotenv/, /razorpay|payment|invoice/i, /requestDocument\.(update|delete|create)|\.deleteMany|\$executeRaw/]) expect({ hit: forbidden.test(text) }).toEqual({ hit: false });
     expect(text).toMatch(/automation: true/);
+  });
+});
+
+// The production Commercial Stretcher switch is a pure, self-contained reader: no database, no network. It never reads DOCUMENT_AUTO_SHARE,
+// DOCUMENT_AUTO_SHARE_ADMIN_ID, NODE_ENV or DATABASE_URL, so it cannot be satisfied (or blocked) by the development-only settings above.
+describe('readProductionStretcherSettings: a separate, production-capable switch', () => {
+  const ADMIN_FLAG = 'BITRIX_COMMERCIAL_STRETCHER_DOCUMENT_AUTO_SHARE_ADMIN_ID';
+  test('off by default, and for anything that is not exactly "true"', () => {
+    for (const value of [undefined, '', 'TRUE', '1', 'false', 'yes']) {
+      expect(auto.readProductionStretcherSettings({ BITRIX_COMMERCIAL_STRETCHER_DOCUMENT_AUTO_SHARE_ENABLED: value, [ADMIN_FLAG]: '2' })).toEqual({ problem: 'switch_off' });
+    }
+  });
+  test('needs a valid Admin id once the switch is on; NODE_ENV and DATABASE_URL are never consulted', () => {
+    const on = { BITRIX_COMMERCIAL_STRETCHER_DOCUMENT_AUTO_SHARE_ENABLED: 'true', NODE_ENV: 'production', DATABASE_URL: 'mysql://u:p@db.example.com/humancare_prod' };
+    expect(auto.readProductionStretcherSettings({ ...on })).toEqual({ problem: 'admin_id_missing_or_invalid' });
+    expect(auto.readProductionStretcherSettings({ ...on, [ADMIN_FLAG]: '0' })).toEqual({ problem: 'admin_id_missing_or_invalid' });
+    expect(auto.readProductionStretcherSettings({ ...on, [ADMIN_FLAG]: '2' })).toEqual({ settings: { adminId: 2 } });
   });
 });

@@ -18,7 +18,7 @@
 //   requireAdminCsrfHeader           `X-HC-Admin: 1`, a custom header that browsers only send
 //                                    cross-origin after a CORS preflight, required on refresh and
 //                                    logout.
-const { loadAdminLockConfig, assertWebAuthnConfig } = require('./admin-lock.config');
+const { loadAdminLockConfig, assertWebAuthnConfig, getWebAuthnConfigProblems, getPortalUrlConfigProblems } = require('./admin-lock.config');
 const { ACCESS_COOKIE, REFRESH_COOKIE, readCookie } = require('./admin-auth.cookies');
 
 const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -35,13 +35,27 @@ function configuredOrigin() {
   }
 }
 
+// What stops Admin sign-in and refresh from working with these settings: variable names and rules only, never a value. Empty = ready.
+// The server says this at start-up (server.js), because at request time the strict guard can only fail closed with a generic 500.
+function adminSignInConfigProblems(env = process.env) {
+  const config = loadAdminLockConfig(env);
+  return [
+    ...getWebAuthnConfigProblems(config, { env }),
+    ...getPortalUrlConfigProblems(config, { env }),
+    ...(String(env.JWT_ACCESS_SECRET || '').trim() ? [] : ['JWT_ACCESS_SECRET is required']),
+  ];
+}
+
+// The failure of the strict guard when there is no usable configuration. The code is what the Admin error log keeps (never a message).
+const notConfigured = () => Object.assign(new Error('Admin origin is not configured'), { code: 'admin_origin_not_configured' });
+
 function adminOriginGuard({ strict = true } = {}) {
   return function originGuard(req, res, next) {
     const allowed = configuredOrigin();
     const origin = req.get('origin');
 
     if (strict) {
-      if (!allowed) return next(new Error('Admin origin is not configured'));
+      if (!allowed) return next(notConfigured());
       if (typeof origin !== 'string' || origin === 'null' || origin !== allowed) return forbidden(res, 'origin_not_allowed');
       return next();
     }
@@ -65,4 +79,4 @@ function requireAdminCsrfHeader(req, res, next) {
   return next();
 }
 
-module.exports = { adminOriginGuard, requireAdminCsrfHeader, configuredOrigin };
+module.exports = { adminOriginGuard, requireAdminCsrfHeader, configuredOrigin, adminSignInConfigProblems };

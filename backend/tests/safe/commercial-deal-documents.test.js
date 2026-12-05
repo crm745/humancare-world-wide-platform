@@ -509,6 +509,95 @@ describe('the automatic sharing sweep', () => {
   });
 });
 
+// A SEPARATE, production-safe mechanism (REQ-1003 fix): unlike `auto.sweep` above, it never checks NODE_ENV or the database name, has its OWN switch and
+// OWN designated Admin, and is hard-scoped to commercialair_stretcher only. It shares through the SAME authorizeShare(automation: true), so every
+// ownership, scan, checksum and eligibility rule proven above applies unchanged; these tests cover only what is NEW: the gate and the Stretcher-only scope.
+describe('the PRODUCTION Commercial Stretcher auto-share (a separate, narrowly-scoped mechanism)', () => {
+  const PROD_SWITCH = 'BITRIX_COMMERCIAL_STRETCHER_DOCUMENT_AUTO_SHARE_ENABLED';
+  const PROD_ADMIN = 'BITRIX_COMMERCIAL_STRETCHER_DOCUMENT_AUTO_SHARE_ADMIN_ID';
+  const PROD_ENV = { ...ON, NODE_ENV: 'production', DATABASE_URL: 'mysql://u:p@db.example.com:3306/humancare_prod', [PROD_SWITCH]: 'true', [PROD_ADMIN]: '2' };
+  const prodSweep = (env, extra = {}) => auto.sweepCommercialStretcherAutoShare({ prisma: db, env, log, now: () => new Date(now), authorize: (args) => service.authorizeShare({ ...args, readFile }), ...extra });
+  const devSweep = (env) => auto.sweep({ prisma: db, env, log, now: () => new Date(now), authorize: (args) => service.authorizeShare({ ...args, readFile }) });
+
+  test('off by default: nothing is shared, even with NODE_ENV=production, a non-development database and every other production switch on', async () => {
+    build(S);
+    expect(await prodSweep(ON)).toMatchObject({ outcome: 'disabled', code: 'switch_off' });
+    expect(await prodSweep({ ...ON, NODE_ENV: 'production', DATABASE_URL: 'mysql://u:p@db.example.com:3306/humancare_prod' })).toMatchObject({ outcome: 'disabled', code: 'switch_off' });
+    expect(world.shares).toEqual([]);
+  });
+
+  test.each([['TRUE'], ['1'], ['yes']])('only exactly "true" turns it on (%s keeps it off)', async (value) => {
+    build(S);
+    expect(await prodSweep({ ...PROD_ENV, [PROD_SWITCH]: value })).toMatchObject({ outcome: 'disabled', code: 'switch_off' });
+  });
+
+  test('on, in production, with a non-development database: an eligible Stretcher medical report is authorized as the system, and the worker still attaches it', async () => {
+    build(S);
+    const result = await prodSweep(PROD_ENV);
+    expect(result).toMatchObject({ outcome: 'done', results: [{ documentId: 31, outcome: 'shared' }] });
+    expect(share()).toMatchObject({ sourceCaseDocumentId: 31, status: 'authorized' });
+    expect(audits('bitrix.deal.document.authorized')[0]).toMatchObject({ actorType: 'system', source: 'document_auto_share' });
+    expect((await prodSweep(PROD_ENV)).results).toEqual([]); // idempotent: the share already exists
+    await run(PROD_ENV);
+    expect(share()).toMatchObject({ status: 'attached' });
+  });
+
+  test('a report that exists only as a request document (no Case-level Document row) is never a candidate: it is not silently treated as a Commercial document', async () => {
+    build(S, { documents: [] }); // the Case has no `documents` row at all, as if only request_documents ever recorded the upload
+    expect(await prodSweep(PROD_ENV)).toMatchObject({ outcome: 'done', results: [] });
+    expect(world.shares).toEqual([]);
+  });
+
+  test('Wheelchair is never asked for by this mechanism, even configured and eligible the same way', async () => {
+    build(W);
+    await prodSweep(PROD_ENV, { requestIds: [61] });
+    const { where } = db.document.findMany.mock.calls[0][0];
+    expect(where.case.is.serviceRequest.is.serviceKey).toEqual({ in: [S] });
+  });
+
+  test('Private Charter is never touched: the request-document table is never queried', async () => {
+    build(S);
+    const spy = jest.spyOn(db.requestDocument, 'findMany');
+    await prodSweep(PROD_ENV);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  test('the existing Commercial documents capability still gates it: off refuses it even with the new switch on', async () => {
+    build(S);
+    expect(await prodSweep({ ...PROD_ENV, [DOCS]: 'false' })).toMatchObject({ outcome: 'disabled', code: 'documents_share_switched_off' });
+    expect(world.shares).toEqual([]);
+  });
+
+  test('a missing or malformed designated Admin id fails closed', async () => {
+    build(S);
+    expect(await prodSweep({ ...PROD_ENV, [PROD_ADMIN]: undefined })).toMatchObject({ outcome: 'disabled', code: 'admin_id_missing_or_invalid' });
+    expect(await prodSweep({ ...PROD_ENV, [PROD_ADMIN]: '0' })).toMatchObject({ outcome: 'disabled', code: 'admin_id_missing_or_invalid' });
+    expect(world.shares).toEqual([]);
+  });
+
+  test('a revoked Stretcher share is never re-shared by this mechanism; an Admin can still authorize it by hand', async () => {
+    build(S);
+    await prodSweep(PROD_ENV);
+    share().status = 'revoked';
+    expect((await prodSweep(PROD_ENV)).results).toEqual([]); // it already has a share row, so it is not even a candidate
+    expect(world.shares).toHaveLength(1);
+    const manual = await service.authorizeShare({ requestId: 61, documentId: 31, adminId: 3, readFile, env: PROD_ENV });
+    expect(manual.alreadyAuthorized).toBe(false);
+    expect(world.shares).toHaveLength(2);
+  });
+
+  test('the development-only sweep stays refused in production: running both (as the scheduled job does) still authorizes exactly once', async () => {
+    build(S);
+    const devEnv = { ...PROD_ENV, DOCUMENT_AUTO_SHARE: 'true', DOCUMENT_AUTO_SHARE_ADMIN_ID: '2' };
+    expect(await devSweep(devEnv)).toMatchObject({ outcome: 'disabled', code: 'refused_in_production' });
+    await prodSweep(PROD_ENV);
+    await prodSweep(PROD_ENV);
+    expect(world.shares).toHaveLength(1);
+    expect(world.events).toHaveLength(1);
+  });
+});
+
 describe('Private Charter Required Service compatibility', () => {
   const verify = (over = {}) => {
     build(PC);

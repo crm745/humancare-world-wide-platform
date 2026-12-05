@@ -9,7 +9,7 @@ const { newIds, HIGHLIGHT_MS, HIGHLIGHT_FROM } = require('../newItems');
 const { getCached, setCached, clearCache } = require('../screenCache');
 const { SKELETON, COLORS } = require('../../theme/colors');
 
-const read = (rel) => fs.readFileSync(path.join(__dirname, rel), 'utf8');
+const read = (rel) => fs.readFileSync(path.join(__dirname, rel), 'utf8').replace(/\r\n/g, '\n'); // compared with LF endings (a Windows checkout has CRLF)
 const TABS = ['home', 'all-services', 'my-requests', 'profile', 'corporate-dashboard']; // the bottom-tab screens live in app/(tabs)
 const app = (name) => read(`../../app/${TABS.includes(name) ? '(tabs)/' : ''}${name}.js`);
 const comp = (rel) => read(`../../components/${rel}`);

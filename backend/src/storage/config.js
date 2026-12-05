@@ -20,7 +20,11 @@ const REGION = /^[a-z]{2}(-[a-z]+)+-\d$/;
 function readStorageConfig(env = process.env) {
   const provider = String(env.STORAGE_PROVIDER || 'local').trim().toLowerCase();
   if (!PROVIDERS.includes(provider)) throw new StorageError('config_invalid', `STORAGE_PROVIDER must be one of: ${PROVIDERS.join(', ')}.`);
-  if (provider === 'local') return { provider };
+  if (provider === 'local') {
+    // Documents are never kept on a production server's own disk: a missing or mistyped STORAGE_PROVIDER is refused, not accepted.
+    if (env.NODE_ENV === 'production') throw new StorageError('config_invalid', 'STORAGE_PROVIDER must be "s3" when NODE_ENV is "production".');
+    return { provider };
+  }
 
   const get = (name) => String(env[name] || '').trim();
   const missing = ['AWS_REGION', 'AWS_S3_BUCKET'].filter((name) => !get(name));
@@ -46,4 +50,18 @@ function readStorageConfig(env = process.env) {
   };
 }
 
-module.exports = { readStorageConfig, PROVIDERS };
+// The private quarantine bucket for infected files (storage/quarantine.js): same region and credentials as the documents bucket, but NEVER
+// the same bucket (or the read-fallback one): its 30-day expiry rule must not be able to reach a patient's documents.
+function readQuarantineConfig(env = process.env) {
+  const get = (name) => String(env[name] || '').trim();
+  const bucket = get('AWS_S3_QUARANTINE_BUCKET');
+  if (!bucket) throw new StorageError('config_missing', 'AWS_S3_QUARANTINE_BUCKET is not set.');
+  if (!BUCKET.test(bucket) || bucket.includes('..')) throw new StorageError('config_invalid', 'AWS_S3_QUARANTINE_BUCKET is not a valid bucket name.');
+  if (bucket === get('AWS_S3_BUCKET') || bucket === get('AWS_S3_READ_FALLBACK_BUCKET')) {
+    throw new StorageError('config_invalid', 'AWS_S3_QUARANTINE_BUCKET must be a separate bucket from the documents buckets.');
+  }
+  const { readFallback, ...documents } = readStorageConfig({ ...env, STORAGE_PROVIDER: 's3', AWS_S3_READ_FALLBACK_BUCKET: '', AWS_S3_READ_FALLBACK_REGION: '' });
+  return { ...documents, bucket };
+}
+
+module.exports = { readStorageConfig, readQuarantineConfig, PROVIDERS };

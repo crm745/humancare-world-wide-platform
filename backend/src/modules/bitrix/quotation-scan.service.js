@@ -152,8 +152,8 @@ async function attemptScan(ctx, id) {
   if (verdict.status === SCAN.INFECTED) {
     const done = await saveOutcome(ctx, row, attempts, { status: SCAN.INFECTED, detail: `infected: ${clip(verdict.signature, 120)}`, definite: true, audit: scanAudit('quotation.scan_infected', row, 'infected') });
     if (done) {
-      ctx.log.error(`[ALERT] quotation ${row.id}: malware detected; the file is quarantined and the version can never be confirmed.`);
-      try { await storage.quarantine(row.storageKey, provider); } catch (err) { ctx.log.error(`[ALERT] quotation ${row.id}: the infected file could not be moved to quarantine (${(err && err.code) || 'error'}); it must be moved by hand.`); }
+      ctx.log.error(`[ALERT] quotation ${row.id}: malware detected; the file is being quarantined and the version can never be confirmed.`);
+      try { await storage.quarantine(row.storageKey, provider, { sha256: row.sha256, recordId: row.id, signature: verdict.signature }); } catch (err) { ctx.log.error(`[ALERT] quotation ${row.id}: the infected file could not be moved to quarantine (${(err && err.code) || 'error'}); it must be moved by hand.`); }
     }
     return { id, outcome: done ? 'infected' : 'discarded' };
   }

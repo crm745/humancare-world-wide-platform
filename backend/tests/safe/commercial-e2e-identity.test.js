@@ -13,6 +13,7 @@ const { recoverDealEvent, RecoveryError } = require('../../src/modules/bitrix/de
 const { createDispatcher } = require('../../src/modules/bitrix/queue/dispatcher');
 const { ACTUAL_PROFILE, ACTUAL_FIELD } = require('../../src/modules/bitrix/bitrix-profiles');
 const guard = require('../../src/common/safety/commercial-verification-target');
+const { isLiveTarget } = require('../../src/common/safety/commercial-live-targets');
 const kit = require('./commercial-verification-kit');
 
 const S = 'commercialair_stretcher';
@@ -32,6 +33,9 @@ const DEV = Object.freeze({
 });
 const PRODUCTION = Object.freeze({
   ...DEV, BITRIX_COMMERCIAL_E2E_RUN_ID: undefined, NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@db.invalid:3306/humancare_prod',
+  // The Stretcher activation cutoff (commercial-stretcher-cutoff.js), set well before every fixture's createdAt below so these E2E-identity safeguard
+  // tests (not about the cutoff itself) are unaffected by it. The cutoff's own rules are covered in commercial-deal-worker.test.js.
+  BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM: '2020-01-01T00:00:00.000Z',
 });
 
 const dealFor = (key, over = {}) => ({ ID: '9001', CATEGORY_ID: '0', STAGE_ID: 'NEW', [REFERENCE_FIELD]: REFERENCE, [SERVICE_FIELD]: [VALUE[key]], [NAME_FIELD]: RUN_NAME, ...over });
@@ -42,7 +46,7 @@ let request; let link; let event; let others; let bitrix; let sent; let log; let
 function setUp(key = S, { patientName = RUN_NAME, status = 'pending' } = {}) {
   request = {
     id: 61, userId: 12, serviceKey: key, referenceNumber: REFERENCE, status: 'submitted', reviewStatus: null, patientName, patientContact: '+919812345678',
-    preferredDate: new Date('2030-03-05T00:00:00Z'), bitrixLeadId: null,
+    preferredDate: new Date('2030-03-05T00:00:00Z'), bitrixLeadId: null, createdAt: new Date('2029-01-01'),
     ...(key === PC && { reviewStatus: 'approved', patientAge: 54, patientGender: 'female', travelType: 'patient_transfer', origin: 'Mumbai', destination: 'Delhi', criticalLevel: 'icu', oxygenRequired: false, country: 'India', equipOxygen: false }),
   };
   link = { caseId: 7, bitrixDealId: null, profile: 'actual', syncStatus: 'pending' };
@@ -253,7 +257,7 @@ function setUpAdoption(key, patientName = RUN_NAME) {
     };
     recoveryPrisma = {
       integrationOutbox: { findUnique: jest.fn(async () => ({ id: 1, eventType: 'bitrix.deal.create', caseId: 7, payload: { caseId: 7, profile: 'actual' } })) },
-      case: { findUnique: jest.fn(async () => ({ referenceNumber: REFERENCE, serviceRequest: { serviceKey: request.serviceKey, patientName: request.patientName } })) },
+      case: { findUnique: jest.fn(async () => ({ referenceNumber: REFERENCE, serviceRequestId: request.id, serviceRequest: { id: request.id, userId: request.userId, serviceKey: request.serviceKey, patientName: request.patientName } })) },
       serviceRequest: prisma.serviceRequest,
       $transaction: jest.fn(async (cb) => cb(tx)),
     };
@@ -425,4 +429,138 @@ test('the production adoption check never applies to development, Private Charte
   expect(identity.needsAdoptionCheck(real, PRODUCTION)).toBe(true);
   expect(identity.needsAdoptionCheck(real, DEV)).toBe(false);
   for (const serviceKey of [PC, 'commercialair', 'ground', null]) expect(identity.needsAdoptionCheck({ serviceKey, patientName: 'Asha Rao' }, PRODUCTION)).toBe(false);
+});
+
+// ---- live production E2E allowlist (commercial-live-targets.js) ---------------------------------------------------------------------------------
+describe('live production E2E allowlist', () => {
+  const liveEnv = (over = {}) => ({
+    ...DEV,
+    BITRIX_COMMERCIAL_E2E_RUN_ID: undefined,
+    NODE_ENV: 'production',
+    BITRIX_PRODUCTION_DATA_ENABLED: undefined,
+    DATABASE_URL: 'mysql://u:p@db.invalid:3306/humancare_prod',
+    BITRIX_COMMERCIAL_LIVE_E2E_TARGETS: '61:12',
+    BITRIX_COMMERCIAL_LIVE_E2E_EXPIRES: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    ...over,
+  });
+  const liveRequest = (over = {}) => ({ id: 61, userId: 12, serviceKey: S, patientName: 'Asha Rao', ...over });
+
+  test('an allowlisted Stretcher target passes record, run and deal checks without an E2E run ID or run-name uniqueness count', async () => {
+    setUp(S, { patientName: 'Asha Rao', status: 'ambiguous' });
+    const env = liveEnv();
+    const req = liveRequest();
+    expect(identity.isGuardedRecord(req, env)).toBe(true);
+    expect(identity.e2eRecordProblem(req, env)).toBeNull();
+    expect(await identity.e2eRunProblem(prisma, req, env)).toBeNull();
+    expect(prisma.serviceRequest.count).not.toHaveBeenCalled();
+    expect(identity.e2eDealProblem({ request: req, reference: REFERENCE, dealId: '9001', deal: dealFor(S, { [NAME_FIELD]: 'Asha Rao' }), env })).toBeNull();
+
+    bitrix.list = listed('9001');
+    bitrix.deal = dealFor(S, { [NAME_FIELD]: 'Asha Rao' });
+    await run(env);
+    expect(sent).toEqual(['crm.deal.list', 'crm.deal.get']);
+    expect(event.status).toBe('completed');
+    expect(link.bitrixDealId).toBe('9001');
+    expect(prisma.serviceRequest.count).not.toHaveBeenCalled();
+  });
+
+  test('an allowlisted Stretcher target can be adopted in Admin recovery without an E2E run ID', async () => {
+    setUpAdoption(S, 'Asha Rao');
+    bitrix.deal = dealFor(S, { [NAME_FIELD]: 'Asha Rao' });
+    expect(await adopt(liveEnv())).toMatchObject({ status: 'completed', bitrixDealId: '9001' });
+    expect(link.bitrixDealId).toBe('9001');
+    expect(recoveryPrisma.serviceRequest.count).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['wrong request ID', { id: 62 }],
+    ['wrong owner', { userId: 13 }],
+    ['swapped IDs', { id: 12, userId: 61 }],
+  ])('%s is refused', async (_name, over) => {
+    setUp(S, { patientName: 'Asha Rao' });
+    const env = liveEnv();
+    const req = liveRequest(over);
+    expect(identity.e2eRecordProblem(req, env)).toBe('e2e_run_id_missing');
+    expect(await identity.e2eRunProblem(prisma, req, env)).toBe('e2e_run_id_missing');
+    expect(identity.e2eDealProblem({ request: req, reference: REFERENCE, dealId: '9001', deal: dealFor(S, { [NAME_FIELD]: 'Asha Rao' }), env })).toBe('e2e_run_id_missing');
+  });
+
+  test('an expired target is refused, and expiry is re-evaluated via isLiveTarget without caching', async () => {
+    setUp(S, { patientName: 'Asha Rao' });
+    const req = liveRequest();
+    const expiredEnv = liveEnv({ BITRIX_COMMERCIAL_LIVE_E2E_EXPIRES: new Date(Date.now() - 1000).toISOString() });
+    expect(identity.e2eRecordProblem(req, expiredEnv)).toBe('e2e_run_id_missing');
+    expect(await identity.e2eRunProblem(prisma, req, expiredEnv)).toBe('e2e_run_id_missing');
+    expect(identity.e2eDealProblem({ request: req, reference: REFERENCE, dealId: '9001', deal: dealFor(S, { [NAME_FIELD]: 'Asha Rao' }), env: expiredEnv })).toBe('e2e_run_id_missing');
+
+    const t0 = Date.parse('2030-05-01T10:00:00.000Z');
+    const slidingEnv = liveEnv({ BITRIX_COMMERCIAL_LIVE_E2E_EXPIRES: '2030-05-01T11:00:00.000Z' });
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(t0);
+    try {
+      expect(identity.e2eRecordProblem(req, slidingEnv)).toBeNull();
+      nowSpy.mockReturnValue(Date.parse('2030-05-01T11:00:00.000Z'));
+      expect(identity.e2eRecordProblem(req, slidingEnv)).toBe('e2e_run_id_missing');
+      expect(await identity.e2eRunProblem(prisma, req, slidingEnv)).toBe('e2e_run_id_missing');
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  test('Wheelchair and Private Charter are not allowlisted', async () => {
+    setUp(W, { patientName: 'Asha Rao' });
+    const env = liveEnv();
+    const wheelchair = liveRequest({ serviceKey: W });
+    const privateCharter = liveRequest({ serviceKey: PC });
+
+    expect(isLiveTarget(wheelchair, env)).toBe(false);
+    expect(identity.isGuardedRecord(wheelchair, env)).toBe(true);
+    expect(identity.e2eRecordProblem(wheelchair, env)).toBe('e2e_run_id_missing');
+    expect(await identity.e2eRunProblem(prisma, wheelchair, env)).toBe('e2e_run_id_missing');
+    expect(identity.e2eDealProblem({ request: wheelchair, reference: REFERENCE, dealId: '9001', deal: dealFor(W, { [NAME_FIELD]: 'Asha Rao' }), env })).toBe('e2e_run_id_missing');
+
+    expect(isLiveTarget(privateCharter, env)).toBe(false);
+    expect(identity.isGuardedRecord(privateCharter, env)).toBe(false);
+  });
+
+  test('a trimmed matching patient name passes', () => {
+    const env = liveEnv();
+    expect(identity.e2eDealProblem({ request: liveRequest(), reference: REFERENCE, dealId: '9001', deal: dealFor(S, { [NAME_FIELD]: '  Asha Rao  ' }), env })).toBeNull();
+    expect(identity.e2eDealProblem({ request: liveRequest({ patientName: ' Asha Rao ' }), reference: REFERENCE, dealId: '9001', deal: dealFor(S, { [NAME_FIELD]: 'Asha Rao' }), env })).toBeNull();
+  });
+
+  test.each([
+    ['another patient name', 'Priya Nair'],
+    ['different case', 'asha rao'],
+    ['partial name', 'Asha'],
+    ['empty string', ''],
+    ['whitespace only', '   '],
+    ['missing', undefined],
+    ['non-string', ['Asha Rao']],
+  ])('a different patient name (%s) fails', (_name, dealName) => {
+    const env = liveEnv();
+    expect(identity.e2eDealProblem({ request: liveRequest(), reference: REFERENCE, dealId: '9001', deal: dealFor(S, { [NAME_FIELD]: dealName }), env })).toBe('e2e_deal_patient_name_mismatch');
+  });
+
+  test.each([
+    ['wrong Deal ID', { ID: '9002' }, 'e2e_deal_id_mismatch'],
+    ['wrong Category', { CATEGORY_ID: '38' }, 'e2e_category_mismatch'],
+    ['wrong reference', { [REFERENCE_FIELD]: 'REQ-9999' }, 'e2e_reference_mismatch'],
+    ['wrong Required Service (Wheelchair)', { [SERVICE_FIELD]: [VALUE[W]] }, 'e2e_required_service_mismatch'],
+    ['missing Required Service', { [SERVICE_FIELD]: [] }, 'e2e_required_service_mismatch'],
+    ['two Required Service values', { [SERVICE_FIELD]: [VALUE[S], VALUE[W]] }, 'e2e_required_service_mismatch'],
+  ])('%s still fails for an allowlisted Stretcher target', (_name, over, code) => {
+    const env = liveEnv();
+    expect(identity.e2eDealProblem({ request: liveRequest(), reference: REFERENCE, dealId: '9001', deal: dealFor(S, { [NAME_FIELD]: 'Asha Rao', ...over }), env })).toBe(code);
+  });
+
+  test('ordinary E2E marker records are never loosened by the live allowlist', async () => {
+    setUp(S, { patientName: RUN_NAME });
+    const req = liveRequest({ patientName: RUN_NAME });
+    expect(identity.e2eRecordProblem(req, liveEnv())).toBe('e2e_run_id_missing');
+    const envWithRun = liveEnv({ BITRIX_COMMERCIAL_E2E_RUN_ID: RUN_ID });
+    expect(identity.e2eRecordProblem(req, envWithRun)).toBeNull();
+    expect(await identity.e2eRunProblem(prisma, req, envWithRun)).toBeNull();
+    expect(prisma.serviceRequest.count).toHaveBeenCalledTimes(1);
+    expect(identity.e2eDealProblem({ request: req, reference: REFERENCE, dealId: '9001', deal: dealFor(S, { [NAME_FIELD]: `  ${RUN_NAME}  ` }), env: envWithRun })).toBe('e2e_deal_patient_name_mismatch');
+  });
 });
