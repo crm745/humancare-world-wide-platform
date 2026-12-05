@@ -6,19 +6,19 @@ import { Pagination } from '@/components/ui/Pagination';
 import { Tabs } from '@/components/ui/Tabs';
 import { RequestListToolbar } from '../components/RequestListToolbar';
 import { SUBMISSION_COLUMNS } from '../columns';
-import { OPEN_STATUSES } from '../requestStatus.mjs';
+import { OPEN_STATUSES, QUEUE_STATUSES } from '../requestStatus.mjs';
 import { PAGE_SIZE, useRequestList } from '../useRequestList';
 
 // Every submitted request whose document review is not complete yet (its Case already exists).
-// Drafts (no document uploaded) and approved requests are not part of this list.
+// Private Charter requests still awaiting their (optional) medical reports are listed too, as "Awaiting Documents". Other services' drafts and approved requests are not part of this list.
 const TABS = [
-  { value: OPEN_STATUSES, label: 'All open' },
+  { value: QUEUE_STATUSES, label: 'All open' },
   { value: 'in_review', label: 'In review' },
   { value: 'changes_requested', label: 'Changes requested' },
 ];
 
 export default function IncompleteSubmissionsPage() {
-  const [status, setStatus] = useState(OPEN_STATUSES);
+  const [status, setStatus] = useState(QUEUE_STATUSES);
   const list = useRequestList(status);
 
   const searching = list.search !== '';

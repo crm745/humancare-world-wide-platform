@@ -7,7 +7,7 @@ import { EMERGENCY_TEL } from '../../data/mock';
 import { errorText } from '../../lib/errorText';
 import { navReplace } from '../../lib/nav';
 import { apiGet, apiUpload } from '../../lib/api';
-import { pendingFiles, recoverUploads, submissionState } from '../../lib/requestUploads';
+import { pendingFiles, recoverUploads, submissionState, uploadOutcome } from '../../lib/requestUploads';
 import { uploadSummary } from '../../lib/uploadRecovery';
 import { fieldsFor } from '../../lib/additionalUploads';
 import { secureUuid } from '../../lib/secureRandom';
@@ -50,7 +50,11 @@ export default function RequestSubmitted() {
   const missing = saved ? pendingFiles(draft.files, draft.uploaded) : [];
   const incomplete = missing.length > 0;
   // Private Charter only: not one document has been accepted, so the request is only a draft, not submitted (it needs at least one).
+  // The request itself IS saved (it has its reference); the server just holds it as a draft until a document is accepted. The screen says which of the two it is: no document was chosen
+  // (nothing failed: it waits for one), or the chosen document did not upload (retry). It never says the request was not saved.
   const isDraft = saved && isPrivateCharter(draft.service) ? submissionState(draft) === 'draft' : false;
+  const outcome = isDraft ? uploadOutcome(draft) : null;
+  const awaitingFile = outcome === 'saved_no_file';
   const fetchRequest = (id) => apiGet(`/requests/me/${id}`);
   const [submittedAt] = useState(() => new Date()); // this screen opens right after the request was saved: now is the submission time
   // Announced once, in the person's language, when the confirmation opens (the animated picture is hidden from screen readers).
@@ -121,7 +125,7 @@ export default function RequestSubmitted() {
 
   const submittedOn = t('sub_submitted_on', { date: `${formatDate(submittedAt)}, ${formatTime(submittedAt)}` });
   const bodyText = isDraft
-    ? t('sub_draft_body')
+    ? t(awaitingFile ? 'sub_saved_nofile_body' : 'sub_saved_failed_body')
     : incomplete
     ? pluralText(t, lang, 'sub_incomplete_body', missing.length)
     : recovered ? t('sub_recovered_body') : t('request_received_sub');
@@ -131,7 +135,7 @@ export default function RequestSubmitted() {
       <TopBar title={t('request_submitted_title')} onBack={() => navReplace('/home')} />
       <Body contentClassName="items-center px-4 pt-2 pb-4" grow>
         <View style={{ width: '100%', alignItems: 'center', gap: 12 }}>
-          {incomplete ? (
+          {incomplete || awaitingFile ? (
             <View className="h-[108px] w-[108px] items-center justify-center rounded-full bg-primary-soft">
               <TriangleAlert size={48} color={COLORS.primary} strokeWidth={2} />
             </View>
@@ -139,7 +143,7 @@ export default function RequestSubmitted() {
 
           <View style={{ alignItems: 'center' }}>
             <Text accessibilityRole="header" style={{ textAlign: 'center', fontFamily: FONT[800], fontSize: 24, lineHeight: 30, color: '#0D2340' }}>
-              {isDraft ? t('sub_draft_title') : incomplete ? t('sub_docs_missing_title') : t('sub_title_submitted')}
+              {isDraft ? t('sub_saved_title') : incomplete ? t('sub_docs_missing_title') : t('sub_title_submitted')}
             </Text>
             <Text accessibilityRole={incomplete ? 'alert' : undefined} style={{ marginTop: 6, maxWidth: 320, textAlign: 'center', fontFamily: FONT[400], fontSize: 15, lineHeight: 22, color: '#5B6B84' }}>{bodyText}</Text>
           </View>
@@ -150,9 +154,9 @@ export default function RequestSubmitted() {
                 <Text style={{ fontFamily: FONT[600], fontSize: 12, lineHeight: 16, color: '#5B6B84' }}>{t('lbl_request_id')}</Text>
                 <Text style={{ fontFamily: FONT[800], fontSize: 18, lineHeight: 24, color: '#0D2340' }}>{id}</Text>
               </View>
-              {incomplete ? (
+              {incomplete || awaitingFile ? (
                 <View className="rounded-full bg-primary-soft px-2.5 py-1">
-                  <Text className="font-inter-black text-[11.5px] uppercase tracking-wide text-primary-dark">{isDraft ? t('sub_not_submitted_pill') : t('sub_docs_missing_pill')}</Text>
+                  <Text className="font-inter-black text-[11.5px] uppercase tracking-wide text-primary-dark">{isDraft ? t('sub_awaiting_pill') : t('sub_docs_missing_pill')}</Text>
                 </View>
               ) : <Pill status="submitted" />}
             </View>
@@ -168,7 +172,7 @@ export default function RequestSubmitted() {
             </Card>
           )}
 
-          {!incomplete && (
+          {!incomplete && !awaitingFile && (
             <Card className="w-full" style={{ borderRadius: 18, paddingVertical: 14, paddingHorizontal: 16 }}>
               <Text className="mb-3 font-inter-black text-[13.5px] text-navy">{t('next_steps_label')}</Text>
               <View style={{ gap: 12 }}>

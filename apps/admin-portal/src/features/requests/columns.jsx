@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/Badge';
 import { formatCalendarDay, formatDateTime } from './format';
-import { REVIEW_STATUS_LABEL, URGENCY_LABEL, documentBadges, statusTone } from './requestStatus.mjs';
+import { REVIEW_STATUS_LABEL, URGENCY_LABEL, documentBadges, statusLabel, statusTone } from './requestStatus.mjs';
 
 const reference = (from) => ({
   key: 'referenceNumber',
@@ -46,7 +46,7 @@ export const SUBMISSION_COLUMNS = [
   {
     key: 'reviewStatus',
     header: 'Status',
-    render: (r) => <Badge tone={statusTone(r.reviewStatus)}>{REVIEW_STATUS_LABEL[r.reviewStatus] ?? r.reviewStatus}</Badge>,
+    render: (r) => <Badge tone={statusTone(r.reviewStatus)}>{statusLabel(r)}</Badge>,
   },
   {
     key: 'documents',

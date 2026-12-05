@@ -39,6 +39,27 @@ describe('GET /geo/cities: access', () => {
 describe('GET /geo/cities: search', () => {
   beforeAll(() => seed());
 
+  it('country=XX limits the search to that country; no country keeps it worldwide', async () => {
+    const nz = await get('/geo/cities?q=wellin&country=NZ');
+    expect(nz.status).toBe(200);
+    expect(nz.body.cities.map((c) => c.countryCode)).toEqual(['NZ']);
+    const us = await get('/geo/cities?q=wellin&country=us'); // the code is read case-insensitively
+    expect(us.status).toBe(200);
+    expect(us.body.cities.map((c) => c.countryCode)).toEqual(['US']);
+    const all = await get('/geo/cities?q=wellin');
+    expect(all.body.cities.map((c) => c.countryCode).sort()).toEqual(['NZ', 'US']);
+  });
+
+  it.each(['', 'IND', 'ZZ', '1', 'N', 'N Z'])('refuses country=%p with a 400 on the country field (never ignored)', async (code) => {
+    const res = await get(`/geo/cities?q=wellin&country=${encodeURIComponent(code)}`);
+    expect(res.status).toBe(400);
+    expect(res.body.fields.country).toMatch(/two-letter ISO 3166-1 code/);
+  });
+
+  it('refuses a repeated country parameter', async () => {
+    expect((await get('/geo/cities?q=wellin&country=NZ&country=US')).status).toBe(400);
+  });
+
   it('returns matching cities with the GeoNames credit', async () => {
     const res = await get('/geo/cities?q=mumbai');
     expect(res.status).toBe(200);

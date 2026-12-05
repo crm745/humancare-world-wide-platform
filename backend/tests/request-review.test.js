@@ -27,8 +27,32 @@ const { IDS, ROWS } = require('./fixtures/geo-cities');
 
 jest.setTimeout(30000);
 
-const PDF = '%PDF-1.4 a medical report';
-const EICAR = '%PDF-1.4 EICAR-TEST-FILE';
+// Structurally valid, ASCII-only PDFs (the storage service parses every PDF it is given, storage/structure.js), built with correct xref offsets so a test can still compare them as text.
+// EICAR is the same document with the EICAR test text in a PDF comment: it passes the structure check, so it reaches ClamAV (the fake clamd flags that text), which is what the infected-file tests need.
+function buildPdf(comment) {
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [ 3 0 R ] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [ 0 0 200 200 ] /Resources << >> >>'];
+  let out = `%PDF-1.4
+% ${comment}
+`;
+  const offsets = objs.map((o, i) => { const at = out.length; out += `${i + 1} 0 obj
+${o}
+endobj
+`; return at; });
+  const xref = out.length;
+  out += `xref
+0 ${objs.length + 1}
+0000000000 65535 f 
+${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n 
+`).join('')}trailer
+<< /Size ${objs.length + 1} /Root 1 0 R >>
+startxref
+${xref}
+%%EOF
+`;
+  return out;
+}
+const PDF = buildPdf('a medical report');
+const EICAR = buildPdf('EICAR-TEST-FILE');
 const auth = (token) => ({ Authorization: `Bearer ${token}` });
 const sha = (content) => crypto.createHash('sha256').update(content).digest('hex');
 const pcBody = {

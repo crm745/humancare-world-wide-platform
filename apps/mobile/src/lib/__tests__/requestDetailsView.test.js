@@ -267,13 +267,13 @@ describe('the whole screen model', () => {
   test('a Private Charter request shows everything', () => {
     const view = V.detailsView(charter, t);
     expect(view.patient.fields.map((f) => [f.key, f.value])).toEqual([
-      ['name', 'Asha Rao'], ['age', '64'], ['gender', 'Male'], ['country', 'India'], ['contact', '+91 98765 43210'],
+      ['name', 'Asha Rao'], ['age', '64'], ['gender', 'Male'], ['contact', '+91 98765 43210'], // (no second Country row: the country is the Origin Country in the trip)
     ]);
     expect(view.patient.fields.find((f) => f.key === 'name').full).toBe(true);
     expect(view.medical.care).toEqual(['ICU / Critical', 'Stable / Monitored']);
     expect(view.medical.mobility).toBe('Bedridden');
     expect(view.medical.equipment.items).toEqual(['Oxygen']);
-    expect(view.trip.rows).toEqual([{ key: 'date', label: 'Date of service', value: '14 Nov 2026', full: false }]);
+    expect(view.trip.rows).toEqual([{ key: 'originCountry', label: 'Origin Country', value: 'India', full: true }, { key: 'date', label: 'Date of service', value: '14 Nov 2026', full: false }]);
   });
   test('Mortal Remains (an older request, scope only in its key): the deceased, the relation, the place and day of death, the transfer date and type', () => {
     const mortal = { ...base, serviceKey: 'mortal_international', serviceType: 'Mortal Remains — International', deceasedRelation: 'Son', placeOfDeath: 'Dubai Hospital, Dubai', dateOfDeath: '2026-11-10T00:00:00.000Z' };
@@ -350,5 +350,33 @@ describe('the i18n keys', () => {
     expect(i18n.EN.rd_approved_title).toBe('Request approved');
     expect(i18n.EN.rd_approved_text).toBe('Your case is being set up. Live tracking turns on here once our team starts work.');
     expect(read('../../app/request-details.js')).not.toContain('Under medical review');
+  });
+});
+
+describe('Private Charter: its Origin Country and Destination Country in the trip details', () => {
+  const rowsOf = (request, lang) => V.detailsView(request, lang || t).trip.rows.map((r) => [r.key, r.label, r.value]);
+  test('both countries are shown as separate rows before the date: Origin from the existing country, Destination from its stored code', () => {
+    const rows = rowsOf({ ...charter, country: 'IN', destinationCountryCode: 'AE' });
+    expect(rows.slice(0, 2)).toEqual([['originCountry', 'Origin Country', 'India'], ['destinationCountry', 'Destination Country', 'United Arab Emirates']]);
+    expect(rows.map((r) => r[0])).toContain('date');
+  });
+  test('there is no duplicate patient Country row', () => {
+    const v = V.detailsView({ ...charter, country: 'IN', destinationCountryCode: 'AE' }, t);
+    expect(v.patient.fields.map((f) => f.key)).not.toContain('country');
+  });
+  test('an older request: no destination code shows only Origin Country (falling back to the stored origin code when there is no country)', () => {
+    expect(rowsOf(charter).map((r) => r[0])).toEqual(['originCountry', 'date']);
+    expect(rowsOf({ ...charter, country: '', originCountryCode: 'IN' }).slice(0, 1)).toEqual([['originCountry', 'Origin Country', 'India']]);
+    expect(rowsOf({ ...charter, country: '', originCountryCode: null }).map((r) => r[0])).toEqual(['date']);
+  });
+  test('the labels are in the language of the app (the existing keys)', () => {
+    const rows = rowsOf({ ...charter, destinationCountryCode: 'AE' }, tHi);
+    expect(rows[0][1]).toBe(i18n.HI.field_origin_country);
+    expect(rows[1][1]).toBe(i18n.HI.field_destination_country);
+  });
+  test.each(['air', 'commercialair_stretcher', 'ground', 'mortal', 'tele', 'homecare', 'corporate', 'medvalue', 'marine'])('%s: codes in the data never add the Private Charter rows', (key) => {
+    const keys = V.detailsView({ ...base, serviceType: key, serviceKey: key, originCountryCode: 'IN', destinationCountryCode: 'AE' }, t).trip.rows.map((r) => r.key);
+    expect(keys).not.toContain('originCountry');
+    expect(keys).not.toContain('destinationCountry');
   });
 });

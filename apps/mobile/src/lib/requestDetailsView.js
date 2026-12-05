@@ -299,6 +299,12 @@ export function detailsView(request, t) {
   const docs = documentRows(request, t);
   // Destination Country: the first row of the trip details, only for the three services that ask it and only when one was saved (the server sends it then and not otherwise).
   const destRow = asksDestinationCountry(request.serviceKey) ? field('destinationCountry', t('field_destination_country'), countryLabel(request.destinationCountry), true) : null;
+  // Private Charter: Origin Country (the request's existing country, which is the origin country; an older request without one falls back to the origin city's stored code) and Destination
+  // Country (its stored code, when it has one) are separate rows; the patient section shows no second Country row for it. Other services never read these.
+  const charterCountryRows = textOf(request.serviceKey) === 'privatecharter' ? [
+    field('originCountry', t('field_origin_country'), countryLabel(request.country || request.originCountryCode), true),
+    field('destinationCountry', t('field_destination_country'), countryLabel(request.destinationCountryCode), true),
+  ] : [];
 
   return {
     header: {
@@ -324,7 +330,7 @@ export function detailsView(request, t) {
         field('gender', t('field_gender'), genderLabel(request.patientGender, t)),
         // Relationship to Patient: only a request of the five services that ask it, and only when one was saved (the server sends it then and not otherwise).
         ...(asksPatientRelationship(request.serviceKey) ? [field('relationship', t('field_patient_relationship'), patientRelationshipLabel(request.patientRelationship, t), true)] : []),
-        ...(corporate ? [] : [field('country', t(asksDestinationCountry(request.serviceKey) ? 'field_origin_country' : 'field_country'), countryLabel(request.country))]),
+        ...(corporate || textOf(request.serviceKey) === 'privatecharter' ? [] : [field('country', t(asksDestinationCountry(request.serviceKey) ? 'field_origin_country' : 'field_country'), countryLabel(request.country))]),
         field('contact', corporate ? corporateText(t, 'corp_patient_contact') : t('rd_contact'), phoneLabel(request.patientContact)),
         // The Preferred Date, the Office Address (as stored, line breaks kept: it is NOT a route) and the Office Country: only when the request has them (a request saved before
         // they existed shows none of them).
@@ -360,6 +366,7 @@ export function detailsView(request, t) {
       to: textOf(request.destination),
       rows: compact([
         destRow,
+        ...charterCountryRows,
         field('date', t(mortal ? 'rd_date_transfer' : 'rd_date_service'), formatDateOnly(request.preferredDate)),
         field('travelType', t('field_travel_type'), charterTravelLabel(request.travelType, t)),
         field('travel', t('field_airline_mode'), travel ? t(travel) : ''),

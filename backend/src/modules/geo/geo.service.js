@@ -155,25 +155,36 @@ function resetFreshnessReminder() {
 // and the three small answers are merged. The overall top few are always among them: a city that
 // ranks in the top n overall ranks at least that high inside the list where it matched. Asking for
 // every match and sorting them all took seconds on a short prefix.
-async function searchCities(query, { limit = 8, now = Date.now() } = {}) {
+async function searchCities(query, { limit = 8, now = Date.now(), country = null } = {}) {
   void checkDatasetAge({ now });
   const take = Math.min(Math.max(Number(limit) || 8, 1), SEARCH_MAX_RESULTS);
   const prefix = `${escapeLike(query.normalize('NFC'))}%`;
-  const floor = Array.from(query).length <= SHORT_QUERY_LENGTH ? Prisma.sql`AND population >= ${SHORT_QUERY_MIN_POPULATION}` : Prisma.empty;
+  const short = Array.from(query).length <= SHORT_QUERY_LENGTH;
+  const floor = short ? Prisma.sql`AND population >= ${SHORT_QUERY_MIN_POPULATION}` : Prisma.empty;
+  // Optional country filter (an ISO 3166-1 alpha-2 code the caller has already validated). Without it every fragment below is empty and the
+  // statement is exactly the one that has always run, so existing callers are unaffected. With it, each of the three lists is limited to that
+  // country BEFORE its top few are taken, so the best matches of the country are found, not the world's best matches filtered afterwards.
+  const inCountry = country ? Prisma.sql`AND country_code = ${country}` : Prisma.empty;
+  // The other-names table has no country of its own: with a country it is joined to the city it belongs to.
+  const namesList = country
+    ? Prisma.sql`SELECT n.geoname_id, n.population FROM geonames_city_names n JOIN geonames_cities nc ON nc.geoname_id = n.geoname_id
+           WHERE n.name LIKE ${prefix} AND nc.country_code = ${country} ${short ? Prisma.sql`AND n.population >= ${SHORT_QUERY_MIN_POPULATION}` : Prisma.empty}
+           ORDER BY n.population DESC, n.geoname_id ASC LIMIT ${take}`
+    : Prisma.sql`SELECT geoname_id, population FROM geonames_city_names WHERE name LIKE ${prefix} ${floor}
+           ORDER BY population DESC, geoname_id ASC LIMIT ${take}`;
   const rows = await prisma.$queryRaw(Prisma.sql`
     SELECT c.geoname_id AS geonameId, c.name, c.admin1_name AS admin1Name, c.country_code AS countryCode,
            c.feature_code AS featureCode, c.population, c.timezone, c.verified_at AS verifiedAt
     FROM geonames_cities c
     JOIN (
       SELECT geoname_id, population FROM (
-        (SELECT geoname_id, population FROM geonames_cities WHERE name LIKE ${prefix} ${floor}
+        (SELECT geoname_id, population FROM geonames_cities WHERE name LIKE ${prefix} ${inCountry} ${floor}
            ORDER BY population DESC, geoname_id ASC LIMIT ${take})
         UNION
-        (SELECT geoname_id, population FROM geonames_cities WHERE ascii_name LIKE ${prefix} ${floor}
+        (SELECT geoname_id, population FROM geonames_cities WHERE ascii_name LIKE ${prefix} ${inCountry} ${floor}
            ORDER BY population DESC, geoname_id ASC LIMIT ${take})
         UNION
-        (SELECT geoname_id, population FROM geonames_city_names WHERE name LIKE ${prefix} ${floor}
-           ORDER BY population DESC, geoname_id ASC LIMIT ${take})
+        (${namesList})
       ) candidates
       ORDER BY population DESC, geoname_id ASC LIMIT ${take}
     ) matched ON matched.geoname_id = c.geoname_id

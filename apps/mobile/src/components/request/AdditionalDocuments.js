@@ -19,6 +19,7 @@ import { uploadJournal } from '../../lib/uploadJournalDevice';
 import { Button, Text } from '../ui';
 import { Card, Section } from './DetailsParts';
 import { ReportTiles } from './fields';
+import { isPrivateCharter } from '../../lib/privateCharter';
 
 const BLOCKED_TEXT = (t) => ({ approved: t('ad_blocked_approved'), limit: t('ad_blocked_limit', { max: MAX_DOCUMENTS_PER_REQUEST }) });
 
@@ -142,6 +143,7 @@ export default function AdditionalDocuments({ request, onUploaded, pendingUpload
             files={files}
             onChange={changeFiles}
             multiple={!replacing}
+            charterFormats={isPrivateCharter(request.serviceKey)}
             maxFiles={Math.min(MAX_REPORT_FILES, remainingSlots(documents))}
           />
         </View>

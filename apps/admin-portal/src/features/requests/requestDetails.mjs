@@ -66,6 +66,24 @@ export function cityLabels(serviceKey) {
   return serviceKey === 'privatecharter' ? { origin: 'Origin City', destination: 'Destination City' } : { origin: 'Origin', destination: 'Destination' };
 }
 
+const regionNames = typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'region' }) : null;
+/** An ISO 3166-1 alpha-2 code as its English country name; the code itself when the name cannot be worked out. null for nothing / not a code. */
+export function countryNameOf(code) {
+  if (typeof code !== 'string' || !/^[A-Za-z]{2}$/.test(code.trim())) return null;
+  const iso = code.trim().toUpperCase();
+  try { const name = regionNames && regionNames.of(iso); return name && name !== iso ? name : iso; } catch { return iso; }
+}
+
+/**
+ * Private Charter's Origin Country and Destination Country. The Origin Country is the request's own `country` (the form's single patient/origin country, an ISO code); a request without a
+ * usable one falls back to the stored origin_country_code. The Destination Country is destination_country_code (filled from the verified city or the country selected for a typed one).
+ * null for each on every other service and where there is no code (older requests).
+ */
+export function tripCountries(request) {
+  if (!request || request.serviceKey !== 'privatecharter') return { origin: null, destination: null };
+  return { origin: countryNameOf(request.country) || countryNameOf(request.originCountryCode), destination: countryNameOf(request.destinationCountryCode) };
+}
+
 /** Private Charter oxygen: "No", "Yes, 4 LPM", or "Yes" when the rate is missing. null when the request has no answer (older requests). */
 export function oxygenLabel(request) {
   if (request.oxygenRequired === true) return Number.isInteger(request.oxygenFlowLpm) ? `Yes, ${request.oxygenFlowLpm} LPM` : 'Yes';
@@ -278,7 +296,7 @@ export function eventView(event, { documents = [], user = null } = {}) {
 /** Where "back" goes when the page was not opened from a list: drafts have their own list. */
 export function backTarget(request, from) {
   if (from === '/requests' || from === '/requests/drafts') return from;
-  return request?.reviewStatus === 'awaiting_documents' ? '/requests/drafts' : '/requests';
+  return request?.reviewStatus === 'awaiting_documents' && request?.serviceKey !== 'privatecharter' ? '/requests/drafts' : '/requests';
 }
 
 export const backLabel = (path) => (path === '/requests/drafts' ? 'Drafts' : 'Incomplete Submissions');

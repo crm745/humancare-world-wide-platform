@@ -30,6 +30,9 @@ const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 // Which detected types each upload policy accepts. Unknown policy names accept nothing.
 const POLICIES = Object.freeze({
   patient: ['pdf', 'jpeg', 'png', 'webp'],
+  // Private Charter Air Ambulance medical reports: PDF and JPEG only. Same checks as 'patient' (real content, declared MIME type, extension, structure, size, scan); only the allowed set is smaller.
+  // Chosen per request by requests/upload-policy.js patientUploadPolicy; no other service uses it.
+  patient_pdf_jpeg: ['pdf', 'jpeg'],
   organization: ['pdf', 'jpeg', 'png', 'webp', 'docx'],
 });
 

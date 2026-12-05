@@ -522,7 +522,11 @@ async function installMockApi(context, initial = {}) {
       const limit = Number(searchParams.get('limit')) || 50;
       const offset = Number(searchParams.get('offset')) || 0;
       const matching = state.requests.filter((r) => {
-        const okStatus = status ? status.split(',').includes(r.reviewStatus) : r.reviewStatus !== 'awaiting_documents';
+        // Like the backend: awaiting_documents asked for WITH other statuses is Private Charter only (its reports are optional); alone it is every draft.
+        const wanted = status ? status.split(',') : null;
+        const okStatus = wanted
+          ? (wanted.length > 1 && r.reviewStatus === 'awaiting_documents' ? wanted.includes('awaiting_documents') && r.serviceKey === 'privatecharter' : wanted.includes(r.reviewStatus))
+          : r.reviewStatus !== 'awaiting_documents';
         const okSearch = !search || r.referenceNumber.toLowerCase().includes(search) || r.patientName.toLowerCase().includes(search);
         return okStatus && okSearch;
       });

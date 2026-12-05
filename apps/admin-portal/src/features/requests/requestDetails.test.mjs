@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backLabel, backTarget, careLevelLabel, cityLabels, criticalLevelLabel, oxygenLabel, travelTypeLabel, documentView, equipmentList, eventView, formatBytes, mobilityLabel, sortEvents } from './requestDetails.mjs';
+import { backLabel, backTarget, careLevelLabel, cityLabels, countryNameOf, criticalLevelLabel, oxygenLabel, travelTypeLabel, tripCountries, documentView, equipmentList, eventView, formatBytes, mobilityLabel, sortEvents } from './requestDetails.mjs';
 
 const doc = (over = {}) => ({
   id: 1, originalName: 'report.pdf', sizeBytes: 2048, mimeType: 'application/pdf', uploadedAt: '2026-11-01T10:00:00Z', replacesId: null, supersededAt: null,
@@ -172,4 +172,25 @@ test('critical levels: the new options read by name, and ECMO on older requests 
   assert.equal(criticalLevelLabel('home,ward,ecmo,inotropic'), 'ECMO, Ward, Inotropic, Home');
   assert.equal(careLevelLabel('crit_icu,crit_ward,crit_inotropic,crit_home'), 'ICU, Ward, Inotropic, Home');
   assert.equal(careLevelLabel('crit_ecmo'), 'ECMO');
+});
+
+test('a country code becomes its English name; anything that is not a code gives nothing', () => {
+  assert.equal(countryNameOf('IN'), 'India');
+  assert.equal(countryNameOf('cn'), 'China');
+  assert.equal(countryNameOf(' ae '), 'United Arab Emirates');
+  for (const bad of [null, undefined, '', 'India', 'IND', 'I', 1, {}]) assert.equal(countryNameOf(bad), null);
+});
+
+test('Private Charter shows its Origin country (the request country) and Destination country (its stored code)', () => {
+  const request = { serviceKey: 'privatecharter', country: 'IN', originCountryCode: 'IN', destinationCountryCode: 'CN' };
+  assert.deepEqual(tripCountries(request), { origin: 'India', destination: 'China' });
+  assert.deepEqual(tripCountries({ serviceKey: 'privatecharter', country: 'IN', destinationCountryCode: 'CN' }), { origin: 'India', destination: 'China' });
+});
+
+test('older Private Charter requests (no codes) and every other service show no trip countries', () => {
+  assert.deepEqual(tripCountries({ serviceKey: 'privatecharter', originCountryCode: null, destinationCountryCode: null }), { origin: null, destination: null });
+  assert.deepEqual(tripCountries({ serviceKey: 'privatecharter', originCountryCode: 'IN', destinationCountryCode: null }), { origin: 'India', destination: null });
+  assert.deepEqual(tripCountries({ serviceKey: 'ground', originCountryCode: 'IN', destinationCountryCode: 'CN' }), { origin: null, destination: null });
+  assert.deepEqual(tripCountries(null), { origin: null, destination: null });
+  assert.deepEqual(tripCountries(undefined), { origin: null, destination: null });
 });

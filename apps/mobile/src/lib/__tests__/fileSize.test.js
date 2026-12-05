@@ -139,7 +139,7 @@ describe('the form wiring (source checks): every source of a file goes through o
   const fields = read('components/request/fields.js');
   test('both the picker and the camera call the one async add(), which vets every file with a resolved size', () => {
     expect(fields).toContain('const add = async (pickedFiles) => {');
-    expect(fields).toContain('vetPickedFile(file, readFileSize, ALLOWED_MIME_TYPES)');
+    expect(fields).toContain('vetReportFile(file, { charter: charterFormats, readSize: readFileSize, readHead: readFileHead, allowedTypes: ALLOWED_MIME_TYPES })'); // (vetReportFile is vetPickedFile for every service but Private Charter)
     expect(fields).toContain('await add(result.assets.map((a) => ({ uri: a.uri, name: a.name, mimeType: a.mimeType, size: a.size })));');
     expect(fields).toContain("await add([{ uri: a.uri, name: a.fileName || `report-${Date.now()}.jpg`, mimeType: a.mimeType || 'image/jpeg', size: a.fileSize }]);");
   });

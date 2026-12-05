@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const { prisma } = require('../../db/prisma');
 const { UPLOAD_DIR } = require('../../middleware/upload.middleware');
-const { URGENCY_TO_CASE } = require('../../common/constants/request.constants');
+const { URGENCY_TO_CASE, PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const clamav = require('../../integrations/clamav/clamav');
 const { requestRecordData } = require('../requests/request-record');
 const { findOwnedByClientRequestId, isUniqueViolation } = require('../requests/client-request-id');
@@ -161,12 +161,12 @@ async function createReviewRequest(userId, data, { clientRequestId } = {}) {
 // BEFORE anything else happens, so a repeat returns the original document ({ ...document, replayed: true }) without creating a second row, replacing anything, counting against the
 // limit, writing an event or changing the request's status. The caller must then NOT scan it again (the original's scan, or the worker's sweep, owns that). The newly stored copy
 // of a repeat is deleted. Two repeats at the same instant are serialised by the lock, and the unique index is the final protection.
-async function addPatientDocument({ userId, requestId, file, replacesDocumentId, documentRequestId, clientUploadId }) {
+async function addPatientDocument({ userId, requestId, file, replacesDocumentId, documentRequestId, clientUploadId, policy = 'patient' }) {
   let stored = null;
   try {
     // Checked (size, content type, extension) and moved into storage under a generated key; the temporary file is removed.
     // The virus scan is DEFERRED: the document is saved as "pending" and nobody can open it until the scan says "clean".
-    stored = await ingestUpload({ file, area: AREAS.REQUEST_DOCUMENTS, scan: 'deferred', policy: 'patient' });
+    stored = await ingestUpload({ file, area: AREAS.REQUEST_DOCUMENTS, scan: 'deferred', policy }); // `policy`: the upload policy for this request's service (requests/upload-policy.js patientUploadPolicy); 'patient' unless the caller says otherwise
     const sha256 = stored.sha256;
     const id = numericId(requestId, 'The request');
     const outcome = await prisma.$transaction(async (tx) => {
@@ -584,9 +584,14 @@ function listWhere({ status, search } = {}) {
   }
   // LIKE wildcards in the typed text are matched literally (Prisma's `contains` does not escape them).
   const term = typeof search === 'string' ? search.trim().slice(0, SEARCH_MAX).replace(/[\\%_]/g, '\\$&') : '';
+  // Private Charter reports are optional, so a Private Charter request with no document yet is a real submission "awaiting documents": asked for together with other statuses (the Admin
+  // queue), it is listed with them. Any other service's "awaiting_documents" row is still a draft and stays out of such a list. `status=awaiting_documents` alone (the Drafts page) is unchanged.
+  const awaitingWithOthers = statuses && statuses.length > 1 && statuses.includes(REQUEST_STATUS.AWAITING_DOCUMENTS);
   return {
     AND: [
-      statuses
+      awaitingWithOthers
+        ? { OR: [{ reviewStatus: { in: statuses.filter((s) => s !== REQUEST_STATUS.AWAITING_DOCUMENTS) } }, { reviewStatus: REQUEST_STATUS.AWAITING_DOCUMENTS, serviceKey: PRIVATE_CHARTER_KEY }] }
+        : statuses
         ? { reviewStatus: { in: statuses } }
         : { AND: [{ reviewStatus: { not: null } }, { reviewStatus: { not: REQUEST_STATUS.AWAITING_DOCUMENTS } }] },
       ...(term ? [{ OR: [{ referenceNumber: { contains: term } }, { patientName: { contains: term } }] }] : []),
@@ -606,7 +611,7 @@ async function listReviewRequests({ status, search, limit = 50, offset = 0 } = {
     take: Math.min(Math.max(Number(limit) || 50, 1), 200),
     skip: Math.max(Number(offset) || 0, 0),
     select: {
-      id: true, referenceNumber: true, patientName: true, serviceType: true, urgency: true, origin: true, destination: true,
+      id: true, referenceNumber: true, patientName: true, serviceType: true, serviceKey: true, urgency: true, origin: true, destination: true,
       preferredDate: true, reviewStatus: true, documentsRequestReason: true, createdAt: true, submittedAt: true, reviewedAt: true,
       requestDocuments: { select: { scanStatus: true, reviewStatus: true, supersededAt: true } },
     },

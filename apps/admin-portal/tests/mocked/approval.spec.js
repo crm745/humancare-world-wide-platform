@@ -28,10 +28,27 @@ const details = {
   806: base(806, { requestDocuments: [doc(8060, 806, 'blurry.pdf', { reviewStatus: 'rejected', rejectionReason: 'Too blurry.' })], documentSummary: { ...ready, rejected: 1, approved: 0 }, reviewStatus: 'changes_requested' }),
   807: base(807, { reviewStatus: 'changes_requested', documentsRequestReason: 'Please add the certificate.' }), // awaiting patient response
   808: base(808, { reviewStatus: 'awaiting_documents', submittedAt: null, requestDocuments: [], documentSummary: { ...ready, current: 0, approved: 0 } }), // draft
+  811: base(811, { serviceKey: 'privatecharter', reviewStatus: 'awaiting_documents', submittedAt: null, requestDocuments: [], documentSummary: { ...ready, current: 0, approved: 0 } }), // Private Charter, no report yet
   809: base(809, { reviewStatus: 'approved', case: { id: 3, referenceNumber: 'CASE-1003', status: 'submitted' } }),
   // A scan that can never succeed (the stored file is gone): the worker marks it "failed", and it blocks approval until replaced.
   810: base(810, { requestDocuments: [doc(8100, 810, 'gone.pdf', { scanStatus: 'failed', scanDetail: 'the stored file is missing', reviewStatus: 'pending', reviewedAt: null, reviewedByAdminId: null })], documentSummary: { ...ready, scanFailed: 1, approved: 0 } }),
 };
+
+test.describe('Private Charter awaiting documents', () => {
+  test('shows Awaiting Documents (not Draft), an Approve button that is disabled, and the reason', async ({ page, context }) => {
+    const api = await open(page, context, {}, 811);
+    await expect(header(page).getByText('Awaiting Documents')).toBeVisible();
+    await expect(header(page).getByText('Draft', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Approve request' })).toBeDisabled();
+    await expect(page.getByLabel('Approval blockers')).toContainText(/No medical report has been uploaded/);
+    expect(api.approvals).toHaveLength(0);
+  });
+  test('another service awaiting_documents request is still a Draft with no approval offered', async ({ page, context }) => {
+    await open(page, context, {}, 808);
+    await expect(header(page).getByText('Draft', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Approve request' })).toHaveCount(0);
+  });
+});
 
 const approveBtn = (page) => page.getByRole('button', { name: 'Approve request' });
 const dialog = (page) => page.getByRole('dialog');

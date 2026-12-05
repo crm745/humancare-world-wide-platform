@@ -4,8 +4,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { Camera, FileText, Upload, X } from 'lucide-react-native';
 import { useApp } from '../../state/AppContext';
 import { MAX_REPORT_FILES } from '../../data/mock';
-import { vetPickedFile } from '../../lib/fileSize';
-import { readFileSize } from '../../lib/fileSizeDevice';
+import { readFileHead, readFileSize } from '../../lib/fileSizeDevice';
+import { CHARTER_REPORT_MIME_TYPES, vetReportFile } from '../../lib/charterReportFiles';
 import { Text } from '../ui';
 import { COLORS } from '../../theme/colors';
 
@@ -32,9 +32,10 @@ export function FieldError({ children }) {
 // sit centred; without it they flow left to right. Single mode: tapping the chosen chip again
 // clears it when `clearable`. `multiple` mode: `value` and `onChange` use arrays, and an
 // `exclusive` option ("Not applicable") replaces the others instead of joining them.
-export function ChoiceChips({ label, options, value, onChange, clearable, multiple, columns }) {
+export function ChoiceChips({ label, options, value, onChange, clearable, multiple, columns, disabled }) {
   const chosen = multiple ? value : [value];
   const choose = (option) => {
+    if (disabled) return;
     if (!multiple) { onChange(clearable && option.value === value ? '' : option.value); return; }
     if (value.includes(option.value)) { onChange(value.filter((v) => v !== option.value)); return; }
     const exclusive = options.filter((o) => o.exclusive).map((o) => o.value);
@@ -44,14 +45,14 @@ export function ChoiceChips({ label, options, value, onChange, clearable, multip
   const chip = (option) => {
     const { value: v, label: text, Icon, danger } = option;
     const on = chosen.includes(v);
-    const box = on ? (danger ? 'border-danger bg-danger-soft' : 'border-primary bg-primary-soft') : 'border-field bg-white';
-    const tone = on ? (danger ? 'text-danger-dark' : 'text-primary-dark') : 'text-slate';
+    const box = disabled ? 'border-field bg-input opacity-50' : on ? (danger ? 'border-danger bg-danger-soft' : 'border-primary bg-primary-soft') : 'border-field bg-white';
+    const tone = disabled ? 'text-muted' : on ? (danger ? 'text-danger-dark' : 'text-primary-dark') : 'text-slate';
     const iconColor = on ? (danger ? '#B02A2A' : COLORS.primary) : '#5B6B84';
     return (
       <Pressable
-        key={v} onPress={() => choose(option)}
-        accessibilityRole={multiple ? 'checkbox' : 'radio'} accessibilityState={{ checked: on }} accessibilityLabel={text}
-        className={`min-h-[44px] items-center justify-center gap-1.5 rounded-full border-[1.5px] px-3 py-2 active:opacity-80 ${columns ? 'flex-1 flex-row' : 'flex-row'} ${box}`}
+        key={v} onPress={() => choose(option)} disabled={disabled}
+        accessibilityRole={multiple ? 'checkbox' : 'radio'} accessibilityState={{ checked: on, disabled: !!disabled }} accessibilityLabel={text}
+        className={`min-h-[44px] items-center justify-center gap-1.5 rounded-full border-[1.5px] px-3 py-2 ${disabled ? '' : 'active:opacity-80'} ${columns ? 'flex-1 flex-row' : 'flex-row'} ${box}`}
       >
         {Icon ? <Icon size={15} color={iconColor} strokeWidth={2} /> : null}
         <Text className={`flex-shrink text-center font-inter-bold text-[12.5px] leading-4 ${tone}`}>{text}</Text>
@@ -61,7 +62,7 @@ export function ChoiceChips({ label, options, value, onChange, clearable, multip
 
   if (!columns) {
     return (
-      <View accessibilityRole={multiple ? undefined : 'radiogroup'} accessibilityLabel={label} className="flex-row flex-wrap gap-2">
+      <View accessibilityRole={multiple ? undefined : 'radiogroup'} accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} className="flex-row flex-wrap gap-2">
         {options.map(chip)}
       </View>
     );
@@ -72,7 +73,7 @@ export function ChoiceChips({ label, options, value, onChange, clearable, multip
   const rows = [];
   for (let i = 0; i < options.length; i += columns) rows.push(options.slice(i, i + columns));
   return (
-    <View accessibilityRole={multiple ? undefined : 'radiogroup'} accessibilityLabel={label} className="gap-2">
+    <View accessibilityRole={multiple ? undefined : 'radiogroup'} accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} className="gap-2">
       {rows.map((row) => (
         <View key={row[0].value} className="flex-row gap-2">
           {row.map(chip)}
@@ -117,10 +118,13 @@ export function formatFileSize(bytes) {
 // tile and a "Camera" link. Each file is checked here, before the request is sent, so a bad
 // one is caught while the person can still fix it.
 //
+// `charterFormats` (Private Charter only): PDF and JPEG are the only formats. The picker is told so, and every file (picked or from the camera) is checked by name, MIME type and its first bytes
+// BEFORE anything else (lib/charterReportFiles.js); a refused file is dropped here and never reaches the form's files, so it can never be queued for upload. The size rules below apply as always.
+//
 // `maxFiles` and `multiple` are for adding to a request that exists already (default: the request
 // form's own limit, any number of files). With `multiple={false}` it holds one file: picking another
 // replaces it (and a pick that is not accepted leaves the current one alone).
-export function ReportTiles({ files, onChange, title, maxFiles = MAX_REPORT_FILES, multiple = true }) {
+export function ReportTiles({ files, onChange, title, maxFiles = MAX_REPORT_FILES, multiple = true, charterFormats = false }) {
   const { t, toast } = useApp();
   const limit = multiple ? maxFiles : 1;
 
@@ -128,9 +132,10 @@ export function ReportTiles({ files, onChange, title, maxFiles = MAX_REPORT_FILE
   // limit is applied to camera photos, picked documents and files added to an existing request alike. A size that cannot be read stays unknown and the file is accepted (the server holds it to
   // 10 MB too); an empty file is refused.
   const add = async (pickedFiles) => {
-    const vetted = await Promise.all(pickedFiles.map((file) => vetPickedFile(file, readFileSize, ALLOWED_MIME_TYPES)));
+    const vetted = await Promise.all(pickedFiles.map((file) => vetReportFile(file, { charter: charterFormats, readSize: readFileSize, readHead: readFileHead, allowedTypes: ALLOWED_MIME_TYPES })));
     const next = multiple ? [...files] : [];
     for (const { file, problem } of vetted) {
+      if (problem === 'charter_type') { toast(t('req_file_type_charter')); continue; }
       if (problem === 'type') { toast(t('req_file_type')); continue; }
       if (problem === 'too_big') { toast(t('req_file_big')); continue; }
       if (problem === 'empty') { toast(t('srv_file_empty')); continue; }
@@ -142,7 +147,7 @@ export function ReportTiles({ files, onChange, title, maxFiles = MAX_REPORT_FILE
   };
 
   const pickFiles = async () => {
-    const result = await DocumentPicker.getDocumentAsync({ type: ALLOWED_MIME_TYPES, multiple, copyToCacheDirectory: true });
+    const result = await DocumentPicker.getDocumentAsync({ type: charterFormats ? CHARTER_REPORT_MIME_TYPES : ALLOWED_MIME_TYPES, multiple, copyToCacheDirectory: true });
     if (result.canceled) return;
     // The picker's `type` is only a hint to the OS file dialog, so each file is checked in add().
     await add(result.assets.map((a) => ({ uri: a.uri, name: a.name, mimeType: a.mimeType, size: a.size })));
@@ -199,7 +204,7 @@ export function ReportTiles({ files, onChange, title, maxFiles = MAX_REPORT_FILE
           <Text className="font-inter-bold text-[12px] text-muted">{t('req_add_file')}</Text>
         </Pressable>
       </View>
-      <Text className="mt-2 text-[11.5px] text-faint">{t('upload_hint')}</Text>
+      <Text className="mt-2 text-[11.5px] text-faint">{t(charterFormats ? 'upload_hint_charter' : 'upload_hint')}</Text>
     </View>
   );
 }

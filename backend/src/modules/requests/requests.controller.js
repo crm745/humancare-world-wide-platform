@@ -40,7 +40,7 @@ const { isCorporateStructuredRequest, validateCorporateRequest, isNewCorporateFo
 const { validateGenericRequest, unknownFieldsLogLine } = require('./generic-request.validation');
 const { legacyBypassProblem } = require('./legacy-body-guard');
 const { validateTransportRequest } = require('./transport-request.validation');
-const { closedRequestProblem, fileCountProblem, fileContentProblem, safeDocumentName } = require('./upload-policy');
+const { closedRequestProblem, fileCountProblem, fileContentProblem, safeDocumentName, patientUploadPolicy } = require('./upload-policy');
 
 const REQUIRED_FIELDS = ['serviceType', 'patientName', 'origin', 'destination'];
 const { REQUIRED_SERVICE_BY_KEY } = require('../bitrix/bitrix-lead');
@@ -383,7 +383,7 @@ async function uploadRequestDocument(req, res, next) {
       }
       const stored = await addPatientDocument({
         userId: req.user.id, requestId: request.id, file: req.file, replacesDocumentId: req.body && req.body.replacesDocumentId, clientUploadId,
-        documentRequestId: req.body && req.body.documentRequestId,
+        documentRequestId: req.body && req.body.documentRequestId, policy: patientUploadPolicy(request),
       });
       fileOwned = !stored.replayed; // a replay deleted its own copy; a new document owns the file
       // A repeat of an upload the server already has: the original is the answer. No second scan, replacement or count (and its new file was deleted).
@@ -436,13 +436,13 @@ async function uploadRequestDocument(req, res, next) {
       }
       // The storage service's checks first (storage/ingest.js validateUpload: real type, declared type, extension, document structure; a .doc is refused), so a file that could never be stored is
       // refused before it is scanned. (A refusal is answered by the error handler; the temporary file is deleted on the way out.)
-      await validateUpload(req.file, { policy: 'patient' });
+      await validateUpload(req.file, { policy: patientUploadPolicy(request) });
       // SCAN BEFORE STORE (documents/legacy-scan.js): the row below is created only after a confirmed clean verdict, so nothing (the patient's download, the corporate portal, the Bitrix24
       // message and its retry sweep) can ever see a document that was not scanned. Infected: 422 and quarantined. Scanner down, timeout or any other non-verdict: 503, deleted, FAIL CLOSED.
       const scan = await scanBeforeStore(req.file, { expectedSha256: sha256 }); // { sha256, engine, scannedAt }: stored with the row as its clean scan record
       // Then checked (type, structure, size) and moved into the storage service under a generated key (storage/ingest.js; the scan was already done, bound to this digest). The temporary file is
       // always removed by ingestUpload.
-      const stored = await ingestUpload({ file: req.file, area: AREAS.CASE_DOCUMENTS, scan: 'deferred', policy: 'patient' });
+      const stored = await ingestUpload({ file: req.file, area: AREAS.CASE_DOCUMENTS, scan: 'deferred', policy: patientUploadPolicy(request) });
       fileOwned = true; // the temporary file is gone; the stored object is cleaned up explicitly below if no row ends up referring to it
       if (stored.sha256 !== scan.sha256) {
         await discardStored(stored.key); // the stored bytes are not the ones that were scanned: they cannot be vouched for

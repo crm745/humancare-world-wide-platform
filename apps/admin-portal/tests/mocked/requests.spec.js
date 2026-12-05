@@ -54,7 +54,7 @@ test.describe('Incomplete Submissions', () => {
     await page.goto('/requests');
 
     await expect(page.getByRole('cell', { name: 'Infected Ivan' })).toBeVisible();
-    expect(lastQuery(api)).toMatchObject({ status: 'in_review,changes_requested', limit: '25', offset: '0' });
+    expect(lastQuery(api)).toMatchObject({ status: 'awaiting_documents,in_review,changes_requested', limit: '25', offset: '0' }); // awaiting_documents: the API keeps it to Private Charter
     await expect(page.getByText('Approved Anna')).toHaveCount(0);
     await expect(page.getByText('Draft Dave')).toHaveCount(0);
 
@@ -149,6 +149,28 @@ test.describe('Incomplete Submissions', () => {
     api.requestsStatus = 401;
     await page.getByRole('button', { name: 'Refresh' }).click();
     await expect(page).toHaveURL(/\/login$/);
+  });
+});
+
+test.describe('Private Charter awaiting documents', () => {
+  test('is listed in the main queue as Awaiting Documents, opens its details, and another service draft is not listed', async ({ page, context }) => {
+    const requests = [
+      row({ patientName: 'Charter Chloe', serviceKey: 'privatecharter', reviewStatus: 'awaiting_documents', submittedAt: null, documents: docs({ current: 0 }) }),
+      row({ patientName: 'Ground Gary', serviceKey: 'ground', reviewStatus: 'awaiting_documents', submittedAt: null, documents: docs({ current: 0 }) }),
+      row({ patientName: 'Review Rita', serviceKey: 'privatecharter' }),
+    ];
+    const api = await installMockApi(context, { authed: true, requests, details: { [requests[0].id]: { ...requests[0], user: null, requestDocuments: [], requestEvents: [], case: null, documentSummary: docs({ current: 0 }) } } });
+    await page.goto('/requests');
+    const chloe = page.getByRole('row', { name: /Charter Chloe/ });
+    await expect(chloe).toBeVisible();
+    await expect(chloe.getByText('Awaiting Documents')).toBeVisible();
+    await expect(chloe.getByText('Draft', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Ground Gary')).toHaveCount(0);
+    await expect(page.getByRole('cell', { name: 'Review Rita' })).toBeVisible();
+    await chloe.getByRole('link').first().click();
+    await expect(page).toHaveURL(new RegExp(`/requests/${requests[0].id}$`));
+    await expect(page.getByRole('main').locator('header').getByText('Awaiting Documents')).toBeVisible();
+    expect(api.calls.some((c) => c.path === `/admin/requests/${requests[0].id}`)).toBe(true);
   });
 });
 

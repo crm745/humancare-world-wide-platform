@@ -135,7 +135,7 @@ describe('CityField: inline, never a modal', () => {
   test('searches from two letters, after a short pause, without repeating a search', () => {
     expect(field).toContain('searchableQuery(text)');
     expect(field).toContain('setTimeout(() => run(text), SEARCH_DEBOUNCE_MS)');
-    expect(field).toContain('searchCitiesCached(apiGet, query)');
+    expect(field).toContain('searchCitiesCached(apiGet, query, searchCountry ? { country: searchCountry } : undefined)'); // the country is only sent when the field has one (Private Charter)
     expect(field).toContain('if (shown.current === key) return;');
     expect(read('lib/citySearch.js')).toContain('export const CITY_QUERY_MIN = 2;');
   });
@@ -176,8 +176,8 @@ describe('CityField: inline, never a modal', () => {
     expect(step1).toContain('const prepare = charter ? async () => {');
     expect(step1).toContain('resolveCharterCities(apiGet, draft, toCityChoice)');
     const lib = fs.readFileSync(path.join(__dirname, '../citySearch.js'), 'utf8');
-    expect(lib).toContain('resolveTypedCity(fetcher, d.location, undefined, d.countryIso)');
-    expect(lib).toContain('resolveTypedCity(fetcher, d.dest)'); // the Destination may be in any country: matched among all verified cities
+    expect(lib).toContain('resolveTypedCity(fetcher, d.location, d.countryIso ? { country: d.countryIso } : undefined, d.countryIso)'); // the origin within the existing (origin) country
+    expect(lib).toContain('resolveTypedCity(fetcher, d.dest, d.destCountryIso ? { country: d.destCountryIso } : undefined, d.destCountryIso)'); // the Destination is matched within the Destination Country (any country when an older draft has none)
     expect(step1).toContain('prepare={prepare}');
     expect(step1).toContain("const firstError = (patch) => problemsFor(patch ? { ...draft, ...patch } : draft)");
     const frame = read('components/request/RequestFrame.js');

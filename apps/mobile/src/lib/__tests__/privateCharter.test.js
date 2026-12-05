@@ -36,7 +36,7 @@ const MUMBAI = { geonameId: 1275339, name: 'Mumbai', label: 'Mumbai, Maharashtra
 const DUBAI = { geonameId: 292223, name: 'Dubai', label: 'Dubai, United Arab Emirates', countryCode: 'AE' };
 const draft = (over = {}) => ({
   service: 'privatecharter', name: 'Maria Fernandez', age: '61', gender: 'Female', location: MUMBAI.label, originCity: MUMBAI,
-  dest: DUBAI.label, destCity: DUBAI, country: 'United Arab Emirates', countryIso: 'AE', cc: '+971', phoneCountry: 'AE', phone: '50 123 4567',
+  dest: DUBAI.label, destCity: DUBAI, country: 'India', countryIso: 'IN', cc: '+91', phoneCountry: 'IN', phone: '98765 43210',
   date: '2099-01-01', travelType: 'patient_transfer', desc: 'Post-angioplasty', criticalLevel: ['icu'],
   oxygenRequired: true, oxygenFlowLpm: '4', files: [], ...over,
 });
@@ -69,7 +69,7 @@ describe('the Private Charter payload', () => {
   it('has exactly the fields the backend allows, and no patientLocation', () => {
     const body = wire(draft());
     expect(Object.keys(body).sort()).toEqual([
-      'country', 'criticalLevel', 'description', 'destination', 'origin', 'oxygenFlowLpm', 'oxygenRequired',
+      'country', 'criticalLevel', 'description', 'destination', 'destinationCountry', 'origin', 'oxygenFlowLpm', 'oxygenRequired',
       'patientAge', 'patientContact', 'patientGender', 'patientName', 'preferredDate', 'serviceKey', 'serviceType', 'travelType',
     ]);
     // The removed fields are never sent.
@@ -81,7 +81,7 @@ describe('the Private Charter payload', () => {
   it('sends the formats that are stored: lower-case gender, E.164 number, ISO country, key lists, YYYY-MM-DD', () => {
     expect(wire(draft())).toMatchObject({
       serviceKey: 'privatecharter', serviceType: 'Private Charter Air Ambulance Service', patientName: 'Maria Fernandez', patientAge: 61,
-      patientGender: 'female', patientContact: '+971501234567', country: 'AE', preferredDate: '2099-01-01',
+      patientGender: 'female', patientContact: '+919876543210', country: 'IN', preferredDate: '2099-01-01',
       travelType: 'patient_transfer', description: 'Post-angioplasty', criticalLevel: ['icu'], oxygenRequired: true, oxygenFlowLpm: 4,
     });
   });
@@ -97,8 +97,8 @@ describe('the Private Charter payload', () => {
     expect(fields).toEqual({});
     expect(legacy).toEqual([]);
     expect(data).toMatchObject({
-      serviceKey: 'privatecharter', patientName: 'Maria Fernandez', patientAge: 61, patientGender: 'female', patientContact: '+971501234567',
-      country: 'AE', origin: MUMBAI.name, originGeonameId: 1275339, destinationGeonameId: 292223, preferredDate: '2099-01-01',
+      serviceKey: 'privatecharter', patientName: 'Maria Fernandez', patientAge: 61, patientGender: 'female', patientContact: '+919876543210',
+      country: 'IN', origin: MUMBAI.name, originGeonameId: 1275339, destinationGeonameId: 292223, preferredDate: '2099-01-01',
       travelType: 'patient_transfer', description: 'Post-angioplasty', criticalLevel: ['icu'], oxygenRequired: true, oxygenFlowLpm: 4,
     });
   });
@@ -382,5 +382,63 @@ describe('requestService (the service name and key a request is sent under)', ()
     // Mortal Remains is one service now ("mortal"): its scope and mode are their own fields, not a key suffix.
     expect(requestService({ service: 'mortal', mortalTransfer: 'domestic' }, SERVICES).key).toBe('mortal');
     expect(requestService({ service: 'mortal', transferScope: 'international', transportMode: 'private_charter' }, SERVICES)).toEqual({ title: SERVICES.mortal.title, key: 'mortal' });
+  });
+});
+
+describe('Origin Country (the existing country) and Destination Country', () => {
+  const NEW_YORK = { geonameId: 5128581, name: 'New York City', label: 'New York City, New York, United States', countryCode: 'US' };
+
+  it('sends the existing country as the origin country and the Destination Country separately; no originCountry', () => {
+    const body = wire(draft({ destCountryIso: 'US', destCity: NEW_YORK }));
+    expect(body).toMatchObject({ country: 'IN', destinationCountry: 'US', origin: { geonameId: 1275339 }, destination: { geonameId: 5128581 } });
+    expect(body).not.toHaveProperty('originCountry');
+    const { fields, data, legacy } = validateOne(body);
+    expect(fields).toEqual({});
+    expect(legacy).toEqual([]);
+    expect(data).toMatchObject({ country: 'IN', originCountryCode: 'IN', destinationCountryCode: 'US' });
+  });
+
+  it('the server refuses a picked origin city outside `country`, and a destination city outside destinationCountry', () => {
+    expect(validateOne(wire(draft({ countryIso: 'US', destCountryIso: 'AE' }))).fields.origin).toMatch(/^Origin city is not in the selected country/);
+    expect(validateOne(wire(draft({ destCountryIso: 'US' }))).fields.destination).toMatch(/^Destination city is not in the selected country/);
+  });
+
+  it('a separate originCountry is refused by the server', () => {
+    expect(validateOne({ ...wire(draft({ destCountryIso: 'AE' })), originCountry: 'IN' }).fields.originCountry).toMatch(/not accepted/);
+  });
+
+  it('a typed city is sent with the country of its own field, and stored without a GeoNames id', () => {
+    const body = wire(draft({
+      destCountryIso: 'PK',
+      originCity: toManualCity('Smallville', 'IN'), location: 'Smallville, India', destCity: toManualCity('Karachi', 'PK'), dest: 'Karachi, Pakistan',
+    }));
+    expect(body.origin).toEqual({ name: 'Smallville', countryCode: 'IN' });
+    expect(body.destination).toEqual({ name: 'Karachi', countryCode: 'PK' });
+    const { fields, data } = validateOne(body);
+    expect(fields).toEqual({});
+    expect(data).toMatchObject({ destination: 'Karachi, Pakistan', destinationCityName: 'Karachi', destinationCountryCode: 'PK', originCountryCode: 'IN' });
+    expect(data).not.toHaveProperty('destinationGeonameId');
+  });
+
+  it("a draft from before Destination Country existed still goes: the destination city's own country stands in", () => {
+    const body = wire(draft()); // Mumbai (IN) and Dubai (AE) were picked
+    expect(body).toMatchObject({ country: 'IN', destinationCountry: 'AE' });
+    expect(validateOne(body).fields).toEqual({});
+  });
+
+  it('an old draft with a typed destination and no Destination Country is sent in the earlier format, which the server still accepts', () => {
+    const body = wire(draft({ destCity: toManualCity('Karachi', null), dest: 'Karachi' }));
+    expect(body).not.toHaveProperty('destinationCountry');
+    expect(body.destination).toEqual({ name: 'Karachi' });
+    expect(validateOne(body).fields).toEqual({});
+  });
+
+  it('the Destination Country lands on its anchor; changing it clears only its own server errors', () => {
+    expect(API_FIELD_LOCATION).not.toHaveProperty('originCountry');
+    expect(API_FIELD_LOCATION.destinationCountry).toEqual({ step: 1, anchor: 'destCountry' });
+    const errors = { origin: 'a', destination: 'c', destinationCountry: 'd' };
+    expect(clearErrorsForPatch(errors, { destCountryIso: 'US' })).toEqual({ origin: 'a' });
+    expect(firstAnchorOnStep({ destinationCountry: 'x', origin: 'y' }, 1)).toBe('location');
+    expect(firstAnchorOnStep({ destinationCountry: 'x' }, 1)).toBe('destCountry');
   });
 });

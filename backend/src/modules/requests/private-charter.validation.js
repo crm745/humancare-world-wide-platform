@@ -29,7 +29,7 @@ const ISO_COUNTRY_CODES = new Set(COUNTRIES.map((country) => country.code));
 // SPECIFIC_FIELD_MESSAGES) instead of being stored twice.
 const ALLOWED_FIELDS = new Set([
   'serviceKey', 'serviceType', 'patientName', 'patientAge', 'patientGender', 'patientContact',
-  'country', 'origin', 'destination', 'preferredDate', 'travelType', 'description', 'criticalLevel',
+  'country', 'destinationCountry', 'origin', 'destination', 'preferredDate', 'travelType', 'description', 'criticalLevel',
   'oxygenRequired', 'oxygenFlowLpm',
 ]);
 const DECEASED_FIELDS = new Set(['deceasedRelation', 'placeOfDeath', 'dateOfDeath']);
@@ -136,6 +136,21 @@ function validatePrivateCharterRequest(body, { now = Date.now(), cities = {} } =
     fail('country', 'Country must be a two-letter ISO 3166-1 code, for example "AE".');
   }
 
+  // --- Destination Country (the newer form) -------------------------------------------------
+  // `country` above is the ORIGIN country: the form's single patient/origin country selector (labelled "Origin Country" for Private Charter).
+  // A request that sends `destinationCountry` is in the newer format: the origin city is held to `country`, the destination city to
+  // `destinationCountry` (a picked city's verified country must equal it; a typed city is stored with it). A request without it is from an
+  // older app build and keeps the earlier rules below, unchanged. There is no separate originCountry input: it is refused like any unknown field.
+  const newFormat = body.destinationCountry !== undefined;
+  const selectedCountry = { origin: null, destination: null };
+  if (newFormat) {
+    selectedCountry.origin = data.country || null;
+    const value = body.destinationCountry;
+    if (value === '' || value === null) fail('destinationCountry', 'Destination country is required.');
+    else if (typeof value === 'string' && ISO_COUNTRY_CODES.has(value)) selectedCountry.destination = value;
+    else fail('destinationCountry', 'Destination country must be a two-letter ISO 3166-1 code, for example "AE".');
+  }
+
   // --- Origin and destination: a verified city picked from the list, or one entered by hand --
   // A picked city carries only { geonameId }: the label (what every other part of the system shows),
   // the name, the country code and (origin) the timezone come from the verified record. A manual city
@@ -149,7 +164,12 @@ function validatePrivateCharterRequest(body, { now = Date.now(), cities = {} } =
     if (ref.manual) {
       // Country context: the one given with the city; else, for the origin (which is held to the request's country), that country.
       // A destination may be in any country, so it never borrows the request's.
-      const code = ref.manual.countryCode || (field === 'origin' && typeof body.country === 'string' && ISO_COUNTRY_CODES.has(body.country) ? body.country : null);
+      // In the newer format it is the field's own selected country (a different one sent with the city is a conflict, never silently replaced).
+      if (newFormat && ref.manual.countryCode && selectedCountry[field] && ref.manual.countryCode !== selectedCountry[field]) {
+        fail(field, `${label} must be in the selected country.`); continue;
+      }
+      const code = newFormat ? selectedCountry[field]
+        : ref.manual.countryCode || (field === 'origin' && typeof body.country === 'string' && ISO_COUNTRY_CODES.has(body.country) ? body.country : null);
       const countryName = code ? (COUNTRIES.find((country) => country.code === code) || {}).name : null;
       data[field] = countryName ? `${ref.manual.name}, ${countryName}` : ref.manual.name;
       data[`${field}CityName`] = ref.manual.name;
@@ -160,6 +180,10 @@ function validatePrivateCharterRequest(body, { now = Date.now(), cities = {} } =
     if (!ref.id) { fail(field, ref.problem); continue; }
     const city = cities[field];
     if (!city || city.geonameId !== ref.id) { fail(field, 'Select a valid city from the list, or enter the city name.'); continue; }
+    // The city's own verified country must be the one selected for this field (checked here, not only in the app).
+    if (newFormat && selectedCountry[field] && city.countryCode !== selectedCountry[field]) {
+      fail(field, `${label} is not in the selected country. Choose a city in that country.`); continue;
+    }
     if (field === 'origin') {
       // The "no past date" rule runs in the origin city's own timezone: refuse a city without one.
       if (!isValidTimeZone(city.timezone)) { fail(field, 'This city cannot be used because its timezone is not available. Choose another city.'); continue; }
@@ -227,8 +251,13 @@ function validatePrivateCharterRequest(body, { now = Date.now(), cities = {} } =
 
   // --- Critical level: a list of one or more choices, no repeats ---------------------------
   // Always an array (a bare string is refused). Returned in the order of the form, whatever the order sent.
+  // Organ Transfer does not ask Critical Level or Oxygen: for it they may be absent (never defaulted: nothing is stored). Anything else, including no travel type, keeps the rules below.
+  const organTransfer = body.travelType === 'organ_transfer';
   const levels = body.criticalLevel;
-  if (missing(levels) || levels === '' || (Array.isArray(levels) && levels.length === 0)) {
+  const levelsEmpty = missing(levels) || levels === '' || (Array.isArray(levels) && levels.length === 0);
+  if (organTransfer && levelsEmpty) {
+    // Absent or empty: left out of `data`.
+  } else if (levelsEmpty) {
     fail('criticalLevel', 'Select at least one critical level.');
   } else if (!Array.isArray(levels)) {
     fail('criticalLevel', 'Critical level must be a list of one or more choices.');
@@ -243,7 +272,10 @@ function validatePrivateCharterRequest(body, { now = Date.now(), cities = {} } =
   }
 
   // --- Oxygen: Yes/No is required; the flow rate (litres per minute) only with Yes -------------
-  if (typeof body.oxygenRequired !== 'boolean') {
+  if (organTransfer && missing(body.oxygenRequired)) {
+    // Absent: left out of `data`. A flow rate with no oxygen answer is contradictory.
+    if (!missing(body.oxygenFlowLpm) && body.oxygenFlowLpm !== '') fail('oxygenFlowLpm', 'Oxygen flow rate must not be sent when oxygen is not required.');
+  } else if (typeof body.oxygenRequired !== 'boolean') {
     fail('oxygenRequired', missing(body.oxygenRequired) ? 'Oxygen required is required.' : 'Oxygen required must be true or false.');
   } else {
     data.oxygenRequired = body.oxygenRequired;

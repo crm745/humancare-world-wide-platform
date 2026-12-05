@@ -18,7 +18,7 @@ import { asksEquipment, asksPatientMobility, isGroundService, needsOxygenRate, p
 import { patientRelationshipPayload } from '../../lib/patientRelationship';
 import { destinationCountryPayload } from '../../lib/destinationCountry';
 import {
-  buildPrivateCharterPayload, fieldErrorsFromError, firstErrorLocation, isPrivateCharter, mobilityList, needsDocument, singleChoice, toCityChoice, unplacedMessages,
+  buildPrivateCharterPayload, fieldErrorsFromError, firstErrorLocation, isPrivateCharter, mobilityList, singleChoice, toCityChoice, unplacedMessages,
 } from '../../lib/privateCharter';
 import { resolveCharterCities } from '../../lib/citySearch';
 import { goToStep, RequestFrame } from '../../components/request/RequestFrame';
@@ -111,12 +111,7 @@ export default function RequestReview() {
         return;
       }
       if (isPrivateCharter(d.service)) {
-        // At least one document is required: nothing is sent (and no request is saved) without one.
-        if (needsDocument(d)) {
-          toast(t('req_err_need_doc'));
-          goToStep(2);
-          return;
-        }
+        // Medical reports are optional: a request is sent with or without one (any that are attached still go up one by one, with the same checks and scan).
         // Private Charter is sent exactly as the server's validator expects it (see lib/privateCharter).
         // The request is saved once; a file that is refused or not confirmed stays listed (the next screen says which and
         // offers Check status / Retry missing) and the answers and chosen files are kept (see lib/requestUploads).

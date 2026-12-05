@@ -17,9 +17,9 @@ import { DocumentRequestDialog, RevokeShareDialog } from '../components/ShareDia
 import { approvalEligibility, caseDetailsPath } from '../approval.mjs';
 import { canRequestDocuments } from '../documentActions.mjs';
 import { formatCalendarDay, formatDateTime } from '../format';
-import { backLabel, backTarget, capitalise, careLevelLabel, cityLabels, criticalLevelLabel, equipmentList, mobilityLabel, oxygenLabel, travelTypeLabel } from '../requestDetails.mjs';
+import { backLabel, backTarget, capitalise, careLevelLabel, cityLabels, criticalLevelLabel, equipmentList, mobilityLabel, oxygenLabel, travelTypeLabel, tripCountries } from '../requestDetails.mjs';
 import { latestShares, sharesNeedingAttention, sharingApplies } from '../shares.mjs';
-import { REVIEW_STATUS_LABEL, URGENCY_LABEL, documentBadges, statusTone } from '../requestStatus.mjs';
+import { URGENCY_LABEL, documentBadges, isCharterAwaitingDocuments, statusLabel, statusTone } from '../requestStatus.mjs';
 import { useDocumentActions } from '../useDocumentActions';
 import { useRequestDetails } from '../useRequestDetails';
 
@@ -66,7 +66,7 @@ export default function SubmissionDetailsPage() {
     return <PageLoader />;
   }
 
-  const isDraft = request.reviewStatus === 'awaiting_documents';
+  const isDraft = request.reviewStatus === 'awaiting_documents' && !isCharterAwaitingDocuments(request); // a Private Charter request awaiting its reports is a submission, shown with approval blocked
   const user = request.user ?? null;
   const documents = request.requestDocuments ?? [];
   const badges = isDraft ? [] : documentBadges({ reviewStatus: request.reviewStatus, documentsRequestReason: request.documentsRequestReason, documents: request.documentSummary });
@@ -91,7 +91,7 @@ export default function SubmissionDetailsPage() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-2xl font-bold tracking-tight text-ink">{request.referenceNumber}</h1>
-              <Badge tone={statusTone(request.reviewStatus)}>{REVIEW_STATUS_LABEL[request.reviewStatus] ?? request.reviewStatus}</Badge>
+              <Badge tone={statusTone(request.reviewStatus)}>{statusLabel(request)}</Badge>
             </div>
             <p className="mt-1 text-base font-medium text-slate-800">{request.patientName}</p>
             <p className="mt-0.5 text-sm text-slate-500">
@@ -191,8 +191,10 @@ export default function SubmissionDetailsPage() {
               <Field label="Oxygen required" value={oxygenLabel(request)} optional />
               <Field label="Urgency" value={URGENCY_LABEL[request.urgency] ?? request.urgency} optional />
               <Field label={cityLabels(request.serviceKey).origin} value={request.origin} />
+              <Field label="Origin country" value={tripCountries(request).origin} optional />
               <Field label={cityLabels(request.serviceKey).destination} value={request.destination} />
-              <Field label="Country" value={request.country} />
+              <Field label="Destination country" value={tripCountries(request).destination} optional />
+              {request.serviceKey !== 'privatecharter' && <Field label="Country" value={request.country} />}
               <Field label="Preferred date" value={request.preferredDate ? formatCalendarDay(request.preferredDate) : null} />
               <Field label="Care level" value={careLevelLabel(request.careLevel)} optional />
               <Field label="Mobility" value={mobilityLabel(request.mobility)} optional />

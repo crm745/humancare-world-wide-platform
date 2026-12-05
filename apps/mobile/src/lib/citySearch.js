@@ -23,7 +23,10 @@ export function searchableQuery(text) {
   return length >= CITY_QUERY_MIN && length <= CITY_QUERY_MAX ? query : null;
 }
 
-export const citySearchPath = (query) => `/geo/cities?q=${encodeURIComponent(query)}&limit=${CITY_RESULT_LIMIT}`;
+// `country` (an ISO 3166-1 alpha-2 code, optional): the server then lists only that country's cities. Without it the path is the one that has always been used.
+const COUNTRY_CODE = /^[A-Za-z]{2}$/;
+export const searchCountryOf = (country) => (typeof country === 'string' && COUNTRY_CODE.test(country.trim()) ? country.trim().toUpperCase() : '');
+export const citySearchPath = (query, country) => `/geo/cities?q=${encodeURIComponent(query)}&limit=${CITY_RESULT_LIMIT}${searchCountryOf(country) ? `&country=${searchCountryOf(country)}` : ''}`;
 
 // One failed search, in words, and whether pressing Retry could help.
 export function describeCityError(err) {
@@ -43,13 +46,13 @@ const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 // Searches for cities. Resolves { cities, attribution }; throws the last error after the retries.
 // `fetcher(path)` -> the parsed response body. `sleep` is injectable for tests.
-export async function searchCities(fetcher, text, { retries = 1, delayMs = 400, sleep = wait } = {}) {
+export async function searchCities(fetcher, text, { retries = 1, delayMs = 400, sleep = wait, country } = {}) {
   const query = searchableQuery(text);
   if (!query) return { cities: [], attribution: GEONAMES_ATTRIBUTION_FALLBACK };
   let attempt = 0;
   for (;;) {
     try {
-      const data = await fetcher(citySearchPath(query));
+      const data = await fetcher(citySearchPath(query, country));
       const cities = Array.isArray(data && data.cities)
         ? data.cities.filter((c) => c && Number.isInteger(c.geonameId) && typeof c.label === 'string' && c.label)
         : [];
@@ -78,7 +81,8 @@ export const clearCitySearchCache = () => { answers.clear(); inFlight.clear(); }
 export function searchCitiesCached(fetcher, text, options = {}, now = Date.now()) {
   const query = searchableQuery(text);
   if (!query) return Promise.resolve({ cities: [], attribution: GEONAMES_ATTRIBUTION_FALLBACK });
-  const key = normaliseCityText(query);
+  // The country is part of the key: the same letters in two countries are two different lists.
+  const key = normaliseCityText(query) + (searchCountryOf(options.country) ? `|${searchCountryOf(options.country)}` : '');
   const hit = answers.get(key);
   if (hit && now - hit.at < CITY_CACHE_TTL_MS) return Promise.resolve(hit.value);
   if (inFlight.has(key)) return inFlight.get(key);
@@ -110,9 +114,16 @@ export function matchTypedCity(text, cities, countryIso) {
 export async function resolveCharterCities(fetcher, draft, toChoice) {
   const patch = {};
   const d = draft || {};
-  // The Current Location is matched among the cities of the selected country; the Destination may be in any country, so it is matched among all verified cities.
-  if (!d.originCity && String(d.location || '').trim()) { const c = await resolveTypedCity(fetcher, d.location, undefined, d.countryIso); if (c) patch.originCity = toChoice(c); }
-  if (!d.destCity && String(d.dest || '').trim()) { const c = await resolveTypedCity(fetcher, d.dest); if (c) patch.destCity = toChoice(c); }
+  // Each place is matched within ITS OWN country: the origin within the patient/origin country (`country`), the destination within its Destination Country when it has one (searched on the
+  // server for that country). A draft from before Destination Country existed matches its destination among all verified cities.
+  if (!d.originCity && String(d.location || '').trim()) {
+    const c = await resolveTypedCity(fetcher, d.location, d.countryIso ? { country: d.countryIso } : undefined, d.countryIso);
+    if (c) patch.originCity = toChoice(c);
+  }
+  if (!d.destCity && String(d.dest || '').trim()) {
+    const c = await resolveTypedCity(fetcher, d.dest, d.destCountryIso ? { country: d.destCountryIso } : undefined, d.destCountryIso);
+    if (c) patch.destCity = toChoice(c);
+  }
   return patch;
 }
 

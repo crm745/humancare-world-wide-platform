@@ -29,10 +29,13 @@ import { COLORS } from '../../theme/colors';
 //     chosen. A city is chosen by tapping a GeoNames suggestion, or, when GeoNames has no match, by tapping the explicit "Use “<text>”" option
 //     (`onManual`): the typed name is then kept as a manual city (no GeoNames id). Without `structured` (every other service) the text is the answer.
 //   - `localized` (Medical Value Travel, Marine Medical Safety; never with `structured`): the searching, empty and error messages are in the app's language.
+//   - `searchCountry` (Private Charter's Origin / Destination City): an ISO code. The server then searches only that country (GET /geo/cities?country=XX), so the best matches OF that
+//     country are listed. Without it the search is worldwide, as for every other service. When it changes, the list on screen is dropped.
+//   - `needsCountryHint`: text shown instead of the placeholder while the field's country has not been chosen yet; the field cannot be typed into until then.
 // The "problem" kept while offline: it makes the field try again when the connection returns, and is never shown.
 const QUIET_OFFLINE = Object.freeze({ kind: 'network', retry: true, message: '' });
 
-export default function CityField({ label, required, value = '', city = null, onChangeText, onSelect, error, testID, structured = false, countryIso = '', countryName = '', restrictToCountry = false, onManual, localized = false, placeholderKey = 'ph_city_country' }) {
+export default function CityField({ label, required, value = '', city = null, onChangeText, onSelect, error, testID, structured = false, countryIso = '', countryName = '', restrictToCountry = false, onManual, localized = false, placeholderKey = 'ph_city_country', searchCountry = '', needsCountryHint = '' }) {
   const { t } = useApp();
   const { isOffline } = useNetwork();
   // Offline (or when the search cannot reach the server) the person just types: no search is made and nothing is shown about it. The field is a normal text field; the form says what it needs
@@ -66,7 +69,7 @@ export default function CityField({ label, required, value = '', city = null, on
     if (offline.current) { shown.current = ''; setCities([]); setProblem(QUIET_OFFLINE); setState('error'); return; } // offline: no search, no message
     setState('loading');
     setProblem(null);
-    searchCitiesCached(apiGet, query)
+    searchCitiesCached(apiGet, query, searchCountry ? { country: searchCountry } : undefined)
       .then((result) => {
         if (mine !== latest.current) return; // a newer search has started: this answer is stale
         shown.current = key;
@@ -125,6 +128,19 @@ export default function CityField({ label, required, value = '', city = null, on
 
   useEffect(() => () => { clearTimeout(timer.current); clearTimeout(blurTimer.current); }, []);
 
+  // A different country is a different list: whatever was searched or shown for the old one is dropped (an answer still on its way is ignored).
+  const firstCountry = useRef(true);
+  useEffect(() => {
+    if (firstCountry.current) { firstCountry.current = false; return; }
+    clearTimeout(timer.current);
+    latest.current += 1;
+    shown.current = '';
+    setCities([]);
+    setProblem(null);
+    setState('idle');
+    setOpen(false);
+  }, [searchCountry]);
+
   // What is listed: the verified results, of the selected country when this field is held to it.
   const listed = suggestionsFor(cities, { countryIso, restrict: restrictToCountry, max: 10 });
   const inCountry = restrictToCountry && countryIso ? ` in ${countryName || 'the selected country'}` : '';
@@ -153,7 +169,7 @@ export default function CityField({ label, required, value = '', city = null, on
       <FieldLabel required={required}>{label}</FieldLabel>
       <Input
         value={value} onChangeText={onType} onFocus={onFocus} onBlur={onBlur}
-        placeholder={t(placeholderKey)} autoCorrect={false} autoCapitalize="words" maxLength={80}
+        placeholder={needsCountryHint || t(placeholderKey)} editable={!needsCountryHint} autoCorrect={false} autoCapitalize="words" maxLength={80}
         accessibilityLabel={label} autoComplete="off"
       />
       {error ? <Text className="mt-1 text-[12px] text-danger">{error}</Text> : null}

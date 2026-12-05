@@ -45,9 +45,14 @@ export function locationProblem({ text, city, countryIso, structured = false, ch
 export function locationProblems(draft, charter, { offline = false } = {}) {
   const d = draft || {};
   const structured = charter && !offline;
+  // Private Charter: the Origin City is held to the patient/origin country (`countryIso`); the Destination City to its own Destination Country when one is chosen. A draft saved before
+  // Destination Country existed has none and keeps the earlier rule (destination in any country).
+  const destIso = charter ? d.destCountryIso : '';
   return {
     location: locationProblem({ text: d.location, city: d.originCity, countryIso: d.countryIso, structured }),
-    dest: locationProblem({ text: d.dest, city: d.destCity, countryIso: d.countryIso, structured, checkCountry: false }),
+    dest: destIso
+      ? locationProblem({ text: d.dest, city: d.destCity, countryIso: destIso, structured })
+      : locationProblem({ text: d.dest, city: d.destCity, countryIso: d.countryIso, structured, checkCountry: false }),
   };
 }
 

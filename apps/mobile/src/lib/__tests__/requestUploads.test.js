@@ -86,7 +86,7 @@ describe('the failure stays visible until the file is accepted', () => {
     expect(submitted).toContain("t('sub_docs_missing_title')"); // "Documents not uploaded", in the person's language
     expect(submitted).toContain("t('sk_try_again')"); // one "Try again": checks first, then sends only what the server does not have
     expect(submitted).toContain('<UploadStatusList');
-    expect(submitted).toMatch(/\{!incomplete && \(\s*<Card/); // no "Next Steps" while documents are missing
+    expect(submitted).toMatch(/\{!incomplete && !awaitingFile && \(\s*<Card/); // no "Next Steps" while documents are missing
     const review = src('review.js');
     expect(review).toMatch(/isPrivateCharter\(d\.service\)\) \{[\s\S]*sendWithDocuments\(/);
     expect(review).toMatch(/const sendWithDocuments = async[\s\S]*runSubmission\(/); // every service's documents go through the one runSubmission path
@@ -227,21 +227,21 @@ describe('a new request starts clean', () => {
   });
 });
 
-describe('a request needs at least one document to be submitted', () => {
+describe('a document is optional; a chosen one is still uploaded and checked', () => {
   const { submissionState } = require('../requestUploads');
   const { needsDocument } = require('../privateCharter');
   const read = (...parts) => fs.readFileSync(path.join(__dirname, '..', '..', ...parts), 'utf8');
 
-  it('a Private Charter form with no file chosen is not ready to send, and other services are not affected', () => {
-    expect(needsDocument({ service: 'privatecharter', files: [] })).toBe(true);
-    expect(needsDocument({ service: 'air', files: [] })).toBe(true); // the generic "air" tile is Private Charter
+  it('a Private Charter form with no file chosen is ready to send, like every other service', () => {
+    expect(needsDocument({ service: 'privatecharter', files: [] })).toBe(false);
+    expect(needsDocument({ service: 'air', files: [] })).toBe(false); // the generic "air" tile is Private Charter
     expect(needsDocument({ service: 'privatecharter', files: [{ uri: 'a' }] })).toBe(false);
     for (const service of ['ground', 'hospital', 'commercialair', 'mortal', 'homecare', 'tele']) expect(needsDocument({ service, files: [] })).toBe(false);
   });
 
   it('a saved request with no accepted document is only a draft, however many files were chosen', () => {
     expect(submissionState({ sentRequest: SAVED, files: [OK, BAD], uploaded: [] })).toBe('draft');
-    expect(submissionState({ sentRequest: SAVED, files: [], uploaded: [] })).toBe('draft');
+    expect(submissionState({ sentRequest: SAVED, files: [], uploaded: [] })).toBe('draft'); // none accepted (the server holds it as a draft until a document arrives); the screen tells this from a failed upload with uploadOutcome
   });
 
   it('is submitted once one document is accepted: partial while others are missing, complete when all are in', () => {
@@ -259,20 +259,44 @@ describe('a request needs at least one document to be submitted', () => {
     expect(submissionState(state)).toBe('complete');
   });
 
-  it('the form blocks Continue without a file, and the review screen never sends without one', () => {
+  it("Private Charter's form and review screen no longer block on a missing report", () => {
     const step2 = read('app', 'request', 'step2.js');
-    expect(step2).toMatch(/\['files', needsDocument\(draft\)\]/);
-    expect(step2).toContain("t('req_err_need_doc')"); // "Upload at least one document to submit this request.", in the person's language
+    const charterList = step2.slice(step2.indexOf('const problems = charter ? ['), step2.indexOf('] : [', step2.indexOf('const problems = charter ? [')));
+    expect(charterList).not.toContain("'files'");
+    expect(step2).not.toContain("t('req_err_need_doc')");
     const review = read('app', 'request', 'review.js');
-    expect(review).toMatch(/if \(needsDocument\(d\)\) \{[\s\S]*goToStep\(2\);\s*return;/);
-    // ...and it is checked before the request is created.
-    expect(review.indexOf('needsDocument(d)')).toBeLessThan(review.indexOf('sendWithDocuments(() => buildPrivateCharterPayload(charterDraft))'));
+    expect(review).not.toContain('needsDocument');
+    expect(review).not.toContain("t('req_err_need_doc')");
+    expect(review).toContain('sendWithDocuments(() => buildPrivateCharterPayload(charterDraft))'); // attached files still go up through the same path
   });
 
-  it('the success screen says "not submitted" while no document is accepted, instead of "Thank You"', () => {
+  it('the success screen never says the request was not saved: it says "saved", and tells a missing document from a failed upload', () => {
     const submitted = read('app', 'request', 'submitted.js');
-    expect(submitted).toContain("t('sub_draft_title')"); // "Request not submitted yet", in the person's language
     expect(submitted).toContain("submissionState(draft) === 'draft'");
-    expect(submitted).toContain("isDraft ? t('sub_not_submitted_pill')");
+    expect(submitted).toContain("t('sub_saved_title')");
+    expect(submitted).toContain("t(awaitingFile ? 'sub_saved_nofile_body' : 'sub_saved_failed_body')");
+    expect(submitted).toContain("isDraft ? t('sub_awaiting_pill')");
+    expect(submitted).not.toContain("t('sub_draft_title')");
+    expect(submitted).not.toContain("t('sub_not_submitted_pill')");
+  });
+
+  it('uploadOutcome tells the saved request, the missing document and the failed upload apart', () => {
+    const { uploadOutcome } = require('../requestUploads');
+    expect(uploadOutcome({ sentRequest: null, files: [], uploaded: [] })).toBe('none');
+    expect(uploadOutcome({ sentRequest: SAVED, files: [], uploaded: [] })).toBe('saved_no_file'); // nothing chosen, nothing failed
+    expect(uploadOutcome({ sentRequest: SAVED, files: [OK, BAD], uploaded: [] })).toBe('saved_failed'); // chosen, none accepted
+    expect(uploadOutcome({ sentRequest: SAVED, files: [OK, BAD], uploaded: [OK.uri] })).toBe('partial'); // one accepted, one failed
+    expect(uploadOutcome({ sentRequest: SAVED, files: [OK, BAD], uploaded: [OK.uri, BAD.uri] })).toBe('complete');
+    expect(uploadOutcome({ sentRequest: SAVED, files: [OK], uploaded: [OK.uri] })).toBe('complete');
+  });
+
+  it('the new messages exist in all six languages and none says the request was not saved', () => {
+    const I18N = require('../../data/i18n.json');
+    for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
+      for (const key of ['sub_saved_title', 'sub_saved_nofile_body', 'sub_saved_failed_body', 'sub_awaiting_pill']) {
+        expect({ lang, key, ok: typeof I18N[lang][key] === 'string' && I18N[lang][key].trim() !== '' }).toEqual({ lang, key, ok: true });
+      }
+    }
+    for (const key of ['sub_saved_title', 'sub_saved_nofile_body', 'sub_saved_failed_body', 'sub_awaiting_pill']) expect(I18N.EN[key]).not.toMatch(/not (been )?(saved|submitted)/i);
   });
 });

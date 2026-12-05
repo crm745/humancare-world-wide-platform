@@ -60,3 +60,19 @@ test('a document that can never be scanned blocks approval, with a reason that a
   // not mistaken for a retryable error or an unscanned file
   assert.doesNotMatch(r.blockers.join(' '), /scan error|not been scanned/);
 });
+
+test('a Private Charter request awaiting documents cannot be approved, whatever its summary says', () => {
+  const charter = (summary) => approvalEligibility(req({ reviewStatus: 'awaiting_documents', serviceKey: 'privatecharter' }, summary));
+  const none = charter({ current: 0, approved: 0 });
+  assert.equal(none.allowed, false);
+  assert.match(none.blockers.join(' '), /No medical report has been uploaded/);
+  assert.doesNotMatch(none.blockers.join(' '), /draft/);
+  assert.equal(charter({ current: 1, awaitingReview: 1, approved: 0 }).allowed, false); // pending
+  assert.equal(charter({ current: 1, rejected: 1, approved: 0 }).allowed, false); // rejected
+  assert.equal(charter({}).allowed, false); // even an all-approved summary: only in_review can be approved
+});
+test('any other service awaiting documents is still a draft', () => {
+  const r = approvalEligibility(req({ reviewStatus: 'awaiting_documents', serviceKey: 'ground' }, { current: 0, approved: 0 }));
+  assert.equal(r.allowed, false);
+  assert.match(r.blockers.join(' '), /draft/);
+});

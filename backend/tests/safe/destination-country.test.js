@@ -188,17 +188,17 @@ describe('the services outside the approved scope are unchanged', () => {
     expect(Object.hasOwn(stored(), 'destinationCountry')).toBe(false);
     expect(logged()).toEqual([]);
   });
-  test('Teleconsultation, Home Healthcare, Mortal Remains, Corporate Medical Solutions and Private Charter still refuse the key, with their own messages', () => {
+  test('Teleconsultation, Home Healthcare, Mortal Remains and Corporate Medical Solutions still refuse the key, with their own messages', () => {
     expect(validateTeleRequest({ serviceKey: 'tele', destinationCountry: 'India' }, {})).toEqual({ error: 'destinationCountry is not accepted for Teleconsultation requests' });
     expect(validateHomeRequest({ serviceKey: 'homecare', destinationCountry: 'India' }, {})).toEqual({ error: 'destinationCountry is not accepted for Home Healthcare requests' });
     expect(validateMortalRequest({ serviceKey: 'mortal', destinationCountry: 'India' }, {})).toEqual({ error: 'destinationCountry is not accepted for Mortal Remains requests' });
     expect(validateCorporateRequest({ serviceKey: 'corporate', destinationCountry: 'India' }, {})).toEqual({ error: 'destinationCountry is not accepted for Corporate Medical Solutions requests' });
-    expect(validatePrivateCharterRequest({ serviceKey: 'privatecharter', destinationCountry: 'India' }, {}).fields.destinationCountry).toBe('This field is not accepted for Private Charter requests.');
+    // Private Charter is no longer in this list: it has its own Origin Country and Destination Country (ISO codes), validated in private-charter-country-fields.test.js.
   });
   test('the excluded services\' validators and the shared record code do not mention the field at all', () => {
     const src = (rel) => fs.readFileSync(path.join(__dirname, '..', '..', 'src', rel), 'utf8');
     for (const file of [
-      'modules/requests/private-charter.validation.js', 'modules/requests/mortal-remains.validation.js', 'modules/requests/corporate-medical.validation.js', 'modules/requests/tele-consultation.validation.js',
+      'modules/requests/mortal-remains.validation.js', 'modules/requests/corporate-medical.validation.js', 'modules/requests/tele-consultation.validation.js',
       'modules/requests/home-healthcare.validation.js', 'modules/requests/transport-request.validation.js', 'modules/requests/request-record.js', 'modules/requests/legacy-body-guard.js', 'modules/bitrix/bitrix-lead.js',
       'modules/bitrix/bitrix-deal.js', 'modules/requests/pdf/summary-model.js',
     ]) expect({ file, mentions: /destinationCountry(?!Code)|destination_country(?!_code)/.test(src(file)) }).toEqual({ file, mentions: false });

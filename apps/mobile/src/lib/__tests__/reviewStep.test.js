@@ -22,7 +22,7 @@ const FULL = {
   location: 'City General Hospital, Andheri West, Mumbai, Maharashtra, India', dest: 'Sunrise Heart Institute, Baner, Pune, Maharashtra, India',
   date: '2026-11-15', urgency: 'urgent_24h', desc: 'Post-operative cardiac patient needing monitoring during the transfer.',
   care: ['care_stable'], mobility: 'wheelchair', equipOxygen: true, oxygenLpm: '4', equipVentilator: false,
-  travelType: 'organ_transfer', criticalLevel: ['ecmo'], oxygenRequired: true, oxygenFlowLpm: '4',
+  travelType: 'patient_transfer', criticalLevel: ['ecmo'], oxygenRequired: true, oxygenFlowLpm: '4',
   airlineMode: 'stretcher', mortalTransfer: 'domestic', transferScope: 'domestic', transportMode: 'private_charter', relation: 'Father', deathPlace: 'Sunrise Heart Institute, Pune', deathDate: '2026-10-01',
   teleScope: 'international', teleType: 'house_call', address: 'Flat 4B, Rose Villa\nMG Road, Pune 411001', allergies: 'Penicillin.',
   homeAddress: 'Flat 4B, Rose Villa  \r\nMG Road, Pune 411001\n', homeCaretakers: ['nurse', 'caretaker'], homeCareHours: '12_hours', homeCareLevel: 'full_icu', homeOxygen: 'yes',
@@ -61,15 +61,17 @@ describe('everything filled in', () => {
   test('Patient: name full width, then age and gender as SEPARATE fields, contact number, country', () => {
     expect(v.patient.titleKey).toBe('rd_patient');
     expect(v.patient.fields.map((f) => [f.key, f.value, !!f.full])).toEqual([
-      ['name', 'Ananya Sharma', true], ['age', '34', false], ['gender', 'Female', false], ['contact', '+91 98765 43210', false], ['country', 'India', false],
+      ['name', 'Ananya Sharma', true], ['age', '34', false], ['gender', 'Female', false], ['contact', '+91 98765 43210', false], // (the country is the Origin Country, in the trip)
     ]);
   });
   test('Trip: From, To, and the date written like "15 Nov 2026", not "2026-11-15"', () => {
     expect(v.trip.from).toBe(FULL.location);
     expect(v.trip.to).toBe(FULL.dest);
     expect(v.trip.rows).toEqual([
+      { key: 'originCountry', label: 'Origin Country', value: 'India', full: false }, // Private Charter: the existing country is the Origin Country, a separate row
+      { key: 'destinationCountry', label: 'Destination Country', value: 'United Arab Emirates', full: false },
       { key: 'date', label: 'Date of service', value: '15 Nov 2026', full: false },
-      { key: 'travelType', label: 'Travel type', value: 'Organ Transfer', full: false },
+      { key: 'travelType', label: 'Travel type', value: 'Patient Transfer', full: false },
     ]);
   });
   test('Medical: urgency chip, condition, care level, mobility, and only the equipment that is on', () => {
@@ -171,7 +173,7 @@ describe('every service shows every field its form collects', () => {
     gender: (v) => v.patient.fields.some((f) => f.key === 'gender' && f.value === 'Female'),
     phone: (v) => v.patient.fields.some((f) => f.key === 'contact' && f.value === '+91 98765 43210'),
     cc: (v) => v.patient.fields.some((f) => f.key === 'contact' && f.value.startsWith('+91')),
-    country: (v) => v.patient.fields.some((f) => f.key === 'country' && f.value === 'India'),
+    country: (v) => v.patient.fields.some((f) => f.key === 'country' && f.value === 'India') || v.trip.rows.some((r) => r.key === 'originCountry' && r.value === 'India'), // Private Charter shows it as its Origin Country
     location: (v) => v.trip.from === FULL.location,
     dest: (v) => v.trip.to === FULL.dest,
     // the date of service is on the Trip; for Teleconsultation (a House Call's Preferred Visit Date) it is with the medical details
@@ -205,7 +207,7 @@ describe('every service shows every field its form collects', () => {
     oxygenLpm: (v) => (!!v.medical.equipment && v.medical.equipment.items.includes('Oxygen (4 LPM)')) || v.medical.details.some((r) => r.key === 'oxygen' && r.value === 'Oxygen (4 LPM)'),
     equipVentilator: () => true, // false in FULL (see below: checked with a draft that has it on)
     airlineMode: (v) => v.medical.travel === 'Stretcher', // Travel type is in the Medical details (it was on the Trip)
-    travelType: (v) => v.trip.rows.some((r) => r.key === 'travelType' && r.value === 'Organ Transfer'),
+    travelType: (v) => v.trip.rows.some((r) => r.key === 'travelType' && r.value === 'Patient Transfer'),
     criticalLevel: (v) => v.medical.criticalLevel === 'ECMO',
     oxygenRequired: (v) => v.medical.oxygen === 'Yes, 4 LPM',
     oxygenFlowLpm: (v) => v.medical.oxygen === 'Yes, 4 LPM',
@@ -355,11 +357,12 @@ describe('Edit and Change go to the right step; Submit is unchanged', () => {
     // Re-recorded for the server-error localization (M1): the field errors of a refusal are read with fieldErrorsFromError(err, t), so a refused field is shown in the person's language when the server sent its stable code (lib/serverErrors.js); the English text stays the fallback. Nothing else in the block changed.
     // Re-recorded for the merge of the notification / Private Charter redesign branch with the login-frontend branch: the only change to this block is the generic body's `mobility` line, which keeps the
     // draft's list shape (singleChoice(mobilityList(d.mobility)): at most one key is sent) next to Commercial Air's and Ground's no-mobility rule (asksPatientMobility).
+    // Re-recorded for optional Private Charter reports: the document gate (needsDocument -> toast, goToStep(2)) is gone from the Private Charter branch; nothing else in the block changed.
     // Re-recorded for the removal of the Cardiac monitor item: the only change to this block is that the generic body's line for it is gone (cardiacMonitorRemoved.test.js).
     // Re-recorded for Relationship to Patient (Phase 2): one line in the generic body, `...(isGroundService(d.service) ? patientRelationshipPayload(d) : {})`, right after `patientGender`
     // (checked in patientRelationship.test.js). Re-recorded for Destination Country: one line in the generic body, `...(isGroundService(d.service) ? destinationCountryPayload(d, 'ground') : {})`,
     // right after `country`. Private Charter, Commercial Airline and every other service's body and branch are otherwise untouched.
-    expect(crypto.createHash('sha256').update(review.slice(a, b)).digest('hex')).toBe('780eb2b1ad3ec6d51f0e8cacafdec94e35e504764f5078a223d9316c9f1fb46d');
+    expect(crypto.createHash('sha256').update(review.slice(a, b)).digest('hex')).toBe('858d860a0e504279794dee2d196ec507b56149d96a8f2eef8307279093bc8448');
   });
   test('the payload bodies are still there', () => {
     expect(review).toContain('buildPrivateCharterPayload(charterDraft)');

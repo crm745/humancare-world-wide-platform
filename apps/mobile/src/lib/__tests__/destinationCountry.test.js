@@ -59,7 +59,7 @@ describe('the helper: three exact service keys, a required answer, no link to an
     for (const key of EXCLUDED) expect(D.destinationCountryPayload(GROUND, key)).toEqual({}); // never for another service, whatever the draft holds
   });
   test('no domestic / international rule: the country rules are not touched, and no rule links the two countries', () => {
-    expect(read('lib/locationRules.js')).not.toMatch(/destCountry|destinationCountry/);
+    expect(read('lib/locationRules.js')).not.toMatch(/destinationCountry|destCountry(?!Iso)/); // (Private Charter's own destCountryIso is the only mention: it holds that charter city to its own country)
     const domestic = { ...MVT, treatmentScope: 'domestic', dest: 'Mumbai, Maharashtra, India', destCity: { geonameId: 2, name: 'Mumbai', label: 'Mumbai, Maharashtra, India', countryCode: 'IN', timezone: 'Asia/Kolkata' }, destCountry: 'United States', destCountryIso: 'US' };
     expect(mvtStep1Problems(domestic).filter(([, bad]) => bad)).toEqual([]); // a different destination country is not compared with the origin country or with the cities
     expect(marineStep1Problems({ ...MARINE, serviceScope: 'domestic', dest: 'Mumbai, Maharashtra, India', destCity: domestic.destCity, destCountry: 'United States', destCountryIso: 'US' }).filter(([, bad]) => bad)).toEqual([]);
@@ -101,7 +101,7 @@ describe('placement, labels and placeholders', () => {
   });
   test('Ground (the shared page): everything is behind the exact Ground key', () => {
     const step1 = read('app/request/step1.js');
-    expect(step1).toContain("const countryLabel = t(ground ? 'field_origin_country' : 'field_country');");
+    expect(step1).toContain("const countryLabel = t(ground || charter ? 'field_origin_country' : 'field_country');");
     expect(step1).toContain("{ground && <DestinationCountryField attempted={attempted} serverError={serverError('destinationCountry')} />}\n      <Anchor id=\"dest\">");
     expect(step1).toContain("label={t(charter ? 'field_destination_city' : ground ? 'field_destination_location' : 'field_destination')}");
     expect(step1.split("placeholderKey={ground ? 'ph_city' : undefined}").length - 1).toBe(2);
@@ -111,14 +111,14 @@ describe('placement, labels and placeholders', () => {
   test('the shared city input keeps today\'s placeholder unless a form asks for another', () => {
     const city = read('components/request/CityField.js');
     expect(city).toContain("placeholderKey = 'ph_city_country'");
-    expect(city).toContain('placeholder={t(placeholderKey)}');
+    expect(city).toContain('t(placeholderKey)'); // Private Charter's needsCountryHint can replace it (before its country is chosen); otherwise it is the key's text
     expect(I18N.EN.ph_city_country).toBe('City, Country'); // the old text and key are unchanged (Private Charter, Commercial Airline, Mortal Remains and the rest still use them)
     expect(I18N.EN.ph_city).toBe('City');
     expect(I18N.EN.field_destination).toBe('Destination');
     expect(I18N.EN.field_country).toBe('Country');
   });
   test('the excluded forms never mention any of it', () => {
-    for (const file of ['components/request/MortalStep1.js', 'components/request/MortalStep2.js', 'components/request/TeleStep1.js', 'components/request/HomeStep1.js', 'components/request/CorporateStep1.js', 'components/request/CorporateStep2.js', 'lib/privateCharter.js', 'lib/mortalRemains.js', 'lib/corporateMedical.js', 'lib/teleConsultation.js', 'lib/homeHealthcare.js']) {
+    for (const file of ['components/request/MortalStep1.js', 'components/request/MortalStep2.js', 'components/request/TeleStep1.js', 'components/request/HomeStep1.js', 'components/request/CorporateStep1.js', 'components/request/CorporateStep2.js', 'lib/mortalRemains.js', 'lib/corporateMedical.js', 'lib/teleConsultation.js', 'lib/homeHealthcare.js']) {
       expect({ file, has: /DestinationCountry|destinationCountry|destCountry|field_origin_country|field_destination_location|placeholderKey|ph_city\b/.test(read(file)) }).toEqual({ file, has: false });
     }
     // Mortal Remains' two place inputs keep the shared "City, Country" placeholder and their labels
@@ -156,7 +156,7 @@ describe('the request payload', () => {
     expect(Object.keys(buildHomePayload({ ...extra, service: 'homecare', homeAddress: 'Pune', date: '2035-01-01' }))).not.toContain('destinationCountry');
     expect(Object.keys(buildMortalPayload({ ...extra, service: 'mortal', relation: 'Father', deathPlace: 'Pune', deathDate: '2026-10-01', transferScope: 'domestic', transportMode: 'private_charter', location: 'Pune', dest: 'Mumbai', date: '2035-01-01' }))).not.toContain('destinationCountry');
     expect(Object.keys(buildCorporatePayload({ ...extra, service: 'corporate', corpCompany: 'Acme', corpEmployees: '10', corpProgrammes: ['doctor'], corpOfficeAddress: 'Plot 14', corpOfficeCountry: 'India', corpOfficeCountryIso: 'IN', date: '2035-01-01' }))).not.toContain('destinationCountry');
-    expect(Object.keys(buildPrivateCharterPayload({ ...extra, service: 'privatecharter', originCity: PUNE, destCity: DUBAI, location: PUNE.label, dest: DUBAI.label, care: ['care_icu'], date: '2035-01-01' }))).not.toContain('destinationCountry');
+    // Private Charter is not in this list any more: it has its own Origin Country and Destination Country (charterCountries.test.js).
   });
 });
 
@@ -177,7 +177,7 @@ describe('drafts: saved, restored, and kept to the three services', () => {
     for (const ok of ['', 'AE', 'TR']) expect(FIELD_VALIDATORS.destCountryIso(ok)).toBe(true);
     for (const bad of ['ae', 'ARE', 5, null, undefined]) expect(FIELD_VALIDATORS.destCountryIso(bad)).toBe(false);
   });
-  test.each(['air', 'privatecharter', 'commercialair', 'mortal', 'tele', 'homecare', 'corporate'])('%s: not part of its draft: not saved, and stripped if an old file held it', (service) => {
+  test.each(['air', 'commercialair', 'mortal', 'tele', 'homecare', 'corporate'])('%s: not part of its draft: not saved, and stripped if an old file held it', (service) => {
     expect(draftKeysFor(service)).not.toContain('destCountry');
     expect(draftKeysFor(service)).not.toContain('destCountryIso');
     expect(pickAnswers(service, { service, ...DEST, name: 'Asha' })).not.toHaveProperty('destCountryIso');
@@ -186,7 +186,7 @@ describe('drafts: saved, restored, and kept to the three services', () => {
     expect(restored.values).not.toHaveProperty('destCountry');
   });
   test('the other transport services keep exactly the draft list they had (Ground has its own)', () => {
-    expect(draftKeysFor('privatecharter')).toEqual(draftKeysFor('commercialair'));
+    expect(draftKeysFor('privatecharter')).toEqual([...draftKeysFor('commercialair'), 'destCountryIso']); // Private Charter: the same list plus its own Destination Country
     expect(draftKeysFor('air')).toEqual(draftKeysFor('commercialair'));
     expect(draftKeysFor('ground').filter((k) => !['patientRelationship', 'destCountry', 'destCountryIso'].includes(k))).toEqual(draftKeysFor('commercialair'));
   });
@@ -224,7 +224,7 @@ describe('review and request details', () => {
     const v = reviewOf({ ...GROUND, destCountry: '', destCountryIso: '' }, 'ground', 'Ground Ambulance');
     expect(v.trip.rows.map((r) => r.key)).not.toContain('destinationCountry');
   });
-  test.each(['privatecharter', 'commercialair_stretcher', 'commercialair_wheelchair', 'mortal', 'tele', 'homecare', 'corporate', 'hospital', 'air'])('%s: the review is unchanged (no Destination Country row, the Country row is still "Country"), even for a draft that holds an answer', (key) => {
+  test.each(['commercialair_stretcher', 'commercialair_wheelchair', 'mortal', 'tele', 'homecare', 'corporate', 'hospital', 'air'])('%s: the review is unchanged (no Destination Country row, the Country row is still "Country"), even for a draft that holds an answer', (key) => {
     const draft = { ...GROUND, service: key, relation: 'Father', deathPlace: 'Pune', deathDate: '2026-10-01', transferScope: 'domestic', transportMode: 'private_charter', corpCompany: 'Acme', corpEmployees: '10', corpProgrammes: ['doctor'], teleType: 'online', address: 'Pune', homeAddress: 'Pune' };
     const v = reviewOf(draft, key, key);
     expect(v.trip.rows.map((r) => r.key)).not.toContain('destinationCountry');

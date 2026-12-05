@@ -132,8 +132,11 @@ const FAMILY_KEYS = {
 // Ground Ambulance is the one transport service that asks Relationship to Patient: it has its own list (the transport answers plus that one); Private Charter, Commercial Airline and the
 // older Air key keep the transport list exactly as it was.
 FAMILY_KEYS.ground = [...FAMILY_KEYS.transport, 'patientRelationship', 'destCountry', 'destCountryIso'];
+// Private Charter: the transport answers plus its own Destination Country (ISO code). Its Origin Country is the patient's existing country (country / countryIso). A saved draft from before
+// destCountryIso existed simply lacks it, and the form's empty value applies. A draft saved with the short-lived separate `originCountryIso` has that key stripped on restore (unknown key).
+FAMILY_KEYS.charter = [...FAMILY_KEYS.transport, 'destCountryIso'];
 
-const FAMILY_OF = { air: 'transport', privatecharter: 'transport', commercialair: 'transport', ground: 'ground', mortal: 'mortal', homecare: 'home', tele: 'tele', marine: 'marine', medvalue: 'medvalue', corporate: 'corporate' };
+const FAMILY_OF = { air: 'transport', privatecharter: 'charter', commercialair: 'transport', ground: 'ground', mortal: 'mortal', homecare: 'home', tele: 'tele', marine: 'marine', medvalue: 'medvalue', corporate: 'corporate' };
 
 export const isDraftService = (service) => typeof service === 'string' && Object.prototype.hasOwnProperty.call(FAMILY_OF, service);
 export const draftKeysFor = (service) => (isDraftService(service) ? FAMILY_KEYS[FAMILY_OF[service]].slice() : []);

@@ -166,10 +166,10 @@ describe('strings: all six languages', () => {
   });
 });
 
-describe('Medical Reports: optional everywhere except Private Charter, which is untouched', () => {
-  test('Private Charter (and its generic "air" tile) still needs a document; nothing about it changed', () => {
-    expect(needsDocument({ service: 'privatecharter', files: [] })).toBe(true);
-    expect(needsDocument({ service: 'air', files: [] })).toBe(true);
+describe('Medical Reports: optional on every service, Private Charter included', () => {
+  test('Private Charter (and its generic "air" tile) no longer needs a document, with or without a file', () => {
+    expect(needsDocument({ service: 'privatecharter', files: [] })).toBe(false);
+    expect(needsDocument({ service: 'air', files: [] })).toBe(false);
     expect(needsDocument({ service: 'privatecharter', files: [{ uri: 'a' }] })).toBe(false);
   });
   test('every other service submits without a report', () => {

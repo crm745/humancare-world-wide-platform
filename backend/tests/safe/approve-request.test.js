@@ -239,6 +239,25 @@ describe('the existing review rules still decide whether a request can be approv
     expect(world.link).toBeNull();
   });
 
+  // Private Charter reports are optional, and such a request is listed in the Admin queue "awaiting documents": being visible there never makes it approvable.
+  test.each([
+    ['no document', []],
+    ['only a pending document', [{ ...goodDocument, reviewStatus: 'pending' }]],
+    ['only a rejected document', [{ ...goodDocument, reviewStatus: 'rejected' }]],
+    ['an accepted document (the status says nothing was ever uploaded)', [goodDocument]],
+  ])('a Private Charter request awaiting documents with %s cannot be approved, and nothing is created', async (_label, documents) => {
+    setUp({ request: { ...inReview, reviewStatus: 'awaiting_documents' }, documents });
+    await expect(approveRequest({ requestId: 61, adminId: 3 })).rejects.toMatchObject({ publicCode: 'approval_blocked' });
+    expect(writes).toEqual([]);
+    expect(world.caseRecord).toBeNull();
+  });
+
+  test('the same request is approved once its document is accepted and it is in review', async () => {
+    setUp({ request: { ...inReview, reviewStatus: 'in_review' }, documents: [goodDocument] });
+    await expect(approveRequest({ requestId: 61, adminId: 3 })).resolves.toBeDefined();
+    expect(world.caseRecord).not.toBeNull();
+  });
+
   test('a request outside the review workflow (NULL status) is still simply "not found"', async () => {
     setUp({ request: { ...inReview, reviewStatus: null } });
     await expect(approveRequest({ requestId: 61, adminId: 3 })).rejects.toMatchObject({ statusCode: 404 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { documentBadges, isReadyForApproval, OPEN_STATUSES } from './requestStatus.mjs';
+import { documentBadges, isCharterAwaitingDocuments, isReadyForApproval, OPEN_STATUSES, QUEUE_STATUSES, statusLabel } from './requestStatus.mjs';
 
 const docs = (over = {}) => ({ current: 1, awaitingScan: 0, scanErrors: 0, infected: 0, awaitingReview: 0, approved: 0, rejected: 0, ...over });
 const req = (reviewStatus, documents, extra = {}) => ({ reviewStatus, documents, ...extra });
@@ -73,4 +73,25 @@ test('a scan that can never succeed gets its own badge, and the request is not r
   assert.ok(!keys(failed).includes('ready'));
   // an API that does not send scanFailed counts as none
   assert.equal(isReadyForApproval(req('in_review', docs({ current: 1, approved: 1 }))), true);
+});
+
+// Private Charter reports are optional: a Private Charter request with none yet is "Awaiting Documents"; any other service's awaiting_documents request is still a Draft.
+test('a Private Charter request awaiting documents is labelled Awaiting Documents, any other service stays a Draft', () => {
+  assert.equal(statusLabel({ reviewStatus: 'awaiting_documents', serviceKey: 'privatecharter' }), 'Awaiting Documents');
+  assert.equal(isCharterAwaitingDocuments({ reviewStatus: 'awaiting_documents', serviceKey: 'privatecharter' }), true);
+  assert.equal(statusLabel({ reviewStatus: 'awaiting_documents', serviceKey: 'ground' }), 'Draft');
+  assert.equal(statusLabel({ reviewStatus: 'awaiting_documents' }), 'Draft');
+  assert.equal(isCharterAwaitingDocuments({ reviewStatus: 'awaiting_documents', serviceKey: 'ground' }), false);
+});
+test('the other statuses keep their labels, Private Charter included', () => {
+  assert.equal(statusLabel({ reviewStatus: 'in_review', serviceKey: 'privatecharter' }), 'In review');
+  assert.equal(statusLabel({ reviewStatus: 'changes_requested', serviceKey: 'privatecharter' }), 'Changes requested');
+  assert.equal(statusLabel({ reviewStatus: 'approved', serviceKey: 'privatecharter' }), 'Approved');
+});
+test('the main queue asks for awaiting_documents with the open statuses; OPEN_STATUSES itself is unchanged', () => {
+  assert.equal(QUEUE_STATUSES, 'awaiting_documents,in_review,changes_requested');
+  assert.equal(OPEN_STATUSES, 'in_review,changes_requested');
+});
+test('a Private Charter request awaiting documents is never ready for approval', () => {
+  assert.equal(isReadyForApproval({ reviewStatus: 'awaiting_documents', serviceKey: 'privatecharter', documents: docs({ current: 0 }) }), false);
 });

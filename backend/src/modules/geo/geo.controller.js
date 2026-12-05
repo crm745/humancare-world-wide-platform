@@ -1,16 +1,20 @@
 const { searchCities, SEARCH_MAX_RESULTS } = require('./geo.service');
 const { GEONAMES_ATTRIBUTION } = require('./geonames-format');
+const { COUNTRIES } = require('../../common/constants/countries');
+
+const COUNTRY_CODES = new Set(COUNTRIES.map((country) => country.code));
 
 const QUERY_MIN = 2;
 const QUERY_MAX = 80;
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
-// GET /geo/cities?q=mumb&limit=8 -> { cities: [{ geonameId, name, label, countryCode }], attribution }
+// GET /geo/cities?q=mumb&limit=8[&country=IN] -> { cities: [{ geonameId, name, label, countryCode }], attribution }
+// `country` (optional, a two-letter ISO 3166-1 code) limits the search to that country; without it the search is worldwide, as before.
 // The client picks one and sends back only its geonameId; the server looks the rest up again.
 async function getCities(req, res, next) {
   try {
-    const { q, limit } = req.query;
+    const { q, limit, country } = req.query;
     if (typeof q !== 'string' || CONTROL_CHARACTERS.test(q)) {
       return res.status(400).json({ error: 'Please correct the highlighted fields.', fields: { q: 'Enter the first letters of a city.' } });
     }
@@ -32,7 +36,19 @@ async function getCities(req, res, next) {
       }
       max = Number(limit);
     }
-    const cities = await searchCities(query, { limit: max });
+    // Optional country: anything but one known two-letter code is refused (never ignored, so a typo cannot silently widen the search).
+    let countryCode = null;
+    if (country !== undefined) {
+      const code = typeof country === 'string' ? country.trim().toUpperCase() : '';
+      if (!/^[A-Z]{2}$/.test(code) || !COUNTRY_CODES.has(code)) {
+        return res.status(400).json({
+          error: 'Please correct the highlighted fields.',
+          fields: { country: 'country must be a two-letter ISO 3166-1 code, for example "IN".' },
+        });
+      }
+      countryCode = code;
+    }
+    const cities = await searchCities(query, { limit: max, ...(countryCode && { country: countryCode }) });
     // The data is CC BY: whoever shows these results should show this credit.
     res.json({ cities, attribution: GEONAMES_ATTRIBUTION });
   } catch (err) {

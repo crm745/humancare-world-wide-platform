@@ -10,7 +10,7 @@ import { usePageTitle } from '@/hooks/usePageTitle';
 import { DetailSection, Field, FieldList } from '../../requests/components/DetailSection';
 import { documentActions } from '../../requests/documentActions.mjs';
 import { formatDateTime } from '../../requests/format';
-import { capitalise, careLevelLabel, cityLabels, criticalLevelLabel, formatBytes, oxygenLabel, travelTypeLabel } from '../../requests/requestDetails.mjs';
+import { capitalise, careLevelLabel, cityLabels, criticalLevelLabel, formatBytes, oxygenLabel, travelTypeLabel, tripCountries } from '../../requests/requestDetails.mjs';
 import { useDocumentActions } from '../../requests/useDocumentActions';
 import { saveBlob } from '../../requests/saveBlob';
 import { useRequestDetails } from '../../requests/useRequestDetails';
@@ -142,7 +142,9 @@ export default function CaseDetailsPage() {
               <Field label="Service type" value={c.serviceType} />
               <Field label="Urgency" value={caseUrgencyLabel(c.urgency)} optional />
               <Field label={cityLabels(sourceRequest?.serviceKey).origin} value={c.origin} />
+              <Field label="Origin country" value={tripCountries(sourceRequest).origin} optional />
               <Field label={cityLabels(sourceRequest?.serviceKey).destination} value={c.destination} />
+              <Field label="Destination country" value={tripCountries(sourceRequest).destination} optional />
               <Field label="Country" value={c.country} optional />
               <Field label="Care level" value={careLevelLabel(c.careLevel)} optional />
               {/* Private Charter (revised form): read from the source request; absent on older requests and other services. */}

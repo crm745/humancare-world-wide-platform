@@ -146,7 +146,7 @@ describe('the request card, Next Steps, the helpline card and the bottom bar', (
     expect(screen).toContain("['next_step_arrange', ClipboardCheck]");
     expect(screen).toContain("['next_step_updates', BellRing]");
     expect(screen).toContain("t('next_steps_label')");
-    expect(screen).toMatch(/\{!incomplete && \(\s*<Card/); // no "Next Steps" while documents are missing (unchanged rule)
+    expect(screen).toMatch(/\{!incomplete && !awaitingFile && \(\s*<Card/); // no "Next Steps" while documents are missing (unchanged rule)
   });
   test('the helpline card opens tel: with the number the screen already had; no new number', () => {
     expect(screen).toContain('onPress={() => open(`tel:${EMERGENCY_TEL}`)}');

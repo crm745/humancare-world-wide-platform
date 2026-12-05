@@ -36,10 +36,32 @@ export const isManualCityName = (text) => {
   return Array.from(name).length >= 2 && Array.from(name).length <= MANUAL_CITY_MAX && /\p{L}/u.test(name) && /^[\p{L}\p{M}\p{N} .,'\u2019()\-/&]+$/u.test(name);
 };
 // What a city is sent as: { geonameId } for a picked one, { name, countryCode? } for one typed by hand (undefined when there is none).
-export function cityRef(city) {
+// `country` (the form's Origin / Destination Country, when it has one) is what a typed city is sent with: the server holds a typed city to the country selected for its own field.
+export function cityRef(city, country) {
   if (!city) return undefined;
-  if (isManualCity(city)) return city.countryCode ? { name: city.name, countryCode: city.countryCode } : { name: city.name };
+  if (isManualCity(city)) {
+    const code = country || city.countryCode;
+    return code ? { name: city.name, countryCode: code } : { name: city.name };
+  }
   return { geonameId: city.geonameId };
+}
+
+// The Origin Country of Private Charter is the patient's existing country (draft.countryIso): there is no separate origin-country answer.
+// The Destination Country is its own answer. A draft saved before it existed has none: the country of a destination city that was picked from GeoNames stands in for it,
+// so the request is still sent in the newer format when it can be ('' when unknown).
+export const destCountryOf = (draft) => draft.destCountryIso || (draft.destCity && !isManualCity(draft.destCity) && draft.destCity.countryCode) || '';
+
+// Choosing the Destination Country: null when it is the country already chosen. Changing an existing one clears ONLY the Destination City and its typed text; choosing one for the first
+// time (a draft saved before it existed) keeps what was typed. The patient's country, Origin City and phone code are never in the result.
+export function destCountryPickPatch(draft, code) {
+  if (code === draft.destCountryIso) return null;
+  return draft.destCountryIso ? { destCountryIso: code, destCity: null, dest: '' } : { destCountryIso: code };
+}
+
+// Changing the patient/origin country on the Private Charter form also clears ONLY the Origin City and its typed text (it was searched and verified within the old country).
+// Nothing is cleared when there was no country before, or when the same one is picked again. Spread this AFTER pickRequestCountry's patch (which owns country and phone code).
+export function originCityResetPatch(draft, code) {
+  return draft.countryIso && code !== draft.countryIso ? { originCity: null, location: '' } : {};
 }
 
 // The contact number as the server stores it (E.164), worked out with the same library and the
@@ -53,9 +75,9 @@ export function contactE164(callingCode, nationalNumber) {
   return parsed && parsed.isValid() ? parsed.number : null;
 }
 
-// A Private Charter request cannot be submitted without at least one document. (The server keeps a request
-// with no document as a draft: it is not a submission, Admin does not see it in the queue, and it cannot be approved.)
-export const needsDocument = (draft) => isPrivateCharter(draft.service) && !(draft.files && draft.files.length);
+// Medical reports are optional on every service that takes them, Private Charter included: nothing stops a request for want of a document. (Kept as an export so its callers
+// need no change.) The upload itself, the file checks and the virus scan are unchanged: a report that is attached is still sent and scanned.
+export const needsDocument = () => false;
 
 // The age limit the server applies to Private Charter (the form's general check allows up to 129).
 export const PRIVATE_CHARTER_MAX_AGE = 120;
@@ -85,6 +107,19 @@ export const isOxygenFlow = (value) => {
   return /^\d{1,3}$/.test(text) && Number(text) >= OXYGEN_FLOW_MIN && Number(text) <= OXYGEN_FLOW_MAX;
 };
 
+// Organ Transfer does not ask Critical Level or Oxygen: the form shows them disabled and the request carries neither (the server accepts that for Organ Transfer only).
+export const ORGAN_TRANSFER = 'organ_transfer';
+export const isOrganTransfer = (draft) => !!draft && isPrivateCharter(draft.service) && draft.travelType === ORGAN_TRANSFER;
+// Critical Level / Oxygen are asked (enabled, and required) for every Private Charter travel type except Organ Transfer.
+export const asksCriticalAndOxygen = (draft) => !isOrganTransfer(draft);
+// Choosing the travel type: the draft patch. Changing to or from Organ Transfer clears Critical Level, Oxygen and the flow rate, so nothing chosen under the other type is ever kept or
+// sent, and going back to Patient Transfer starts with empty answers (nothing is restored). Choosing the same type again, or the first one, changes nothing else.
+export const MEDICAL_ANSWERS_CLEARED = { criticalLevel: [], oxygenRequired: null, oxygenFlowLpm: '' };
+export function travelTypePatch(draft, travelType) {
+  const crossing = draft.travelType !== travelType && (travelType === ORGAN_TRANSFER || draft.travelType === ORGAN_TRANSFER);
+  return crossing ? { travelType, ...MEDICAL_ANSWERS_CLEARED } : { travelType };
+}
+
 // Mobility is a list of keys (several for Private Charter). An older draft, or a caller, may still hold one key as text.
 export const mobilityList = (value) => (Array.isArray(value) ? value : value ? [value] : []);
 
@@ -97,6 +132,9 @@ export const singleChoice = (list) => (list.length === 1 ? list[0] : '');
 // deceased fields. Optional values the person left empty are left out.
 export function buildPrivateCharterPayload(draft) {
   const contact = contactE164(draft.cc, draft.phone);
+  // Newer format: the existing `country` is the origin country (the Origin City is held to it) and `destinationCountry` is sent too (the Destination City is held to it). If the Destination
+  // Country is unknown (an old draft with a typed destination and no country) it is not sent, and the request goes in the earlier format the server still accepts.
+  const destinationCountry = destCountryOf(draft);
   return {
     serviceKey: PRIVATE_CHARTER_KEY,
     serviceType: PRIVATE_CHARTER_SERVICE_TYPE,
@@ -105,15 +143,19 @@ export function buildPrivateCharterPayload(draft) {
     patientGender: draft.gender ? String(draft.gender).toLowerCase() : undefined,
     patientContact: contact || (draft.phone ? `${draft.cc} ${draft.phone}` : undefined),
     country: draft.countryIso || undefined,
-    origin: cityRef(draft.originCity),
-    destination: cityRef(draft.destCity),
+    ...(destinationCountry ? { destinationCountry } : {}),
+    origin: cityRef(draft.originCity, draft.countryIso),
+    destination: cityRef(draft.destCity, destinationCountry),
     preferredDate: draft.date || undefined,
     travelType: draft.travelType || undefined,
     description: draft.desc || undefined,
-    criticalLevel: orderedCriticalLevels(draft.criticalLevel),
-    oxygenRequired: typeof draft.oxygenRequired === 'boolean' ? draft.oxygenRequired : undefined,
-    // The rate is sent only with "Yes"; with "No" (or unanswered) it is never sent, whatever was typed before.
-    oxygenFlowLpm: draft.oxygenRequired === true && isOxygenFlow(draft.oxygenFlowLpm) ? Number(String(draft.oxygenFlowLpm).trim()) : undefined,
+    // Organ Transfer: Critical Level and Oxygen are disabled, so neither is sent (whatever the draft holds); the server accepts that for Organ Transfer only. Nothing is made up.
+    ...(isOrganTransfer(draft) ? {} : {
+      criticalLevel: orderedCriticalLevels(draft.criticalLevel),
+      oxygenRequired: typeof draft.oxygenRequired === 'boolean' ? draft.oxygenRequired : undefined,
+      // The rate is sent only with "Yes"; with "No" (or unanswered) it is never sent, whatever was typed before.
+      oxygenFlowLpm: draft.oxygenRequired === true && isOxygenFlow(draft.oxygenFlowLpm) ? Number(String(draft.oxygenFlowLpm).trim()) : undefined,
+    }),
   };
 }
 
@@ -126,6 +168,7 @@ export const API_FIELD_LOCATION = {
   patientGender: { step: 1, anchor: 'age' },
   country: { step: 1, anchor: 'country' },
   origin: { step: 1, anchor: 'location' },
+  destinationCountry: { step: 1, anchor: 'destCountry' },
   destination: { step: 1, anchor: 'dest' },
   patientContact: { step: 1, anchor: 'phone' },
   preferredDate: { step: 1, anchor: 'date' },
@@ -142,6 +185,7 @@ const DRAFT_TO_API = {
   phone: ['patientContact'], cc: ['patientContact'], phoneCountry: ['patientContact'],
   country: ['country'], countryIso: ['country'],
   location: ['origin'], originCity: ['origin'], dest: ['destination'], destCity: ['destination'],
+  destCountryIso: ['destinationCountry', 'destination'],
   date: ['preferredDate'], travelType: ['travelType'], desc: ['description'], criticalLevel: ['criticalLevel'],
   oxygenRequired: ['oxygenRequired', 'oxygenFlowLpm'], oxygenFlowLpm: ['oxygenFlowLpm'],
 };
@@ -184,7 +228,7 @@ export function firstErrorLocation(errors) {
 
 // Page order of the anchors on each step: where a step scrolls to first.
 const ANCHOR_ORDER = {
-  1: ['name', 'age', 'travelType', 'country', 'location', 'dest', 'phone', 'date'],
+  1: ['name', 'age', 'travelType', 'country', 'location', 'destCountry', 'dest', 'phone', 'date'],
   2: ['desc', 'critical', 'oxygen'],
 };
 export function firstAnchorOnStep(errors, step) {

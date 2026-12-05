@@ -657,7 +657,7 @@ describe('the screens (source checks)', () => {
   test('the Review screen\'s other behaviour is intact: the document upload loop and the Private Charter runSubmission are still there', () => {
     expect(review).toMatch(/runSubmission\(\{/);
     expect(review).toMatch(/apiUpload\(`\/requests\/me\/\$\{sent\.id\}\/documents`/);
-    expect(review).toMatch(/needsDocument\(d\)/);
+    expect(review).not.toMatch(/needsDocument\(d\)/); // Private Charter's reports are optional: no document gate
   });
 });
 

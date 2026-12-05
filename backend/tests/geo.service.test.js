@@ -53,6 +53,23 @@ describe('searchCities', () => {
     }
   });
 
+  it('with a country, lists only the cities of that country; without it, the worldwide list is unchanged', async () => {
+    expect(await search('wellin', { country: 'NZ' })).toEqual([
+      { geonameId: IDS.WELLINGTON, name: 'Wellington', label: 'Wellington, Wellington Region, New Zealand', countryCode: 'NZ' },
+    ]);
+    expect(names(await search('wellin', { country: 'US' }))).toEqual(['Wellington']);
+    expect((await search('wellin', { country: 'US' }))[0].countryCode).toBe('US');
+    expect(await search('wellin', { country: 'IN' })).toEqual([]);
+    expect(await search('wellin')).toEqual(await search('wellin', { country: null }));
+    expect((await search('wellin')).length).toBe(2);
+  });
+
+  it('with a country, the other-names search (a translation) is limited to that country too', async () => {
+    expect(names(await search('munchen', { country: 'DE' }))).toEqual(['Munich']);
+    expect(await search('munchen', { country: 'CH' })).toEqual([]);
+    expect(names(await search('zuerich', { country: 'CH' }))).toEqual(['Zürich']);
+  });
+
   it('never sends the timezone or any other internal field to the client', async () => {
     const [city] = await search('mumbai');
     expect(Object.keys(city).sort()).toEqual(['countryCode', 'geonameId', 'label', 'name']);

@@ -17,13 +17,26 @@ export const pendingFiles = (files, uploaded) => (files || []).filter((file) => 
 
 // Where a saved request stands, from what the server has accepted:
 //   'none'     nothing was sent yet
-//   'draft'    saved, but not one document is accepted: it is NOT submitted (a request needs at least one)
+//   'draft'    saved, but not one document is accepted (none chosen, or every one failed): the server keeps it as a draft until a document arrives (request-review: awaiting_documents),
+//              so it is not in review yet. The screen tells "saved, no document" from "saved, the document did not upload" with uploadOutcome.
 //   'partial'  submitted, with at least one document accepted, but others still not uploaded
 //   'complete' submitted, every chosen document accepted
 export function submissionState({ sentRequest, files, uploaded }) {
   if (!sentRequest) return 'none';
   if (!(uploaded || []).length) return 'draft';
   return pendingFiles(files, uploaded).length ? 'partial' : 'complete';
+}
+
+// What the Submitted screen says about a saved request, so three things are never mixed up: the REQUEST was saved (always, once it has a reference), a document was ACCEPTED, a document FAILED.
+//   'none'           nothing was sent yet
+//   'saved_no_file'  saved, no document chosen: nothing failed, the request simply waits for a document (reports are optional on the form)
+//   'saved_failed'   saved, documents chosen, none accepted: the upload failed (retry); the request itself is saved
+//   'partial'        saved and in review with at least one document accepted, others failed
+//   'complete'       saved and in review, every chosen document accepted
+export function uploadOutcome(state) {
+  const base = submissionState(state);
+  if (base !== 'draft') return base;
+  return (state.files || []).length ? 'saved_failed' : 'saved_no_file';
 }
 
 // Saves the request if that has not happened yet, then uploads the files that may be sent (not accepted, not waiting to be checked), one at a time. Resolves the new upload state:

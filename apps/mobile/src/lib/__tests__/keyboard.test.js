@@ -139,7 +139,7 @@ describe('every screen with inputs uses it', () => {
   });
   test('the description field (multiline) is registered with the form, so the cursor line stays above the keyboard', () => {
     const step2 = read('app/request/step2.js');
-    expect(step2).toContain('useFormInput({ multiline: true })');
+    expect(step2).toContain('useFormInput({ multiline: true');
     expect(step2).toContain('<DescriptionInput');
   });
   test('the tab bar hides while the keyboard is open, on both platforms', () => {

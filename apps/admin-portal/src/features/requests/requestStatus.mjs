@@ -19,9 +19,20 @@ export const URGENCY_LABEL = {
   planned: 'Planned',
 };
 
+// Private Charter medical reports are optional, so a Private Charter request that has none yet is a real submission "Awaiting Documents", not a draft.
+// Every other service's "awaiting_documents" request is still a Draft. `serviceKey` comes from the list and details APIs.
+export const PRIVATE_CHARTER_KEY = 'privatecharter';
+export const isCharterAwaitingDocuments = (request) => request?.reviewStatus === 'awaiting_documents' && request?.serviceKey === PRIVATE_CHARTER_KEY;
+export function statusLabel(request) {
+  if (isCharterAwaitingDocuments(request)) return 'Awaiting Documents';
+  return REVIEW_STATUS_LABEL[request?.reviewStatus] ?? request?.reviewStatus;
+}
+
 // The two statuses that mean "submitted, not yet approved". Sent as one comma-separated
 // `status` value; the approved ones and the drafts are not part of it.
 export const OPEN_STATUSES = 'in_review,changes_requested';
+// The main /requests queue: the open ones plus Private Charter requests awaiting documents (the API keeps other services' drafts out of a list like this).
+export const QUEUE_STATUSES = `awaiting_documents,${OPEN_STATUSES}`;
 
 /**
  * The badges that explain where a submission's documents stand, most urgent first.

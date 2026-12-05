@@ -210,7 +210,7 @@ describe('drafts: saved, restored, and kept to the five services', () => {
   });
   test('Ground Ambulance has its own key list (the transport list plus this one); the transport list itself is unchanged', () => {
     expect(draftKeysFor('ground').filter((k) => !['patientRelationship', 'destCountry', 'destCountryIso'].includes(k))).toEqual(draftKeysFor('commercialair'));
-    expect(draftKeysFor('privatecharter')).toEqual(draftKeysFor('commercialair'));
+    expect(draftKeysFor('privatecharter')).toEqual([...draftKeysFor('commercialair'), 'destCountryIso']); // Private Charter: the same list plus its own Destination Country
     expect(draftKeysFor('air')).toEqual(draftKeysFor('commercialair'));
   });
   test('swapping the service inside the form keeps the answer for one of the five and clears it for any other', () => {

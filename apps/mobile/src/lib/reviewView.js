@@ -15,6 +15,7 @@ import {
 import { serviceKeyOf } from './myRequestsView';
 import { formatSize } from './documentHistoryView';
 import { asksEquipment, parseOxygenLpm } from './requestForm';
+import { isOrganTransfer } from './privateCharter';
 import { TELE_SCOPE_LABEL_KEYS, TELE_SERVICE_KEY, TELE_TYPE_LABEL_KEYS, isHouseCall } from './teleConsultation';
 import { MORTAL_MODE_LABEL_KEYS, MORTAL_SCOPE_LABEL_KEYS } from './mortalRemains';
 import { CARETAKER_KEYS, CARETAKER_LABEL_KEYS, HOURS_KEYS, HOURS_LABEL_KEYS, LEVEL_KEYS, LEVEL_LABEL_KEYS, HOME_SERVICE_KEY } from './homeHealthcare';
@@ -60,7 +61,7 @@ export const FORM_FIELDS = {
 };
 // Draft keys that are not answers the person gave (internal bookkeeping), so they are not shown.
 export const NOT_SHOWN = [
-  'service', 'sentRequest', 'uploaded', 'uploadErrors', 'uploadUnknown', 'originCity', 'destCity', 'countryIso', 'phoneCountry', 'ccEdited', 'changingService',
+  'service', 'sentRequest', 'uploaded', 'uploadErrors', 'uploadUnknown', 'originCity', 'destCity', 'countryIso', 'destCountryIso', 'phoneCountry', 'ccEdited', 'changingService',
   'mortalTransfer', // the single "Transfer type" choice of older builds: no longer asked (Transfer Scope and Transport Mode replaced it)
   'corpOfficeCountryIso', // the ISO code of the Office Country, which is shown by its name (corpOfficeCountry)
   'destCountryIso', // the ISO code of the Destination Country, which is shown by its name (destCountry)
@@ -240,7 +241,7 @@ export function reviewView(draft, service, t) {
     field('country', t('field_country'), countryLabel(d.country)),
   ]);
 
-  const patientFields = withOriginCountryLabel(withRelationship(basePatientFields, d, t, service.key), t, service.key);
+  const patientFields = withOriginCountryLabel(withRelationship(basePatientFields, d, t, service.key), t, service.key).filter((f) => !(charter && f.key === 'country'));
   const destRow = destinationCountryRow(d, t, service.key);
 
   // Teleconsultation has no trip (no destination): its address is in the patient section.
@@ -251,6 +252,9 @@ export function reviewView(draft, service, t) {
     to: textOf(d.dest),
     rows: compact([
       destRow,
+      // Private Charter: Origin Country (the patient's existing country, shown here and not again in the patient section) and Destination Country, as separate rows. destRow is empty for Private Charter, so nothing doubles.
+      charter ? field('originCountry', t('field_origin_country'), countryLabel(d.country || (d.originCity && d.originCity.countryCode))) : null,
+      charter ? field('destinationCountry', t('field_destination_country'), countryLabel(d.destCountryIso || (d.destCity && !d.destCity.manual && d.destCity.countryCode))) : null,
       field('date', t(mortal ? 'rd_date_transfer' : 'rd_date_service'), formatDateOnly(d.date)),
       field('travelType', t('field_travel_type'), charter ? charterTravelLabel(d.travelType, t) : ''),
       mortal ? null : field('transfer', t('field_mortal_transfer'), transfer ? t(transfer) : ''), // (Mortal Remains' scope is in the patient section)
@@ -274,8 +278,9 @@ export function reviewView(draft, service, t) {
     mobility: transport && !commercial && !ground ? mobilityLabel(d.mobility, t) : '',
     // Only the items that are on: none on means the whole row is left out.
     equipment: items.length ? { items, none: false } : null,
-    criticalLevel: charter ? criticalLevelLabel(d.criticalLevel, t) : '',
-    oxygen: charter ? oxygenLabel(d.oxygenRequired, d.oxygenFlowLpm, t) : '',
+    // Organ Transfer does not ask them (and does not send them): an older draft may still hold answers, which are never shown.
+    criticalLevel: charter && !isOrganTransfer(d) ? criticalLevelLabel(d.criticalLevel, t) : '',
+    oxygen: charter && !isOrganTransfer(d) ? oxygenLabel(d.oxygenRequired, d.oxygenFlowLpm, t) : '',
     // Teleconsultation: the allergies, and the House Call's Preferred Visit Date (an Online Consultation has none).
     details: corporate ? corporateMedicalRows(d, t) : marine ? marineMedicalRows(d, t) : mvt ? mvtMedicalRows(d, t) : tele ? compact([
       field('allergies', t('field_allergy'), d.allergies, true),
