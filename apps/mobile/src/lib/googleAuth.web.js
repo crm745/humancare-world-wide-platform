@@ -54,13 +54,18 @@ export function useGoogleSignIn() {
         window.removeEventListener('storage', onStorage);
         if (channel) channel.close();
         window.localStorage.removeItem(RESULT_KEY); // the answer is used once and does not stay in storage
-        window.localStorage.removeItem(PENDING_KEY);
+        // only this attempt's own note: another tab, or a newer attempt, may have written its own since
+        try {
+          if (JSON.parse(window.localStorage.getItem(PENDING_KEY) || 'null')?.state === state) window.localStorage.removeItem(PENDING_KEY);
+        } catch { window.localStorage.removeItem(PENDING_KEY); }
         current.current = null;
         fn(value);
       };
       const onMessage = (message) => {
         const outcome = outcomeOf(message, pending);
         if (outcome.ignore) return;
+        // a popup that could not match its answer by itself stays open until the window that was waiting says it has it
+        channel?.postMessage({ accepted: state });
         if (outcome.error) finish(reject, outcome.error);
         else finish(resolve, outcome.idToken);
       };

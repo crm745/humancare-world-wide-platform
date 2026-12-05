@@ -83,7 +83,7 @@ describe('ONE shared keyboard store (no competing listeners)', () => {
     const store = createKeyboardStore(events, () => 800);
     expect(events.addListener).not.toHaveBeenCalled();
     store.get(); store.subscribe(() => {}); store.subscribe(() => {}); store.get();
-    expect(events.addListener).toHaveBeenCalledTimes(2); // show and hide, once
+    expect(events.addListener).toHaveBeenCalledTimes(4); // will and did, show and hide, each once
   });
   test('open: the height and the keyboard\'s top edge; closed: back to nothing; subscribers hear of each change once', () => {
     const events = fakeEvents();
@@ -169,7 +169,7 @@ describe('THE BUG: the build without the native keyboard module (what the phone 
   });
   test('the bar rides up on the keyboard and is back in place when it closes (derived, no stored shift)', () => {
     expect(code).toContain('const shift = keyboard.open && base !== null ? barShift({ baseBottom: base, keyboardTop: keyboard.top, insetBottom }) : 0;');
-    expect(code).toContain('transform: [{ translateY: -shift }]');
+    expect(code).toContain('transform: [{ translateY: shift > 0 ? -shift : 0 }]');
   });
   test('the avoiding view has behaviour on Android too (it was undefined there)', () => {
     expect(code).toContain('const FallbackAvoiding = ({ behavior, ...props }) => <RNKeyboardAvoidingView behavior={behavior} {...props} />;');

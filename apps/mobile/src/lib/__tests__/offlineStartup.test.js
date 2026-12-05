@@ -455,11 +455,11 @@ describe('9. the emergency call on Can\'t Connect and on the offline banner', ()
     expect(banner).toMatch(/pointerEvents="none"/);
     expect(banner).not.toMatch(/messageBottom|bottomBars|ABOVE_BOTTOM_BARS/);
   });
-  test('the confirmation is unchanged and needs no login or data: a plain tel: link behind the existing modal', () => {
+  test('the dialog needs no login or data: plain tel: and wa.me links', () => {
     const modal = read('components/sos/SosModal.js');
-    expect(modal).toMatch(/const call = \(\) => \{ onClose\(\); open\(emergencyUrl\(EMERGENCY_TEL\)\); \};/);
-    expect(modal).toMatch(/title=\{t\('sos_modal_cancel'\)\}/);
-    expect(modal).toMatch(/title=\{t\('sos_modal_call'\)\}/);
+    expect(modal).toMatch(/act\(emergencyUrl\(line\.tel\), line\)/);
+    expect(modal).toMatch(/act\(whatsappUrl\(line\.whatsapp\), line\)/);
+    expect(modal).toMatch(/t\('sos_modal_cancel'\)/);
     expect(modal).not.toMatch(/useNetwork|authStatus|apiGet|apiPost/);
   });
 });
@@ -498,7 +498,7 @@ describe('11. the emergency number is unchanged', () => {
     }
   });
   test('the one place that dials still uses the constant', () => {
-    expect(read('components/sos/SosModal.js')).toMatch(/emergencyUrl\(EMERGENCY_TEL\)/);
+    expect(read('data/mock.js')).toMatch(/display: EMERGENCY_DISPLAY, tel: EMERGENCY_TEL/); // the dialog's India line IS the constant
     expect(require('../sos').emergencyUrl(EMERGENCY_TEL)).toBe('tel:+919699999065');
   });
 });

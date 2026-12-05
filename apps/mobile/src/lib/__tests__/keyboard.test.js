@@ -93,7 +93,7 @@ describe('the one shared solution (components/keyboard)', () => {
     expect(kb).toContain('<FormFocusProvider rtl={isRTL}>{children}</FormFocusProvider>');
   });
   test('the bar rides the keyboard and takes the bottom inset back off (no double gap)', () => {
-    expect(kb).toContain('<KeyboardStickyView offset={stickyOffset(insets.bottom)}');
+    expect(kb).toContain('<KeyboardStickyView enabled={!hidden} offset={stickyOffset(insets.bottom)}');
   });
   test('a modal rises above the keyboard; on Android it is told about the keyboard too', () => {
     expect(kb).toContain('<KeyboardAvoidingView behavior="padding"');

@@ -136,7 +136,7 @@ describe('what stays available offline (nothing here may be blocked)', () => {
     expect(read(file)).not.toMatch(/useNetwork|needsNetwork|NetworkBanner|isOffline/);
   });
   test('the emergency call is a plain tel: link that nothing here wraps', () => {
-    expect(read('components/sos/SosModal.js')).toMatch(/open\(emergencyUrl\(EMERGENCY_TEL\)\)/);
+    expect(read('components/sos/SosModal.js')).toMatch(/act\(emergencyUrl\(line\.tel\), line\)/);
     expect(read('app/help-support.js')).toMatch(/open\(`tel:\$\{EMERGENCY_TEL\}`\)/);
   });
 });
