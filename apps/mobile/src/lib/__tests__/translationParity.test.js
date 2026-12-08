@@ -27,6 +27,9 @@ const CARE_LEVEL_KEYS = ['care_icu', 'care_stable', 'care_ambulatory', 'care_na'
 const stillEnglish = (lang, key) => ['DE', 'JA', 'ZH-CN'].includes(lang) && CARE_LEVEL_KEYS.includes(key);
 // Values that are the same in every language: the SOS label, and the company name, which is always written in Latin script as `Humancare World Wide`.
 const INTERNATIONAL = new Set(['sos_btn', 'gs_logo_label']);
+// File-size units: Japanese and Chinese write the international symbols KB / MB (Hindi and Arabic have their own: केबी / एमबी, ك.ب / م.ب). Localization phase 2.
+const UNIT_SYMBOLS = new Set(['size_kb', 'size_mb']);
+const latinUnit = (lang, key) => ['JA', 'ZH-CN'].includes(lang) && UNIT_SYMBOLS.has(key);
 const placeholders = (text) => [...String(text).matchAll(/\{\{\s*([\w.]+)\s*\}\}|\{(\w+)\}/g)].map((m) => m[1] || m[2]).sort().join('|');
 
 function walk(dir, out = []) {
@@ -70,7 +73,7 @@ describe('every value is real text, translated, in the right script', () => {
     for (const lang of ['DE', 'JA', 'ZH-CN']) for (const key of CARE_LEVEL_KEYS) expect({ lang, key, text: I18N[lang][key] }).toEqual({ lang, key, text: I18N.EN[key] });
   });
   test.each(Object.keys(SCRIPT))('%s: every value is written in the language\'s own script', (lang) => {
-    const missing = EN_KEYS.filter((k) => !INTERNATIONAL.has(k) && !stillEnglish(lang, k) && !SCRIPT[lang].test(I18N[lang][k]));
+    const missing = EN_KEYS.filter((k) => !INTERNATIONAL.has(k) && !stillEnglish(lang, k) && !latinUnit(lang, k) && !SCRIPT[lang].test(I18N[lang][k]));
     expect(missing).toEqual([]);
   });
   test('no value keeps a stray, unfilled or broken {{ }} / { } mark', () => {

@@ -79,7 +79,7 @@ export function CorporateStep1() {
 
       <Anchor id="gender">
         <FieldLabel required>{t('field_gender')}</FieldLabel>
-        <Select value={draft.gender} options={GENDERS} onChange={(gender) => updateDraft({ gender })} title={t('field_gender')} labels={genderLabels(t)} keepSize placeholder={t('gender_placeholder')} />
+        <Select value={draft.gender} options={GENDERS} onChange={(gender) => updateDraft({ gender })} title={t('field_gender')} labels={genderLabels(t)} keepSize placeholder={t('gender_placeholder')} wrap />
         {attempted && !draft.gender ? <Text className="mt-1 text-[12px] text-danger">{required}</Text> : serverError('patientGender') ? <Text className="mt-1 text-[12px] text-danger">{serverError('patientGender')}</Text> : null}
       </Anchor>
 

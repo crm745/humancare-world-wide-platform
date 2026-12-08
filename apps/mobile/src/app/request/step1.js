@@ -139,7 +139,7 @@ function DateField({ label, required, value, onChange, error, past }) {
             onChange={(_event, selected) => selected && onChange(dateObjToString(selected))}
           />
           <Pressable onPress={() => setOpen(false)} className="mt-4 items-center rounded-xl bg-primary py-3.5">
-            <Text className="font-inter-bold text-[15px] text-white">Done</Text>
+            <Text className="font-inter-bold text-[15px] text-white">{t('lbl_done')}</Text>
           </Pressable>
         </Sheet>
       )}
@@ -226,7 +226,7 @@ function GenericStep1() {
           />
           <View className="flex-1">
             <FieldLabel required>{t('field_gender')}</FieldLabel>
-            <Select value={draft.gender} options={['Male', 'Female', 'Other']} onChange={(gender) => updateDraft({ gender })} title={t('field_gender')} labels={genderLabels(t)} keepSize placeholder={t('gender_placeholder')} />
+            <Select value={draft.gender} options={['Male', 'Female', 'Other']} onChange={(gender) => updateDraft({ gender })} title={t('field_gender')} labels={genderLabels(t)} keepSize placeholder={t('gender_placeholder')} wrap />
             {attempted && !draft.gender ? <Text className="mt-1 text-[12px] text-danger">{t('req_required')}</Text> : serverError('patientGender') ? <Text className="mt-1 text-[12px] text-danger">{serverError('patientGender')}</Text> : null}
           </View>
         </View>
@@ -276,7 +276,7 @@ function GenericStep1() {
       </Anchor>
       <Anchor id="location">
         <CityField
-          required label={t(charter ? 'field_origin_city' : 'field_location')} testID="origin-city" structured={charter} t={t}
+          required label={t(charter ? 'field_origin_city' : 'field_location')} testID="origin-city" structured={charter} localized t={t}
           onManual={(text) => updateDraft({ originCity: toManualCity(text, draft.countryIso), location: toManualCity(text, draft.countryIso).label })}
           value={draft.location} city={draft.originCity}
           countryIso={draft.countryIso} countryName={draft.country} restrictToCountry
@@ -288,7 +288,7 @@ function GenericStep1() {
       </Anchor>
       <Anchor id="dest">
         <CityField
-          required label={t(charter ? 'field_destination_city' : 'field_destination')} testID="destination-city" structured={charter} t={t}
+          required label={t(charter ? 'field_destination_city' : 'field_destination')} testID="destination-city" structured={charter} localized t={t}
           onManual={(text) => updateDraft({ destCity: toManualCity(text, null), dest: toManualCity(text, null).label })}
           value={draft.dest} city={draft.destCity}
           onChangeText={(dest) => updateDraft({ dest, destCity: null })}

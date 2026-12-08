@@ -84,7 +84,7 @@ export function useGoogleSignIn() {
       timer = setTimeout(() => finish(resolve, null), WAIT_MAX_MS);
     });
   }, []);
-
+  
   const reopen = useCallback(() => {
     if (current.current) open(current.current.url);
   }, []);

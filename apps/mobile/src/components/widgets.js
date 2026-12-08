@@ -88,7 +88,8 @@ function Dropdown({ visible, onClose, title, header, children }) {
 const SEARCH_FROM = 12;
 const plain = (text) => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 
-export function Select({ value, options, onChange, title, large, bare, labels, keepSize, placeholder, className = '' }) {
+// `wrap`: the shown text may take two lines instead of being cut (a long translated placeholder in a half-width field, e.g. German "Geschlecht wählen"). Off by default: every other select is unchanged.
+export function Select({ value, options, onChange, title, large, bare, labels, keepSize, placeholder, wrap, className = '' }) {
   const { t } = useApp();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -113,7 +114,7 @@ export function Select({ value, options, onChange, title, large, bare, labels, k
         onPress={() => setOpen(true)}
         className={`flex-row items-center justify-between gap-1 ${bare ? '' : 'rounded-[10px] border-[1.5px] border-field bg-input'} ${large ? 'px-3 py-3.5' : 'px-3 py-3'} ${className}`}
       >
-        <Text className={`${value ? '' : 'text-faint'} ${labels && !keepSize ? 'text-[13px]' : large ? 'text-[16.5px]' : 'text-[15px]'}`} numberOfLines={1}>{value ? show(value) : placeholder || title}</Text>
+        <Text className={`${wrap ? 'min-w-0 flex-1 ' : ''}${value ? '' : 'text-faint'} ${labels && !keepSize ? 'text-[13px]' : large ? 'text-[16.5px]' : 'text-[15px]'}`} numberOfLines={wrap ? 2 : 1}>{value ? show(value) : placeholder || title}</Text>
         <ChevronDown size={16} color="#97A4B8" />
       </Pressable>
       <Dropdown visible={open} onClose={close} title={title} header={search}>

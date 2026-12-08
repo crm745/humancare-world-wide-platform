@@ -104,7 +104,7 @@ describe('the Tracking Details screen is drawn to the design', () => {
     expect(banner).toContain('<ServiceIcon serviceKey={d.chipIcon} size={15}');
     expect(fs.existsSync(path.join(__dirname, '../../../assets/images/tracking-jet.png'))).toBe(false);
   });
-  test('the bottom part: two equal cells with a 1px divider, a 38 rounded tile and a round 38 tile, 12/16/600 labels and 15/20/800 values, all cut with an ellipsis', () => {
+  test('the bottom part: two equal cells with a 1px divider, a 38 rounded tile and a round 38 tile, 12/16/600 labels and 15/20/800 values, wrapping to two lines before an ellipsis', () => {
     expect(banner).toContain("gap: 14, paddingVertical: 14, paddingHorizontal: 16, backgroundColor: '#FFFFFF'");
     expect(banner).toContain("width: 1, alignSelf: 'stretch', backgroundColor: LINE");
     expect(banner).toContain('width: 38, height: 38, borderRadius: round ? 19 : 11, backgroundColor: TILE');
@@ -113,7 +113,10 @@ describe('the Tracking Details screen is drawn to the design', () => {
     expect(banner).toContain('fontFamily: FONT[800], fontSize: 15, lineHeight: 20, color: valueColor');
     expect(banner).toContain('<CalendarCheck size={20} color={BRAND}');
     expect(banner).toContain('<Clock size={20} color={BRAND}');
-    expect(banner.match(/numberOfLines=\{1\} ellipsizeMode="tail"/g)).toHaveLength(2);
+    // a longer translation of a label or a value wraps inside its cell (localization audit: German and Hindi were cut)
+    expect(banner).toContain('numberOfLines={2} ellipsizeMode="tail" style={{ fontFamily: FONT[600], fontSize: 12, lineHeight: 16, color: MUTED');
+    expect(banner).toContain('numberOfLines={2} ellipsizeMode="tail" style={{ fontFamily: FONT[800], fontSize: 15, lineHeight: 20, color: valueColor');
+    expect(banner).not.toMatch(/numberOfLines=\{1\} ellipsizeMode="tail"/);
     expect(banner).toContain("t('tb_status_label')");
     expect(banner).toContain("t('tb_updated_label')");
     expect(banner).toContain('statusColorOf(d.status)');

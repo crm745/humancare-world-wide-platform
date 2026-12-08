@@ -10,6 +10,7 @@ import { deleteNotification, fetchPreferences, markAllNotificationsRead, markNot
 import { applyEdits, EMPTY_EDITS, hasUnread, unreadIds, withDeleted, withRead } from '../lib/notificationsView';
 import { setCached } from '../lib/screenCache';
 import { TRACKING_PALETTE as P } from '../lib/tracking/palette';
+import { relativeParts, relativeText } from '../lib/trackingBanner';
 import { Body, Screen, TopBar } from '../components/layout';
 import { Button, Card, Spacer, Text } from '../components/ui';
 import { SwitchRow } from '../components/request/fields';
@@ -36,13 +37,9 @@ const KIND = {
   payment_refunded: { bg: 'bg-warning-soft', color: '#B4740D', Icon: Undo2 },
 };
 
-function timeAgo(iso) {
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const mins = Math.max(1, Math.round(diffMs / 60000));
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
+// When the notification came, in the person's language: the same words as the Tracking banner (lib/trackingBanner.js: "Just now", "5 min ago", "2 hr ago", "Yesterday", then the date).
+function timeAgo(iso, t) {
+  return relativeText(relativeParts(iso), t);
 }
 
 export default function Notifications() {
@@ -167,7 +164,7 @@ export default function Notifications() {
               <View className="flex-1">
                 <View className="flex-row justify-between">
                   <Text className="font-inter-bold text-[14px]">{n.title}</Text>
-                  <Text className="text-[11.5px] text-faint">{timeAgo(n.createdAt)}</Text>
+                  <Text className="text-[11.5px] text-faint">{timeAgo(n.createdAt, t)}</Text>
                 </View>
                 {n.body ? <Text className="mt-1 text-[13px] text-muted">{n.body}</Text> : null}
               </View>

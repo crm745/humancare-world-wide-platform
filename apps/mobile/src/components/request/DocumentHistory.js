@@ -17,7 +17,7 @@ const STATUS_COLOR = {
 export default function DocumentHistory({ request, className = 'mt-5', styled = false }) {
   const { t } = useApp();
   if (reviewState(request) === null) return null;
-  const rows = historyRows(request.requestDocuments);
+  const rows = historyRows(request.requestDocuments, t); // the app's own words in the person's language
   // Request Details draws it in its own card style (a section label over a card); Tracking keeps the card it always had.
   if (styled) {
     return (

@@ -87,7 +87,7 @@ export function MortalStep1() {
           />
           <View className="flex-1">
             <FieldLabel required>{t('field_gender')}</FieldLabel>
-            <Select value={draft.gender} options={MORTAL_GENDERS} onChange={(gender) => updateDraft({ gender })} title={t('field_gender')} labels={genderLabels(t)} keepSize placeholder={t('gender_placeholder')} />
+            <Select value={draft.gender} options={MORTAL_GENDERS} onChange={(gender) => updateDraft({ gender })} title={t('field_gender')} labels={genderLabels(t)} keepSize placeholder={t('gender_placeholder')} wrap />
             {attempted && !draft.gender ? <Text className="mt-1 text-[12px] text-danger">{required}</Text> : null}
           </View>
         </View>
@@ -143,7 +143,7 @@ export function MortalStep1() {
 
       <Anchor id="location">
         <CityField
-          required label={t('field_location')} testID="origin-city" structured={false}
+          required label={t('field_location')} testID="origin-city" structured={false} localized
           value={draft.location} city={draft.originCity}
           countryIso={draft.countryIso} countryName={draft.country} restrictToCountry
           onChangeText={(location) => updateDraft({ location, originCity: null })}
@@ -154,7 +154,7 @@ export function MortalStep1() {
 
       <Anchor id="dest">
         <CityField
-          required label={t('field_destination')} testID="destination-city" structured={false}
+          required label={t('field_destination')} testID="destination-city" structured={false} localized
           value={draft.dest} city={draft.destCity}
           onChangeText={(dest) => updateDraft({ dest, destCity: null })}
           onSelect={(city) => updateDraft({ destCity: city, dest: city.label })}

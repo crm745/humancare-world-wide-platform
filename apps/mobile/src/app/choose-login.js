@@ -11,7 +11,8 @@ function RoleCard({ Icon, bg, color, title, sub, onPress, className = '' }) {
   return (
     <Card onPress={onPress} className={`flex-row items-center gap-3 ${className}`}>
       <View className={`h-[42px] w-[42px] items-center justify-center rounded-xl ${bg}`}><Icon size={20} color={color} /></View>
-      <View>
+      {/* min-w-0 + flex-1: the words take the room left of the icon and wrap there (a long German label stays inside the card). */}
+      <View className="min-w-0 flex-1">
         <Text className="font-inter-bold text-[14.5px]">{title}</Text>
         <Text className="mt-0.5 text-[12px] text-faint">{sub}</Text>
       </View>

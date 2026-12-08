@@ -12,6 +12,7 @@ import { formatDisplayDate } from '../lib/requestShape';
 import { baseServiceName } from '../lib/requestDetailsView';
 import { isRequestFor, trackingItemFromCase, trackingItemFromRequest } from '../lib/trackingItem';
 import { corporateText, programmeNames } from '../lib/corporateMedical';
+import { stageTitleKey } from '../lib/requestTracking';
 import { Body, Screen, TopBar } from '../components/layout';
 import { Card, InfoRow, Spacer, Text } from '../components/ui';
 import { AppRefreshControl } from '../components/AppRefreshControl';
@@ -24,10 +25,12 @@ import RequestStatusPill from '../components/request/RequestStatusPill';
 import { PrivateCharterStatusChip, PrivateCharterTimelineSection } from '../components/tracking/PrivateCharterTracking';
 import { buildPrivateCharterTracking } from '../lib/tracking/privateCharterTracking';
 import { isPrivateCharterTracking } from '../lib/tracking/serviceFamily';
+import { formatFileSizeText } from '../lib/fileSizeText';
 
 function stageEventsToTimeline(stageEvents, status) {
   const rows = stageEvents.map((ev, i) => ({
     title: ev.stage,
+    titleKey: stageTitleKey(ev.stage), // the stored stage key is shown in the person's language
     time: formatDisplayDate(ev.occurredAt),
     detail: ev.note,
     state: i < stageEvents.length - 1 ? 'done' : status === 'completed' || status === 'cancelled' ? 'done' : 'current',
@@ -52,7 +55,7 @@ function Timeline({ rows }) {
               {row.state === 'current' && <Text className="font-inter-black text-[11.5px] text-white">●</Text>}
             </View>
             <View className="flex-1">
-              <Text className={`font-inter-bold text-[14.5px] ${row.state === 'current' ? 'text-primary' : ''}`}>{row.state === 'todo' ? t(row.title) : row.title}</Text>
+              <Text className={`font-inter-bold text-[14.5px] ${row.state === 'current' ? 'text-primary' : ''}`}>{row.state === 'todo' ? t(row.title) : row.titleKey ? t(row.titleKey) : row.title}</Text>
               <Text className="mt-[3px] text-[12.5px] text-faint">{row.state === 'todo' ? t(row.time) : row.time}</Text>
               {row.detail && <Text className="mt-1.5 text-[12.5px] leading-[19px] text-muted">{row.detail}</Text>}
             </View>
@@ -231,7 +234,7 @@ export default function Tracking() {
             <>
               {item.documents.length === 0 && <Text className="py-6 text-center text-[13px] text-faint">{t('rd_no_documents')}</Text>}
               {item.documents.map((d) => (
-                <DocRow key={d.id} label={d.name} meta={d.fileSizeBytes ? `${Math.round(d.fileSizeBytes / 1024)} KB` : ''} offline={isOffline} onPress={() => downloadCaseDocument(d)} />
+                <DocRow key={d.id} label={d.name} meta={d.fileSizeBytes ? formatFileSizeText(d.fileSizeBytes) : ''} offline={isOffline} onPress={() => downloadCaseDocument(d)} />
               ))}
             </>
           )}

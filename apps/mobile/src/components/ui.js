@@ -65,10 +65,12 @@ export function Button({ title, onPress, variant = 'primary', dimmed, disabled, 
       accessibilityState={blocked ? { disabled: true } : undefined}
       accessibilityHint={blocked && app ? app.t('net_action_offline') : undefined}
       style={shadow}
-      className={cx(`flex-row items-center justify-center gap-1.5 rounded-xl ${large ? 'py-4' : 'py-3.5'} ${v.box}`, className)}
+      // px-4: a long label (German "Weiter zu den medizinischen Angaben →" at 320 px) keeps a margin from the edges; a caller's own px- still wins (cx).
+      className={cx(`flex-row items-center justify-center gap-1.5 rounded-xl px-4 ${large ? 'py-4' : 'py-3.5'} ${v.box}`, className)}
     >
       {loading ? <Spinner size={large ? 19 : 16} color={v.spinner} /> : icon}
-      <Text className={`font-inter-bold ${v.text} ${large ? 'text-[16.5px]' : ''} ${textClassName}`}>{title}</Text>
+      {/* shrink + text-center: a label that needs two lines wraps inside the padding and stays centred */}
+      <Text className={`shrink text-center font-inter-bold ${v.text} ${large ? 'text-[16.5px]' : ''} ${textClassName}`}>{title}</Text>
     </AnimatedPressBox>
   );
 }

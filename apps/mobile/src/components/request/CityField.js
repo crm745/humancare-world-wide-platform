@@ -28,7 +28,8 @@ import { COLORS } from '../../theme/colors';
 //   - `structured` (Private Charter): `city` holds the chosen city; typing again clears it (the form clears it in onChangeText) until another is
 //     chosen. A city is chosen by tapping a GeoNames suggestion, or, when GeoNames has no match, by tapping the explicit "Use “<text>”" option
 //     (`onManual`): the typed name is then kept as a manual city (no GeoNames id). Without `structured` (every other service) the text is the answer.
-//   - `localized` (Medical Value Travel, Marine Medical Safety; never with `structured`): the searching, empty and error messages are in the app's language.
+//   - `localized` (every form with a city field: app/request/step1.js with Private Charter, Mortal Remains, Medical Value Travel, Marine Medical Safety):
+//     the searching, empty and error messages are in the app's language. Only the words change: search, filtering and choosing are the same either way.
 // The "problem" kept while offline: it makes the field try again when the connection returns, and is never shown.
 const QUIET_OFFLINE = Object.freeze({ kind: 'network', retry: true, message: '' });
 
@@ -185,7 +186,7 @@ export default function CityField({ label, required, value = '', city = null, on
           {state === 'done' && listed.length === 0 ? (
             <Text className="px-3.5 py-3 text-[13px] leading-[19px] text-muted">
               {localized
-                ? cityNoMatchText(t, { restricted: !!inCountry, country: countryDisplay(countryIso, countryName) })
+                ? cityNoMatchText(t, { restricted: !!inCountry, country: countryDisplay(countryIso, countryName), structured })
                 : structured ? `No matching city${inCountry}. Check the spelling, or use what you typed.` : `No matching city${inCountry}. You can keep what you typed.`}
             </Text>
           ) : null}

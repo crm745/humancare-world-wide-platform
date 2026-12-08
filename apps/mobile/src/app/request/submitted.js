@@ -26,6 +26,7 @@ import { TextButton } from '../../components/network/TextButton';
 import { pluralText } from '../../lib/plural';
 import { COLORS } from '../../theme/colors';
 import { useOpenLink } from '../../lib/useOpenLink';
+import { serviceDisplayName } from '../../lib/serviceText';
 
 const STEPS = [
   ['next_step_call', PhoneCall],
@@ -157,7 +158,7 @@ export default function RequestSubmitted() {
               ) : <Pill status="submitted" />}
             </View>
             <View style={{ height: 1, backgroundColor: '#EEF1F6', marginVertical: 10 }} />
-            <Text style={{ fontFamily: FONT[700], fontSize: 15, lineHeight: 21, color: '#17233D' }}>{service}</Text>
+            <Text style={{ fontFamily: FONT[700], fontSize: 15, lineHeight: 21, color: '#17233D' }}>{serviceDisplayName(service, t)}</Text>
             <Text style={{ fontFamily: FONT[400], fontSize: 13, lineHeight: 18, color: '#5B6B84' }}>{submittedOn}</Text>
           </View>
 

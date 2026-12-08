@@ -5,7 +5,7 @@ import { Mail, Phone } from 'lucide-react-native';
 import { useApp } from '../state/AppContext';
 import { COUNTRY_CODES, COUNTRY_CODE_LABELS } from '../data/mock';
 import { errorText } from '../lib/errorText';
-import { goBack } from '../lib/nav';
+import { goBack, safeResetOrigin } from '../lib/nav';
 import { apiPost } from '../lib/api';
 import { codeStepFrom, setAuthStep } from '../lib/authFlow';
 import { isValidEmail, isValidMobileNumber } from '../lib/validators';
@@ -19,7 +19,8 @@ import { NeedsInternet } from '../components/network/NeedsInternet';
 // forgot-password-otp.js and then pick a new password on set-password.js.
 export default function ForgotPassword() {
   const { t, toast } = useApp();
-  const { origin = '/login' } = useLocalSearchParams();
+  const { origin: requestedOrigin } = useLocalSearchParams();
+  const origin = safeResetOrigin(requestedOrigin); // from the address, so never used as it arrives
   const isCorporate = origin === '/corporate-login';
   const [mode, setMode] = useState(isCorporate ? 'email' : 'phone');
   const [id, setId] = useState('');

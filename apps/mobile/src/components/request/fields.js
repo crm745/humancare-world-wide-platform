@@ -8,6 +8,7 @@ import { vetPickedFile } from '../../lib/fileSize';
 import { readFileSize } from '../../lib/fileSizeDevice';
 import { Text } from '../ui';
 import { COLORS } from '../../theme/colors';
+import { formatFileSizeText } from '../../lib/fileSizeText';
 
 // Label row for a field on the medical page: the name on the left, a hint or link on the right.
 export function FieldHeader({ title, hint, required, right }) {
@@ -92,7 +93,8 @@ export function SwitchRow({ label, value, onChange, last }) {
     >
       <Text className="flex-1 text-[14.5px] text-navy">{label}</Text>
       <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
-        <Switch value={value} trackColor={{ false: '#E1E7F0', true: COLORS.primary }} thumbColor="#FFFFFF" ios_backgroundColor="#E1E7F0" />
+        {/* `activeThumbColor` is for the browser only: react-native-web ignores `thumbColor` while a switch is on and would draw its own teal thumb. */}
+        <Switch value={value} trackColor={{ false: '#E1E7F0', true: COLORS.primary }} thumbColor="#FFFFFF" activeThumbColor="#FFFFFF" ios_backgroundColor="#E1E7F0" />
       </View>
     </Pressable>
   );
@@ -108,9 +110,10 @@ export const ALLOWED_MIME_TYPES = [
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ];
 
+// "42 KB", "1.4 MB" in the language the app shows (lib/fileSizeText.js); the numbers are unchanged.
 export function formatFileSize(bytes) {
   if (!bytes) return '';
-  return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return formatFileSizeText(bytes);
 }
 
 // The medical reports on the form: a tile for each file (with a remove button), an "Add file"
