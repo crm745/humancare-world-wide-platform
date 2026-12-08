@@ -20,7 +20,7 @@ const { stampProfile, activeProfileName, PROFILE_ACTUAL } = require('./bitrix-pr
 const { isCommercialDealKey } = require('./bitrix-config');
 
 // The link's profile stamp: the profile configured now, or nothing (a link with no stamp reads as the test pipeline, never the actual one).
-const profileStamp = () => { const name = activeProfileName(); return name ? { profile: name } : {}; };
+const profileStamp = (env) => { const name = activeProfileName(env); return name ? { profile: name } : {}; };
 
 const DEAL_CREATE_EVENT = 'bitrix.deal.create';
 const DEAL_ENTITY_TYPE = 'case';
@@ -106,12 +106,12 @@ async function enqueueCommercialDealCreation(tx, caseRecord, request) {
 // its link and event (an older one, or a repeated call) gets nothing new, and a Case whose link already holds a Deal
 // ID never gets another event. An existing event is never reset or recreated, whatever its status (a failed or
 // ambiguous one is a person's decision, see deal-recovery.service.js).
-async function ensureDealCreation(tx, caseRecord, request) {
+async function ensureDealCreation(tx, caseRecord, request, env = process.env) {
   assertDealCreationAllowed(caseRecord, request);
   let link = await tx.bitrixDealLink.findUnique({ where: { caseId: caseRecord.id } });
   let linkCreated = false;
   if (!link) {
-    link = await tx.bitrixDealLink.create({ data: { caseId: caseRecord.id, syncStatus: 'pending', ...profileStamp() } });
+    link = await tx.bitrixDealLink.create({ data: { caseId: caseRecord.id, syncStatus: 'pending', ...profileStamp(env) } });
     linkCreated = true;
   }
   let event = await tx.integrationOutbox.findUnique({ where: { idempotencyKey: dealCreateIdempotencyKey(caseRecord.id) } });
@@ -124,7 +124,7 @@ async function ensureDealCreation(tx, caseRecord, request) {
         entityId: String(caseRecord.id),
         caseId: caseRecord.id,
         idempotencyKey: dealCreateIdempotencyKey(caseRecord.id),
-        payload: stampProfile({ caseId: caseRecord.id, serviceRequestId: request.id }),
+        payload: stampProfile({ caseId: caseRecord.id, serviceRequestId: request.id }, env),
         status: 'pending',
         nextAttemptAt: new Date(),
       },

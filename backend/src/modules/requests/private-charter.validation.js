@@ -228,8 +228,13 @@ function validatePrivateCharterRequest(body, { now = Date.now(), cities = {} } =
 
   // --- Critical level: a list of one or more choices, no repeats ---------------------------
   // Always an array (a bare string is refused). Returned in the order of the form, whatever the order sent.
+  // Organ Transfer does not ask Critical Level or Oxygen: for it they may be absent (never defaulted: nothing is stored). Anything else, including no travel type, keeps the rules below.
+  const organTransfer = body.travelType === 'organ_transfer';
   const levels = body.criticalLevel;
-  if (missing(levels) || levels === '' || (Array.isArray(levels) && levels.length === 0)) {
+  const levelsEmpty = missing(levels) || levels === '' || (Array.isArray(levels) && levels.length === 0);
+  if (organTransfer && levelsEmpty) {
+    // Absent or empty: left out of `data`.
+  } else if (levelsEmpty) {
     fail('criticalLevel', 'Select at least one critical level.');
   } else if (!Array.isArray(levels)) {
     fail('criticalLevel', 'Critical level must be a list of one or more choices.');
@@ -244,7 +249,10 @@ function validatePrivateCharterRequest(body, { now = Date.now(), cities = {} } =
   }
 
   // --- Oxygen: Yes/No is required; the flow rate (litres per minute) only with Yes -------------
-  if (typeof body.oxygenRequired !== 'boolean') {
+  if (organTransfer && missing(body.oxygenRequired)) {
+    // Absent: left out of `data`. A flow rate with no oxygen answer is contradictory.
+    if (!missing(body.oxygenFlowLpm) && body.oxygenFlowLpm !== '') fail('oxygenFlowLpm', 'Oxygen flow rate must not be sent when oxygen is not required.');
+  } else if (typeof body.oxygenRequired !== 'boolean') {
     fail('oxygenRequired', missing(body.oxygenRequired) ? 'Oxygen required is required.' : 'Oxygen required must be true or false.');
   } else {
     data.oxygenRequired = body.oxygenRequired;
@@ -259,6 +267,13 @@ function validatePrivateCharterRequest(body, { now = Date.now(), cities = {} } =
       // Refused, not dropped: a rate with "No oxygen" is contradictory.
       fail('oxygenFlowLpm', 'Oxygen flow rate must not be sent when oxygen is not required.');
     }
+  }
+
+  // Organ Transfer never keeps them: an older app build still sends answers, which are checked as above and then dropped, so nothing is stored or forwarded.
+  if (organTransfer) {
+    delete data.criticalLevel;
+    delete data.oxygenRequired;
+    delete data.oxygenFlowLpm;
   }
 
   return { fields, data, legacy };

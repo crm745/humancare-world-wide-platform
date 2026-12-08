@@ -85,6 +85,17 @@ export const isOxygenFlow = (value) => {
   return /^\d{1,3}$/.test(text) && Number(text) >= OXYGEN_FLOW_MIN && Number(text) <= OXYGEN_FLOW_MAX;
 };
 
+// Organ Transfer does not ask Critical Level or Oxygen: the form shows them disabled and the request carries neither (the server accepts that for Organ Transfer only).
+export const ORGAN_TRANSFER = 'organ_transfer';
+export const isOrganTransfer = (draft) => !!draft && isPrivateCharter(draft.service) && draft.travelType === ORGAN_TRANSFER;
+// Choosing the travel type: the draft patch. Changing to or from Organ Transfer clears Critical Level, Oxygen and the flow rate, so nothing chosen under the other type is ever kept or
+// sent, and going back to Patient Transfer starts with empty answers (nothing is restored). Choosing the same type again, or the first one, changes nothing else.
+export const MEDICAL_ANSWERS_CLEARED = { criticalLevel: [], oxygenRequired: null, oxygenFlowLpm: '' };
+export function travelTypePatch(draft, travelType) {
+  const crossing = draft.travelType !== travelType && (travelType === ORGAN_TRANSFER || draft.travelType === ORGAN_TRANSFER);
+  return crossing ? { travelType, ...MEDICAL_ANSWERS_CLEARED } : { travelType };
+}
+
 // Mobility is a list of keys (several for Private Charter). An older draft, or a caller, may still hold one key as text.
 export const mobilityList = (value) => (Array.isArray(value) ? value : value ? [value] : []);
 
@@ -110,10 +121,13 @@ export function buildPrivateCharterPayload(draft) {
     preferredDate: draft.date || undefined,
     travelType: draft.travelType || undefined,
     description: draft.desc || undefined,
-    criticalLevel: orderedCriticalLevels(draft.criticalLevel),
-    oxygenRequired: typeof draft.oxygenRequired === 'boolean' ? draft.oxygenRequired : undefined,
-    // The rate is sent only with "Yes"; with "No" (or unanswered) it is never sent, whatever was typed before.
-    oxygenFlowLpm: draft.oxygenRequired === true && isOxygenFlow(draft.oxygenFlowLpm) ? Number(String(draft.oxygenFlowLpm).trim()) : undefined,
+    // Organ Transfer: Critical Level and Oxygen are disabled, so neither is sent (whatever the draft holds); the server accepts that for Organ Transfer only. Nothing is made up.
+    ...(isOrganTransfer(draft) ? {} : {
+      criticalLevel: orderedCriticalLevels(draft.criticalLevel),
+      oxygenRequired: typeof draft.oxygenRequired === 'boolean' ? draft.oxygenRequired : undefined,
+      // The rate is sent only with "Yes"; with "No" (or unanswered) it is never sent, whatever was typed before.
+      oxygenFlowLpm: draft.oxygenRequired === true && isOxygenFlow(draft.oxygenFlowLpm) ? Number(String(draft.oxygenFlowLpm).trim()) : undefined,
+    }),
   };
 }
 

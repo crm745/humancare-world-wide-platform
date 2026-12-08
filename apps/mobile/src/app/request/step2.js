@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { Accessibility, Activity, BedDouble, PersonStanding } from 'lucide-react-native';
 import { needsCareLevel, useApp } from '../../state/AppContext';
 import { AIRLINE_MODES, EQUIPMENT_OPTIONS, MOBILITY_OPTIONS, URGENCY_OPTIONS, isMortal } from '../../data/mock';
-import { CRITICAL_LEVELS, orderedCriticalLevels, firstAnchorOnStep, isOxygenFlow, isPrivateCharter, mobilityList, needsDocument, singleChoice } from '../../lib/privateCharter';
+import { CRITICAL_LEVELS, orderedCriticalLevels, firstAnchorOnStep, isOrganTransfer, isOxygenFlow, isPrivateCharter, mobilityList, needsDocument, singleChoice } from '../../lib/privateCharter';
 import { OXYGEN_LPM_MAX, asksPatientMobility, careLevelOptionsFor, equipmentOptionsFor, isGroundService, needsOxygenRate, needsTravelType, oxygenLpmProblem, presentIssueMissing } from '../../lib/requestForm';
 import { Anchor, RequestFrame } from '../../components/request/RequestFrame';
 import { ChoiceChips, FieldError, FieldHeader, ReportTiles, SwitchRow } from '../../components/request/fields';
@@ -44,6 +44,8 @@ function GenericStep2() {
   // Private Charter needs at least one care level and lets several be chosen (Not Applicable only on its own); the other transport
   // services keep the single choice and leave it optional.
   const charter = isPrivateCharter(draft.service);
+  // Organ Transfer: Critical Level and Oxygen stay on the page, disabled and not required (the request carries neither). Medical History and the reports stay as they are.
+  const organ = charter && isOrganTransfer(draft);
   const mobility = mobilityList(draft.mobility);
   const mortal = isMortal(draft.service);
   // Commercial Air only: Oxygen under "Required on board" asks for its flow rate (LPM), mandatory while Oxygen is on.
@@ -61,8 +63,8 @@ function GenericStep2() {
   // Private Charter (revised form): Medical History, Critical Level, Oxygen Required (+ flow rate with Yes) and the report.
   // The other services keep their own questions (Travel type for Commercial Air, care level, mobility, on-board equipment, urgency).
   const problems = charter ? [
-    ['critical', !orderedCriticalLevels(draft.criticalLevel).length],
-    ['oxygen', typeof draft.oxygenRequired !== 'boolean' || (draft.oxygenRequired && !isOxygenFlow(draft.oxygenFlowLpm))],
+    ['critical', !organ && !orderedCriticalLevels(draft.criticalLevel).length],
+    ['oxygen', !organ && (typeof draft.oxygenRequired !== 'boolean' || (draft.oxygenRequired && !isOxygenFlow(draft.oxygenFlowLpm)))],
     ['files', needsDocument(draft)],
   ] : [
     ['desc', presentIssueMissing(draft)],
@@ -95,28 +97,28 @@ function GenericStep2() {
 
       {charter && (
         <Anchor id="critical">
-          <FieldHeader title={t('req_critical_level')} required />
-          {/* Several may be chosen; tapping a chosen one again deselects it. At least one is required. */}
+          <FieldHeader title={t('req_critical_level')} required={!organ} />
+          {/* Several may be chosen; tapping a chosen one again deselects it. At least one is required (not for Organ Transfer: disabled). */}
           <ChoiceChips
-            multiple columns={2} label={t('req_critical_level')} value={orderedCriticalLevels(draft.criticalLevel)}
+            multiple columns={2} label={t('req_critical_level')} disabled={organ} value={organ ? [] : orderedCriticalLevels(draft.criticalLevel)}
             onChange={(criticalLevel) => updateDraft({ criticalLevel: orderedCriticalLevels(criticalLevel) })}
             options={CRITICAL_LEVELS.map((key) => ({ value: key, label: t(`critical_${key}`) }))}
           />
-          <FieldError>{attempted && !orderedCriticalLevels(draft.criticalLevel).length ? t('req_critical_level_required') : serverError('criticalLevel')}</FieldError>
+          <FieldError>{organ ? null : attempted && !orderedCriticalLevels(draft.criticalLevel).length ? t('req_critical_level_required') : serverError('criticalLevel')}</FieldError>
         </Anchor>
       )}
 
       {charter && (
         <Anchor id="oxygen">
-          <FieldHeader title={t('req_oxygen_required')} required />
+          <FieldHeader title={t('req_oxygen_required')} required={!organ} />
           <ChoiceChips
-            columns={2} label={t('req_oxygen_required')} value={draft.oxygenRequired === true ? 'yes' : draft.oxygenRequired === false ? 'no' : ''}
+            columns={2} label={t('req_oxygen_required')} disabled={organ} value={organ ? '' : draft.oxygenRequired === true ? 'yes' : draft.oxygenRequired === false ? 'no' : ''}
             // Choosing No hides the flow rate and forgets what was typed, so it can never be sent with "No".
             onChange={(v) => updateDraft(v === 'yes' ? { oxygenRequired: true } : { oxygenRequired: v === 'no' ? false : null, oxygenFlowLpm: '' })}
             options={[{ value: 'yes', label: t('req_yes') }, { value: 'no', label: t('req_no') }]}
           />
-          <FieldError>{attempted && typeof draft.oxygenRequired !== 'boolean' ? t('req_required') : serverError('oxygenRequired')}</FieldError>
-          {draft.oxygenRequired === true && (
+          <FieldError>{organ ? null : attempted && typeof draft.oxygenRequired !== 'boolean' ? t('req_required') : serverError('oxygenRequired')}</FieldError>
+          {!organ && draft.oxygenRequired === true && (
             <Field
               required className="mt-3" label={t('req_oxygen_flow')} placeholder={t('req_oxygen_flow_placeholder')} keyboardType="number-pad"
               value={draft.oxygenFlowLpm} onChangeText={(oxygenFlowLpm) => updateDraft({ oxygenFlowLpm: oxygenFlowLpm.replace(/\D/g, '').slice(0, 3) })}

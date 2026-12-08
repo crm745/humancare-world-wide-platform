@@ -16,7 +16,7 @@ import { useNetwork } from '../../state/NetworkContext';
 import { locationProblems } from '../../lib/locationRules';
 import { pickRequestCountry, pickRequestPhoneCountry } from '../../lib/requestForm';
 import { isValidAge, isValidDateString, isValidMobileNumber, isValidName } from '../../lib/validators';
-import { isPrivateCharter, isPrivateCharterAge, firstAnchorOnStep, toCityChoice, toManualCity, TRAVEL_TYPES } from '../../lib/privateCharter';
+import { isPrivateCharter, isPrivateCharterAge, firstAnchorOnStep, toCityChoice, toManualCity, travelTypePatch, TRAVEL_TYPES } from '../../lib/privateCharter';
 import { CountryPicker } from '../../components/NationalityPhone';
 import CityField from '../../components/request/CityField';
 import { Anchor, RequestFrame } from '../../components/request/RequestFrame';
@@ -236,7 +236,7 @@ function GenericStep1() {
           <FieldLabel required>{t('field_travel_type')}</FieldLabel>
           <Select
             value={draft.travelType} options={TRAVEL_TYPES} labels={Object.fromEntries(TRAVEL_TYPES.map((k) => [k, t(`travel_${k}`)]))}
-            onChange={(travelType) => updateDraft({ travelType })} title={t('field_travel_type')} placeholder={t('travel_type_placeholder')}
+            onChange={(travelType) => updateDraft(travelTypePatch(draft, travelType))} title={t('field_travel_type')} placeholder={t('travel_type_placeholder')}
           />
           {attempted && !draft.travelType ? <Text className="mt-1 text-[12px] text-danger">{t('req_required')}</Text> : serverError('travelType') ? <Text className="mt-1 text-[12px] text-danger">{serverError('travelType')}</Text> : null}
         </Anchor>

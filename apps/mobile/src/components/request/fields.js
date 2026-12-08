@@ -32,9 +32,10 @@ export function FieldError({ children }) {
 // sit centred; without it they flow left to right. Single mode: tapping the chosen chip again
 // clears it when `clearable`. `multiple` mode: `value` and `onChange` use arrays, and an
 // `exclusive` option ("Not applicable") replaces the others instead of joining them.
-export function ChoiceChips({ label, options, value, onChange, clearable, multiple, columns }) {
+export function ChoiceChips({ label, options, value, onChange, clearable, multiple, columns, disabled }) {
   const chosen = multiple ? value : [value];
   const choose = (option) => {
+    if (disabled) return;
     if (!multiple) { onChange(clearable && option.value === value ? '' : option.value); return; }
     if (value.includes(option.value)) { onChange(value.filter((v) => v !== option.value)); return; }
     const exclusive = options.filter((o) => o.exclusive).map((o) => o.value);
@@ -44,14 +45,14 @@ export function ChoiceChips({ label, options, value, onChange, clearable, multip
   const chip = (option) => {
     const { value: v, label: text, Icon, danger } = option;
     const on = chosen.includes(v);
-    const box = on ? (danger ? 'border-danger bg-danger-soft' : 'border-primary bg-primary-soft') : 'border-field bg-white';
-    const tone = on ? (danger ? 'text-danger-dark' : 'text-primary-dark') : 'text-slate';
+    const box = disabled ? 'border-field bg-input opacity-50' : on ? (danger ? 'border-danger bg-danger-soft' : 'border-primary bg-primary-soft') : 'border-field bg-white';
+    const tone = disabled ? 'text-muted' : on ? (danger ? 'text-danger-dark' : 'text-primary-dark') : 'text-slate';
     const iconColor = on ? (danger ? '#B02A2A' : COLORS.primary) : '#5B6B84';
     return (
       <Pressable
-        key={v} onPress={() => choose(option)}
-        accessibilityRole={multiple ? 'checkbox' : 'radio'} accessibilityState={{ checked: on }} accessibilityLabel={text}
-        className={`min-h-[44px] items-center justify-center gap-1.5 rounded-full border-[1.5px] px-3 py-2 active:opacity-80 ${columns ? 'flex-1 flex-row' : 'flex-row'} ${box}`}
+        key={v} onPress={() => choose(option)} disabled={disabled}
+        accessibilityRole={multiple ? 'checkbox' : 'radio'} accessibilityState={{ checked: on, disabled: !!disabled }} accessibilityLabel={text}
+        className={`min-h-[44px] items-center justify-center gap-1.5 rounded-full border-[1.5px] px-3 py-2 ${disabled ? '' : 'active:opacity-80'} ${columns ? 'flex-1 flex-row' : 'flex-row'} ${box}`}
       >
         {Icon ? <Icon size={15} color={iconColor} strokeWidth={2} /> : null}
         <Text className={`flex-shrink text-center font-inter-bold text-[12.5px] leading-4 ${tone}`}>{text}</Text>
@@ -61,7 +62,7 @@ export function ChoiceChips({ label, options, value, onChange, clearable, multip
 
   if (!columns) {
     return (
-      <View accessibilityRole={multiple ? undefined : 'radiogroup'} accessibilityLabel={label} className="flex-row flex-wrap gap-2">
+      <View accessibilityRole={multiple ? undefined : 'radiogroup'} accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} className="flex-row flex-wrap gap-2">
         {options.map(chip)}
       </View>
     );
@@ -72,7 +73,7 @@ export function ChoiceChips({ label, options, value, onChange, clearable, multip
   const rows = [];
   for (let i = 0; i < options.length; i += columns) rows.push(options.slice(i, i + columns));
   return (
-    <View accessibilityRole={multiple ? undefined : 'radiogroup'} accessibilityLabel={label} className="gap-2">
+    <View accessibilityRole={multiple ? undefined : 'radiogroup'} accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} className="gap-2">
       {rows.map((row) => (
         <View key={row[0].value} className="flex-row gap-2">
           {row.map(chip)}

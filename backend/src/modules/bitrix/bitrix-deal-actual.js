@@ -66,8 +66,10 @@ function buildActualPrivateCharterFields(caseRecord, request, config = {}) {
   const mobile = request.patientContact;
   if (mobile != null && mobile !== '' && !E164.test(mobile)) throw new DealMappingError('mobile_not_e164', 'Contact number is not in E.164 format.');
 
-  const oxygenYes = request.oxygenRequired === true;
-  const oxygenNo = request.oxygenRequired === false;
+  // Organ Transfer sends no Critical Level or Oxygen field, even when an older row still holds answers (they are not read, so they cannot refuse the Deal either).
+  const organTransfer = request.travelType === 'organ_transfer';
+  const oxygenYes = !organTransfer && request.oxygenRequired === true;
+  const oxygenNo = !organTransfer && request.oxygenRequired === false;
   let flow;
   if (oxygenYes && request.oxygenFlowLpm != null) {
     if (!Number.isInteger(request.oxygenFlowLpm) || request.oxygenFlowLpm < 1) throw new DealMappingError('oxygen_flow_invalid', 'Oxygen flow rate is not a positive whole number.');
@@ -87,7 +89,7 @@ function buildActualPrivateCharterFields(caseRecord, request, config = {}) {
     [F.ORIGIN_CITY]: text(request.origin),
     [F.DESTINATION_CITY]: text(request.destination),
     [F.MEDICAL_HISTORY]: text(request.description),
-    [F.CRITICAL_LEVEL]: criticalLevelOptions(request.criticalLevel, options.CRITICAL_LEVEL, criticalMultiple),
+    [F.CRITICAL_LEVEL]: organTransfer ? undefined : criticalLevelOptions(request.criticalLevel, options.CRITICAL_LEVEL, criticalMultiple),
     [F.OXYGEN_REQUIRED]: oxygenYes ? singleOption(options.OXYGEN_REQUIRED, 'yes', 'oxygen', 'Oxygen required')
       : oxygenNo ? singleOption(options.OXYGEN_REQUIRED, 'no', 'oxygen', 'Oxygen required') : undefined,
     [F.OXYGEN_FLOW_LPM]: flow,

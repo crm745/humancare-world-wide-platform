@@ -21,6 +21,7 @@ const { findOwnedByClientRequestId, isUniqueViolation } = require('../requests/c
 const { sameReviewFile } = require('../requests/client-upload-id');
 const { ensureDealCreation } = require('../bitrix/deal-outbox');
 const { requireRunBinding } = require('../bitrix/private-charter-identity');
+const { autoApprovalConfig, evaluate, inspectionProblem, autoApprovalEventDetail, E2E_DATABASE } = require('./auto-approval-policy');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { requireCaseNumbering, caseReference } = require('../../common/safety/case-reference');
@@ -80,8 +81,8 @@ function numericId(value, label) {
 // Charter stage "patient_details" with stageVersion 0, its first stage event and its first audit entry (the M3
 // audit_logs row: identifiers only, never patient details). The Case's serviceRequestId is unique, so a second Case
 // for the same request is refused by the database.
-async function createCaseForRequest(tx, request, { actorType, actorId, note, source = 'mobile_app', reasonCode = 'automatic_case_creation' }) {
-  const numbering = requireCaseNumbering(process.env);
+async function createCaseForRequest(tx, request, { actorType, actorId, note, source = 'mobile_app', reasonCode = 'automatic_case_creation', env = process.env }) {
+  const numbering = requireCaseNumbering(env);
   const created = await tx.case.create({
     data: {
       serviceRequestId: request.id,
@@ -732,6 +733,21 @@ async function copyDocumentToCase(tx, caseRecord, d) {
   return row;
 }
 
+// Writes a document review decision and its audit event inside the caller's transaction.
+async function recordDocumentDecision(tx, { requestId, document, decision, adminId = null, reason = null, actorType = 'admin', now = new Date() }) {
+  const updated = await tx.requestDocument.update({
+    where: { id: document.id },
+    data: { reviewStatus: decision, reviewedByAdminId: adminId ?? null, reviewedAt: now, rejectionReason: reason },
+    select: ADMIN_DOCUMENT_SELECT,
+  });
+  await appendEvent(tx, {
+    serviceRequestId: requestId, documentId: document.id, actorType, actorId: adminId ?? null,
+    action: decision === REVIEW.APPROVED ? ACTION.DOCUMENT_APPROVED : ACTION.DOCUMENT_REJECTED,
+    detail: { previous: document.reviewStatus, ...(reason && { reason }) },
+  });
+  return updated;
+}
+
 // Approves or rejects one clean, current document. A rejection (reason shown to the patient) puts
 // the request into "changes_requested" until the patient replaces the document.
 // actorType 'system' (with a null adminId) is the automatic Private Charter approval (auto-approval.js): same rules, recorded as the system.
@@ -755,15 +771,8 @@ async function reviewDocument({ requestId, documentId, adminId, decision, reason
     if (!allowed) throw httpError(409, `This document is already ${document.reviewStatus}.`, 'already_decided');
 
     const now = new Date();
-    const updated = await tx.requestDocument.update({
-      where: { id: document.id },
-      data: { reviewStatus: decision, reviewedByAdminId: adminId ?? null, reviewedAt: now, rejectionReason: text },
-      select: ADMIN_DOCUMENT_SELECT,
-    });
-    await appendEvent(tx, {
-      serviceRequestId: request.id, documentId: document.id, actorType, actorId: adminId ?? null,
-      action: decision === REVIEW.APPROVED ? ACTION.DOCUMENT_APPROVED : ACTION.DOCUMENT_REJECTED,
-      detail: { previous: document.reviewStatus, ...(text && { reason: text }) },
+    const updated = await recordDocumentDecision(tx, {
+      requestId: request.id, document, decision, adminId, reason: text, actorType, now,
     });
     if (afterApproval && decision === REVIEW.APPROVED) {
       // An approved post-Case document joins the Case (sharing it with Bitrix is a separate, explicit Admin authorization).
@@ -845,6 +854,32 @@ function approvalBlockers(request, currentDocuments) {
   return blockers;
 }
 
+// Every rule of the automatic approval (auto-approval.js, evaluate), judged on rows read under the request's row lock and with the caller's
+// `env`. The engine's earlier look is only a filter: what it saw may have changed, and this is the answer that counts. Reads only; throws 409,
+// or returns the detail of the "auto_approved" event for the approval to write.
+async function assertAutoApprovalPolicy(tx, request, { env, inspected }) {
+  const config = autoApprovalConfig(env);
+  const owner = config.enabled && config.e2e.enabled ? await tx.user.findUnique({ where: { id: request.userId }, select: { mobile: true } }) : null;
+  const documents = await tx.requestDocument.findMany({ where: { serviceRequestId: request.id }, orderBy: { id: 'asc' } });
+  const events = await tx.requestEvent.findMany({ where: { serviceRequestId: request.id }, select: { action: true } });
+  const caseRecord = await tx.case.findUnique({ where: { serviceRequestId: request.id } });
+  const verdict = evaluate(
+    { request, documents, owner, eventActions: events.map((e) => e.action), hasCase: Boolean(caseRecord), env, config },
+    { approvalBlockers },
+  );
+  let code = verdict.ok ? null : verdict.code;
+  if (!code && verdict.e2e) {
+    // The designated E2E path: the connected server itself must say which database it is (the URL alone is not trusted).
+    const rows = await tx.$queryRaw`SELECT DATABASE() AS db`;
+    if (!(rows && rows[0] && rows[0].db === E2E_DATABASE)) code = 'database_not_identified';
+  }
+  if (!code) code = inspectionProblem(inspected, request, verdict.current);
+  if (code) {
+    throw httpError(409, 'This request cannot be approved automatically.', 'approval_blocked', { blockers: [{ code, message: 'This request needs a person to review it.' }] });
+  }
+  return autoApprovalEventDetail({ verdict, config, inspected });
+}
+
 // Approves the request. In ONE transaction (the request row is locked for all of it) this opens the operational Case
 // when the request has none, copies the approved documents to it, marks the request approved, records the approval,
 // and records the Bitrix Deal-creation link and event. If any write fails everything rolls back, so there is never an
@@ -854,8 +889,19 @@ function approvalBlockers(request, currentDocuments) {
 // Idempotent: a request that is already approved returns its existing Case and writes nothing. A request that already
 // has a Case (one opened at submission by an earlier version) reuses it: the Case is unique per request, and the Deal
 // link and event are only created when they are missing (ensureDealCreation), so a Deal event can never be doubled.
-// actorType 'system' (with a null adminId) is the automatic approval; everything else, including the transaction, is identical.
-async function approveRequest({ requestId, adminId, actorType = 'admin' }) {
+// actorType 'system' (with a null adminId) is the automatic approval; when `autoApproveDocuments` is true
+// (permitted only for actorType === 'system' with no adminId), eligible pending current documents are also
+// approved and audited inside the same transaction before the Case and Deal event are created. Everything else,
+// including the transaction, is identical. That mode also requires every automatic-approval rule to hold under the
+// lock (assertAutoApprovalPolicy) and `inspected`, the record of the files the engine read. `env` is the
+// configuration the whole transaction reads; Admin callers leave it as process.env.
+async function approveRequest({ requestId, adminId, actorType = 'admin', autoApproveDocuments = false, env = process.env, inspected }) {
+  if (typeof autoApproveDocuments !== 'boolean') {
+    throw httpError(400, 'autoApproveDocuments must be a boolean.');
+  }
+  if (autoApproveDocuments && (actorType !== 'system' || adminId != null)) {
+    throw httpError(403, 'Automatic document approval is only permitted for system actors.', 'system_actor_required');
+  }
   // The timeout leaves room to re-hash every stored file while the request row is locked.
   const result = await prisma.$transaction(async (tx) => {
     const request = await lockRequest(tx, numericId(requestId, 'The request'));
@@ -866,14 +912,23 @@ async function approveRequest({ requestId, adminId, actorType = 'admin' }) {
       return { request, case: existing, alreadyApproved: true };
     }
 
+    if (autoApproveDocuments && request.serviceKey !== PRIVATE_CHARTER_KEY) {
+      throw httpError(409, 'Automatic document approval is only permitted for Private Charter requests.', 'not_private_charter');
+    }
+
     // Under the row lock the binding script takes too: where a Run ID is required (private-charter-identity.js) nothing is approved without a verified one.
     if (request.serviceKey === PRIVATE_CHARTER_KEY) {
-      const run = await requireRunBinding(tx, request, process.env);
+      const run = await requireRunBinding(tx, request, env);
       if (run.status === 'invalid') throw httpError(409, 'This request needs a verified test Run ID before it can be approved.', run.code);
     }
 
-    const documents = await tx.requestDocument.findMany({ where: { serviceRequestId: request.id, supersededAt: null }, orderBy: { id: 'asc' } });
-    const blockers = approvalBlockers(request, documents);
+    const autoApprovedDetail = autoApproveDocuments ? await assertAutoApprovalPolicy(tx, request, { env, inspected }) : null;
+
+    const rawDocuments = await tx.requestDocument.findMany({ where: { serviceRequestId: request.id, supersededAt: null }, orderBy: { id: 'asc' } });
+    const documents = rawDocuments.filter((d) => d.supersededAt == null);
+    let blockers = approvalBlockers(request, documents);
+    // The policy above has already required every current document to be clean and not rejected: waiting for review is what this call decides.
+    if (autoApproveDocuments) blockers = blockers.filter((b) => b.code !== 'awaiting_review');
     if (request.reviewStatus !== REQUEST_STATUS.IN_REVIEW && !blockers.length) blockers.push({ code: 'not_in_review', message: 'The request is not in review.' });
     // Every file must still be there and byte-identical to what was scanned: the Case's documents are
     // served later on the strength of this check.
@@ -885,11 +940,24 @@ async function approveRequest({ requestId, adminId, actorType = 'admin' }) {
     }
     if (blockers.length) throw httpError(409, 'This request cannot be approved yet.', 'approval_blocked', { blockers });
 
+    if (autoApproveDocuments) {
+      requireCaseNumbering(env); // the last refusal createCaseForRequest could make: asked before the first write
+      const now = new Date();
+      for (const d of documents) {
+        if (d.reviewStatus === REVIEW.PENDING) {
+          await recordDocumentDecision(tx, {
+            requestId: request.id, document: d, decision: REVIEW.APPROVED, adminId: null, actorType: 'system', now,
+          });
+          d.reviewStatus = REVIEW.APPROVED;
+        }
+      }
+    }
+
     let caseRecord = await tx.case.findUnique({ where: { serviceRequestId: request.id } });
     let caseCreated = false;
     if (!caseRecord) {
       caseRecord = await createCaseForRequest(tx, request, {
-        actorType, actorId: adminId ?? null, source: actorType === 'system' ? 'system' : 'admin_portal', reasonCode: actorType === 'system' ? 'request_auto_approved' : 'request_approved',
+        actorType, actorId: adminId ?? null, source: actorType === 'system' ? 'system' : 'admin_portal', reasonCode: actorType === 'system' ? 'request_auto_approved' : 'request_approved', env,
         note: `Case opened when ${request.referenceNumber} was approved.`,
       });
       caseCreated = true;
@@ -910,9 +978,13 @@ async function approveRequest({ requestId, adminId, actorType = 'admin' }) {
         detail: { caseId: caseRecord.id, caseReference: caseRecord.referenceNumber },
       });
     }
+    // Written with the approval, so it exists exactly when an automatic approval committed (a repeated call returned above and writes nothing).
+    if (autoApprovedDetail) {
+      await appendEvent(tx, { serviceRequestId: request.id, action: ACTION.AUTO_APPROVED, actorType: 'system', actorId: null, detail: autoApprovedDetail });
+    }
     // The Bitrix Deal for this Case: recorded now (never sent here), sent later by the worker once it is switched on.
     // The request is passed as the APPROVED row, which is what the Deal rules check.
-    await ensureDealCreation(tx, caseRecord, updated);
+    await ensureDealCreation(tx, caseRecord, updated, env);
     return { request: updated, case: caseRecord, alreadyApproved: false };
   }, { timeout: 30000, maxWait: 10000 });
   // After the commit only: documents that were scanned clean BEFORE the Case and Deal link existed are authorized for sharing now (deal-document-auto-share.js).

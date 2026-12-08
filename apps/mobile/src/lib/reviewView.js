@@ -15,6 +15,7 @@ import {
 import { serviceKeyOf } from './myRequestsView';
 import { formatSize } from './documentHistoryView';
 import { asksEquipment, parseOxygenLpm } from './requestForm';
+import { isOrganTransfer } from './privateCharter';
 import { TELE_SCOPE_LABEL_KEYS, TELE_SERVICE_KEY, TELE_TYPE_LABEL_KEYS, isHouseCall } from './teleConsultation';
 import { MORTAL_MODE_LABEL_KEYS, MORTAL_SCOPE_LABEL_KEYS } from './mortalRemains';
 import { CARETAKER_KEYS, CARETAKER_LABEL_KEYS, HOURS_KEYS, HOURS_LABEL_KEYS, LEVEL_KEYS, LEVEL_LABEL_KEYS, HOME_SERVICE_KEY } from './homeHealthcare';
@@ -247,8 +248,9 @@ export function reviewView(draft, service, t) {
     mobility: transport && !commercial && !ground ? mobilityLabel(d.mobility, t) : '',
     // Only the items that are on: none on means the whole row is left out.
     equipment: items.length ? { items, none: false } : null,
-    criticalLevel: charter ? criticalLevelLabel(d.criticalLevel, t) : '',
-    oxygen: charter ? oxygenLabel(d.oxygenRequired, d.oxygenFlowLpm, t) : '',
+    // Organ Transfer does not ask them (and does not send them): an older draft may still hold answers, which are never shown.
+    criticalLevel: charter && !isOrganTransfer(d) ? criticalLevelLabel(d.criticalLevel, t) : '',
+    oxygen: charter && !isOrganTransfer(d) ? oxygenLabel(d.oxygenRequired, d.oxygenFlowLpm, t) : '',
     // Teleconsultation: the allergies, and the House Call's Preferred Visit Date (an Online Consultation has none).
     details: corporate ? corporateMedicalRows(d, t) : marine ? marineMedicalRows(d, t) : mvt ? mvtMedicalRows(d, t) : tele ? compact([
       field('allergies', t('field_allergy'), d.allergies, true),
