@@ -305,12 +305,156 @@ async function sweepCommercialWheelchairAutoShare(overrides = {}) {
   }
 }
 
-// The hooks used by the scan and the approval: best-effort, silent while the switch is off, and they can never throw.
-const afterScanClean = (documentId, overrides) => autoShareDocument(documentId, overrides).catch(() => ({ outcome: 'error' }));
-const afterRequestApproved = (requestId, overrides) => autoShareRequest(requestId, overrides).catch(() => ({ outcome: 'error', results: [] }));
+
+
+// ---- PRODUCTION Private Charter document auto-share -------------------------
+const PRODUCTION_PRIVATE_CHARTER_SWITCH =
+  'BITRIX_PRIVATE_CHARTER_DOCUMENT_AUTO_SHARE_ENABLED';
+
+const PRODUCTION_PRIVATE_CHARTER_ADMIN_ID =
+  'BITRIX_PRIVATE_CHARTER_DOCUMENT_AUTO_SHARE_ADMIN_ID';
+
+/** Private Charter production settings. OFF by default. */
+function readProductionPrivateCharterSettings(env = process.env) {
+  if (env[PRODUCTION_PRIVATE_CHARTER_SWITCH] !== 'true') {
+    return { problem: 'switch_off' };
+  }
+
+  const adminText = env[PRODUCTION_PRIVATE_CHARTER_ADMIN_ID];
+
+  if (typeof adminText !== 'string' || !/^[1-9]\d{0,9}$/.test(adminText)) {
+    return { problem: 'admin_id_missing_or_invalid' };
+  }
+
+  return { settings: { adminId: Number(adminText) } };
+}
+
+/** Verify Private Charter document-sharing capability and designated Admin. */
+async function productionPrivateCharterGate(ctx) {
+  const { settings, problem } = readProductionPrivateCharterSettings(ctx.env);
+
+  if (problem) {
+    return { ok: false, code: problem };
+  }
+
+  if (!serviceCapabilityStatus(PRIVATE_CHARTER_KEY, 'documents_share', ctx.env).allowed) {
+    return { ok: false, code: 'documents_share_switched_off' };
+  }
+
+  const blocked = await adminProblem(ctx, settings.adminId);
+
+  if (blocked) {
+    return { ok: false, code: blocked };
+  }
+
+  return { ok: true, adminId: settings.adminId };
+}
+
+/**
+ * Production Private Charter safety-net sweep.
+ * Only approved Private Charter requests with a Deal link and eligible
+ * unshared documents are considered.
+ * Every document passes through the existing authorizeShare safeguards.
+ */
+async function sweepPrivateCharterAutoShare(overrides = {}) {
+  const ctx = buildContext(overrides);
+
+  try {
+    const open = await productionPrivateCharterGate(ctx);
+
+    if (!open.ok) {
+      return { outcome: 'disabled', code: open.code, results: [] };
+    }
+
+    const documents = await ctx.prisma.requestDocument.findMany({
+      where: {
+        scanStatus: 'clean',
+        supersededAt: null,
+        reviewStatus: { not: 'rejected' },
+        dealShares: { none: {} },
+        ...(overrides.requestIds
+          ? { serviceRequestId: { in: overrides.requestIds } }
+          : {}),
+        serviceRequest: {
+          is: {
+            serviceKey: PRIVATE_CHARTER_KEY,
+            reviewStatus: 'approved',
+            case: {
+              is: {
+                bitrixDealLink: { isNot: null },
+              },
+            },
+          },
+        },
+      },
+      orderBy: { id: 'asc' },
+      take: overrides.limit || SWEEP_LIMIT,
+      select: {
+        id: true,
+        serviceRequestId: true,
+      },
+    });
+
+    const results = [];
+
+    for (const document of documents) {
+      results.push(
+        await shareOne(ctx, open.adminId, {
+          requestId: document.serviceRequestId,
+          documentId: document.id,
+        })
+      );
+    }
+
+    return { outcome: 'done', results };
+  } catch (err) {
+    ctx.log.error(
+      `[document-auto-share] private-charter-production sweep: ${codeOf(err)}`
+    );
+
+    return { outcome: 'error', code: codeOf(err), results: [] };
+  }
+}
+
+// The hooks used by the scan and approval.
+const afterScanClean = (documentId, overrides) =>
+  autoShareDocument(documentId, overrides).catch(() => ({ outcome: 'error' }));
+
+const afterRequestApproved = (requestId, overrides) =>
+  autoShareRequest(requestId, overrides).catch(() => ({
+    outcome: 'error',
+    results: [],
+  }));
 
 module.exports = {
-  readSettings, adminProblem, gate, autoShareDocument, autoShareRequest, sweep, afterScanClean, afterRequestApproved, REQUIRED_DATABASES, SWEEP_LIMIT,
-  STRETCHER_SERVICE_KEY, PRODUCTION_STRETCHER_SWITCH, PRODUCTION_STRETCHER_ADMIN_ID, readProductionStretcherSettings, productionStretcherGate, sweepCommercialStretcherAutoShare,
-  WHEELCHAIR_SERVICE_KEY, PRODUCTION_WHEELCHAIR_SWITCH, PRODUCTION_WHEELCHAIR_ADMIN_ID, readProductionWheelchairSettings, productionWheelchairGate, sweepCommercialWheelchairAutoShare,
+  readSettings,
+  adminProblem,
+  gate,
+  autoShareDocument,
+  autoShareRequest,
+  sweep,
+  afterScanClean,
+  afterRequestApproved,
+  REQUIRED_DATABASES,
+  SWEEP_LIMIT,
+
+  STRETCHER_SERVICE_KEY,
+  PRODUCTION_STRETCHER_SWITCH,
+  PRODUCTION_STRETCHER_ADMIN_ID,
+  readProductionStretcherSettings,
+  productionStretcherGate,
+  sweepCommercialStretcherAutoShare,
+
+  WHEELCHAIR_SERVICE_KEY,
+  PRODUCTION_WHEELCHAIR_SWITCH,
+  PRODUCTION_WHEELCHAIR_ADMIN_ID,
+  readProductionWheelchairSettings,
+  productionWheelchairGate,
+  sweepCommercialWheelchairAutoShare,
+
+  PRODUCTION_PRIVATE_CHARTER_SWITCH,
+  PRODUCTION_PRIVATE_CHARTER_ADMIN_ID,
+  readProductionPrivateCharterSettings,
+  productionPrivateCharterGate,
+  sweepPrivateCharterAutoShare,
 };
