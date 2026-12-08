@@ -20,12 +20,18 @@
 // The "last checked" marker is BitrixDealLink.last_attempt_at (no schema change), updated for every link looked at,
 // so one failing Deal cannot starve the others.
 //
+// PRIVATE CHARTER QUOTATIONS (off unless isQuotationSyncActive): every verified Deal read here also goes to detectAndEnqueueQuotationSync
+// (quotation-outbox.js), whether or not its stage or modified time changed, so a quotation missed while the switch was off, or by a lost webhook, is still
+// queued. That function decides what is new and queues each observation once; no extra Bitrix24 call is made. A failure to record it is logged and the
+// Deal is looked at again on a later pass.
+//
 // SCOPE (test tooling only; the scheduled job never passes it): `scope = { dealId, ignoreRecheck? }` narrows the pass to the ONE link with that
 // Deal id (one read at most). Every other rule above still applies unchanged. `ignoreRecheck` skips only the 15-minute "recently checked" window,
 // because an operator asked for exactly this Deal.
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isCommercialDealKey } = require('./bitrix-config');
+const { isCommercialDealKey, isQuotationSyncActive } = require('./bitrix-config');
+const { detectAndEnqueueQuotationSync } = require('./quotation-outbox');
 const { inboundServiceKeys } = require('./deal-services');
 const { commercialDealEligibilityProblem } = require('./deal-outbox.store');
 const { gatewayForPass } = require('./queue/dispatcher');
@@ -125,6 +131,14 @@ async function sweepLinks(ctx, { services, scope, profile, cutoff, enabled, comm
       if (identity) {
         ctx.log.error(`[ALERT] [deal-reconcile] deal ${link.bitrixDealId}: identity not verified (${identity}), skipped`);
         continue;
+      }
+      if (isQuotationSyncActive(ctx.env)) {
+        try {
+          await detectAndEnqueueQuotationSync(ctx.prisma, caseRecord, deal, profile);
+        } catch (err) {
+          // Nothing marks this observation as handled, so a later pass detects it again. The stage check below still runs.
+          ctx.log.warn(`[deal-reconcile] deal ${link.bitrixDealId}: quotation event not recorded (${err && err.name ? err.name : 'error'})`);
+        }
       }
     }
     const unchanged = link.stageId === deal.STAGE_ID && link.externalModifiedAt && modified.getTime() <= new Date(link.externalModifiedAt).getTime();
