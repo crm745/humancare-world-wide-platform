@@ -92,7 +92,8 @@ export function SwitchRow({ label, value, onChange, last }) {
     >
       <Text className="flex-1 text-[14.5px] text-navy">{label}</Text>
       <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
-        <Switch value={value} trackColor={{ false: '#E1E7F0', true: COLORS.primary }} thumbColor="#FFFFFF" ios_backgroundColor="#E1E7F0" />
+        {/* `activeThumbColor` is for the browser only: react-native-web ignores `thumbColor` while a switch is on and would draw its own teal thumb. */}
+        <Switch value={value} trackColor={{ false: '#E1E7F0', true: COLORS.primary }} thumbColor="#FFFFFF" activeThumbColor="#FFFFFF" ios_backgroundColor="#E1E7F0" />
       </View>
     </Pressable>
   );

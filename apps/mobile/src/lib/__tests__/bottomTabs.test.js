@@ -270,12 +270,13 @@ describe('the Tracking screen', () => {
 });
 
 describe('Home shows the one card, or nothing', () => {
-  test('the section is drawn only for exactly one active request, and the "View All" button is gone', () => {
+  test('the section is drawn whenever a request is active (one card, the most recent), and the "View All" button is gone', () => {
     const { homeActiveSection } = require('../activeRequests');
     const row = (status, id) => ({ id, status, raw: { id }, rawId: id });
     expect(homeActiveSection([]).visible).toBe(false);
     expect(homeActiveSection([row('submitted', 'a')]).visible).toBe(true);
-    expect(homeActiveSection([row('submitted', 'a'), row('progress', 'b')]).visible).toBe(false);
+    expect(homeActiveSection([row('submitted', 'a'), row('progress', 'b')]).visible).toBe(true);
+    expect(homeActiveSection([row('submitted', 'a'), row('progress', 'b')]).shown).toHaveLength(1);
     expect(homeActiveSection([row('submitted', 'a'), row('completed', 'b')]).visible).toBe(true); // a finished request is not active
     expect(read('app/(tabs)/home.js')).not.toMatch(/onViewAll=\{\(\) => navReplace|status: 'active'/);
   });

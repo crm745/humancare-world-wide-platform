@@ -225,7 +225,7 @@ describe('the compact My Requests card: step line and Track Request share one ro
     const compact = card.slice(card.indexOf('  compact: {'), card.indexOf('};', card.indexOf('  compact: {')));
     expect(compact).toContain('inline: true');
     expect(full).not.toContain('inline');
-    expect(card).toContain('if (S.inline) return segments;');
+    expect(card.slice(card.indexOf('function Progress('), card.indexOf('export function ActiveRequestCard'))).not.toContain('<StepLine'); // the bar only; the step line is beside the button
   });
   test('the row: the step text on the left (opens the details), the Track Request button on the right (opens tracking)', () => {
     const row = card.slice(card.indexOf('{S.inline ? ('), card.indexOf(') : ('));

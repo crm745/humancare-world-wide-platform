@@ -52,9 +52,15 @@ describe('how many cards Home shows', () => {
     expect(read('app', '(tabs)', 'home.js')).toContain('{activeSection.visible && (');
   });
   test('1 active: the one card', () => { expect(sec(1)).toMatchObject({ count: 1, visible: true }); expect(sec(1).shown).toHaveLength(1); });
-  test('2 or more: the whole section is hidden (the Tracking tab lists them), but the count stays the real one', () => {
+  test('2 or more: ONE card, the most recently submitted ("Recent Active Request"); the count stays the real one and every request is still in `active` (the Tracking tab)', () => {
     expect(A.HOME_ACTIVE_MAX).toBe(1);
-    for (const count of [2, 3, 4, 9]) { const s = sec(count); expect(s.shown).toHaveLength(0); expect(s).toMatchObject({ count, visible: false }); expect(s.active).toHaveLength(count); }
+    for (const count of [2, 3, 4, 9]) {
+      const s = sec(count);
+      expect(s).toMatchObject({ count, visible: true });
+      expect(s.shown).toHaveLength(1);
+      expect(s.active).toHaveLength(count);
+      expect(s.shown[0]).toBe(s.recent);
+    }
   });
   test('the ordering Home and Tracking share: patient action required first, then most recently updated; Home draws the one request there is', () => {
     const older = req({ updatedAt: '2026-11-01T10:00:00.000Z' });
@@ -154,7 +160,7 @@ describe('what one card shows', () => {
     expect(v.progress).toBeNull();
     expect(v.stage).toBe('');
     expect(v.label).not.toMatch(/step/);
-    expect(read('components', 'home', 'ActiveRequestCard.js')).toContain('{v.progress ? <Progress progress={v.progress} stage={v.stage} t={t} S={S} /> : null}');
+    expect(read('components', 'home', 'ActiveRequestCard.js')).toContain('{v.progress ? <Progress progress={v.progress} S={S} /> : null}');
   });
   test.each(LANGS)('%s: every text of the card comes from the dictionary (no English leaks into the label)', (lang) => {
     const v = view({ status: 'in_progress', serviceType: 'Private Charter Air Ambulance Service', serviceKey: 'privatecharter' }, lang);
@@ -206,9 +212,11 @@ describe('the screens', () => {
     expect(component).toContain('i < progress.step ? COLORS.primary');
     expect(component).not.toMatch(/\d+\s*%.*progress|progress.*percent/i); // no invented percentages
   });
-  test('Home has no Active Request skeleton (the card appears only once the list confirms exactly one), and keeps its error and pull-to-refresh', () => {
+  test('Home has no Active Request skeleton on a first load (only while it reloads right after a submission), and keeps its error and pull-to-refresh', () => {
     const home = read('app', '(tabs)', 'home.js');
-    expect(home).not.toContain('ActiveRequestSkeleton');
+    expect(home.match(/<ActiveRequestSkeleton /g)).toHaveLength(1);
+    expect(home).toContain("{awaitingNew ? <ActiveRequestSkeleton label={t('sk_loading_requests')} /> : null}");
+    expect(home).toContain('const activeSection = awaitingNew ? { ...listed, visible: false, shown: [] } : listed;');
     expect(home).toContain('<Reveal animate={arrivesLater}>'); // fades in after a cold start, simply appears when the list was already known
     expect(home).toContain('const [arrivesLater] = useState(() => loading && !isCorporate);');
     expect(home).toContain('<LoadFailure titleKey="lf_title_home"');
@@ -257,7 +265,7 @@ describe('Private Charter progress stays evidence-based', () => {
   });
 });
 
-describe('Home has no "View All Active Requests" button any more', () => {
+describe('Home has no "View All Active Requests" button any more (the small "View all (N)" link in the header replaced it)', () => {
   const component = read('components', 'home', 'ActiveRequestCard.js');
   const section = component.slice(component.indexOf('export function ActiveRequestsSection'));
   test('the header is the title only: no count pill, and its screen-reader label has no number', () => {
@@ -267,7 +275,7 @@ describe('Home has no "View All Active Requests" button any more', () => {
     expect(section).not.toMatch(/accessibilityLabel={`${t('home_active_requests')}/);
   });
   test('the button, its handler and its text are gone from the section, the screen and all six dictionaries', () => {
-    expect(section).not.toMatch(/home_all_active_requests|onViewAll|hasMore|ChevronRight/);
+    expect(section).not.toMatch(/home_all_active_requests|hasMore|ChevronRight/);
     expect(read('app', '(tabs)', 'home.js')).not.toMatch(/onViewAll={() => navReplace|home_all_active_requests/);
     for (const lang of LANGS) expect({ lang, has: 'home_all_active_requests' in I18N[lang] }).toEqual({ lang, has: false });
   });

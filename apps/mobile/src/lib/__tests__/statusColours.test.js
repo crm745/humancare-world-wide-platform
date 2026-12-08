@@ -9,7 +9,7 @@ const { toListItem } = require('../requestShape');
 const { STATUS_BADGE, BADGE_OTHER, badgeFor, cardView } = require('../myRequestsView');
 const { activeCardView } = require('../activeRequests');
 const { statusBadge } = require('../requestDetailsView');
-const { statusColorOf } = require('../trackingBanner');
+const B = require('../trackingBanner');
 const { buildTrackingDetails } = require('../trackingDetailsView');
 
 const t = (key, values) => translate(I18N, 'EN', key, values);
@@ -36,7 +36,6 @@ describe.each(['submitted', 'in_progress', 'completed', 'cancelled'])('%s looks 
     if (ui === 'submitted' || ui === 'progress') expect(activeCardView(item, t).badge).toEqual(shared); // Home (and My Requests' active card): only active requests have the Home card
     const details = statusBadge(req(status), t); // Request Details
     expect({ bg: details.bg, fg: details.fg }).toEqual(shared);
-    expect(statusColorOf(status)).toBe(shared.fg); // Tracking banner status text
     expect(buildTrackingDetails(req(status), t).badge).toMatchObject(shared); // what the tracking screens receive
   });
   test('the words are unchanged: the same label on every screen', () => {
@@ -51,7 +50,6 @@ describe('an unknown status is neutral grey everywhere', () => {
     const item = toListItem(req('on_hold'));
     expect(cardView(item, t).badge).toEqual(BADGE_OTHER);
     expect(statusBadge(req('on_hold'), t)).toMatchObject(BADGE_OTHER);
-    expect(statusColorOf('on_hold')).toBe(BADGE_OTHER.fg);
     expect(statusBadge(req('on_hold'), t).label).toBe('on_hold'); // shown as it is, as before
   });
 });
@@ -62,7 +60,9 @@ describe('there is no second colour table', () => {
     // Request Details keeps only its urgency chip colour (not a status); its old status table is gone.
     expect(read('requestDetailsView.js')).not.toMatch(/const BADGE\b|submitted: \['#|in_progress: \[COLORS/);
     expect(read('requestDetailsView.js')).toContain('badgeFor(toUiStatus(status))');
-    expect(read('trackingBanner.js')).toContain('badgeFor(toUiStatus(status)).fg');
+    // The ticket banner writes the status in white on its blue (the design), with the shared badge's label: it has no status colour of its own at all.
+    expect(B.statusColorOf).toBeUndefined();
+    expect(read('trackingBanner.js')).toContain('d.badge && d.badge.label');
     expect(read('trackingBanner.js')).not.toMatch(/export const STATUS_COLOR/);
   });
 });

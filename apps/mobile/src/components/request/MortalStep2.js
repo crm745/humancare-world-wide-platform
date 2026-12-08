@@ -8,7 +8,7 @@ import { codePointLength } from '../../lib/teleConsultation';
 import { DETAILS_MAX, mortalStep2Problems } from '../../lib/mortalRemains';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { ChoiceChips, FieldError, FieldHeader, ReportTiles } from './fields';
-import { MultilineInput } from './MultilineInput';
+import { MultilineInput, TextAreaCard } from './MultilineInput';
 
 // Step 2 of 3 for Mortal Remains Transportation: Details (optional, 2,000 characters at most), ONE combined upload section "Death Certificate /
 // Additional Supporting Documents" (optional, up to 10 files of 10 MB: PDF, JPG, PNG, WEBP, DOC, DOCX; no separate slots, no mandatory certificate)
@@ -27,14 +27,14 @@ export function MortalStep2() {
     >
       <Anchor id="desc">
         <FieldHeader title={t('req_details')} hint={`${codePointLength(draft.desc)}/${DETAILS_MAX}`} />
-        <View className="min-h-[88px] flex-row gap-2.5 rounded-2xl border-[1.5px] border-field bg-white p-3.5">
+        <TextAreaCard>
           <View className="pt-0.5"><Activity size={18} color="#97A4B8" strokeWidth={2} /></View>
           <MultilineInput
             multiline textAlignVertical="top" maxLength={DETAILS_MAX} value={draft.desc} onChangeText={(desc) => updateDraft({ desc })}
             accessibilityLabel={t('req_details')} placeholder={t('req_details_placeholder')} placeholderTextColor="#97A4B8"
             className="min-h-[64px] flex-1 p-0 font-inter text-[14px] leading-[21px] text-ink"
           />
-        </View>
+        </TextAreaCard>
         <FieldError>{length > DETAILS_MAX ? t('mortal_err_too_long', { max: DETAILS_MAX }) : null}</FieldError>
       </Anchor>
 

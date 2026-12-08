@@ -8,6 +8,7 @@ import { displayNameOf, flagEmoji, searchCountriesLocalized } from '../lib/count
 import { isValidMobileNumber } from '../lib/validators';
 import { FieldLabel, Input, Text } from './ui';
 import { COLORS } from '../theme/colors';
+import { INPUT_RESET_PROPS, INPUT_RESET_STYLE, focusBorder, useFocusState } from './inputChrome';
 import { KeyboardModalView, MODAL_EDGE_PROPS } from './keyboard';
 
 // A full-height list of every country, each row its flag and its name (no dial code is shown), with a search box. Typing a name ("emir") or a dial code
@@ -17,6 +18,7 @@ export function CountryPicker({ visible, title, selected, onPick, onClose }) {
   const { t, isRTL } = useApp();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
+  const searchFocus = useFocusState();
   const results = useMemo(() => searchCountriesLocalized(query), [query]);
   const close = () => { setQuery(''); onClose(); };
   const pick = (code) => { setQuery(''); onPick(code); };
@@ -31,12 +33,13 @@ export function CountryPicker({ visible, title, selected, onPick, onClose }) {
             <X size={18} color="#45526B" />
           </Pressable>
         </View>
-        <View className="mx-[18px] my-3 flex-row items-center gap-2 rounded-[10px] border-[1.5px] border-field bg-input px-3">
+        <View className={`mx-[18px] my-3 flex-row items-center gap-2 rounded-[10px] border-[1.5px] ${focusBorder(searchFocus.focused)} bg-input px-3`}>
           <Search size={16} color="#97A4B8" />
           <TextInput
             value={query} onChangeText={setQuery} autoCorrect={false} autoCapitalize="none" returnKeyType="search"
             accessibilityLabel={t('country_picker_search')} placeholder={t('country_picker_search')} placeholderTextColor="#97A4B8"
             className="min-h-[46px] flex-1 font-inter text-[15px] text-ink"
+            {...INPUT_RESET_PROPS} style={INPUT_RESET_STYLE} onFocus={searchFocus.onFocus} onBlur={searchFocus.onBlur}
           />
         </View>
         <FlatList

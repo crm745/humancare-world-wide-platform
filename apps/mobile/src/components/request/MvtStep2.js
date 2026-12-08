@@ -8,7 +8,7 @@ import {
 } from '../../lib/medicalValueTravel';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { FieldError, FieldHeader, ReportTiles } from './fields';
-import { MultilineInput } from './MultilineInput';
+import { MultilineInput, TextAreaCard } from './MultilineInput';
 import { MvtDateField } from './MvtDateField';
 import { Field, FieldLabel, Text } from '../ui';
 import { Select } from '../widgets';
@@ -63,14 +63,14 @@ export function MvtStep2() {
 
       <Anchor id="history">
         <FieldHeader title={mvtText(t, 'mvt_history')} hint={`${codePointLength(draft.desc)}/${HISTORY_MAX}`} />
-        <View className="min-h-[88px] flex-row gap-2.5 rounded-2xl border-[1.5px] border-field bg-white p-3.5">
+        <TextAreaCard>
           <View className="pt-0.5"><Activity size={18} color="#97A4B8" strokeWidth={2} /></View>
           <MultilineInput
             multiline textAlignVertical="top" value={draft.desc} onChangeText={(desc) => updateDraft({ desc })}
             accessibilityLabel={mvtText(t, 'mvt_history')} placeholder={mvtText(t, 'mvt_history_placeholder')} placeholderTextColor="#97A4B8"
             className="min-h-[64px] flex-1 p-0 font-inter text-[14px] leading-[21px] text-ink"
           />
-        </View>
+        </TextAreaCard>
         <FieldError>{textErrorMessage(historyProblem, t, { max: HISTORY_MAX, attempted })}</FieldError>
       </Anchor>
 

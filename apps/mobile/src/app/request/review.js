@@ -7,6 +7,7 @@ import { isMortal, requestService } from '../../data/mock';
 import { errorText } from '../../lib/errorText';
 import { navReplace } from '../../lib/nav';
 import { apiGet, apiPost, apiUpload } from '../../lib/api';
+import { markRequestsChanged } from '../../lib/requestsChanged';
 import { submissionTracker } from '../../lib/pendingSubmissionStore';
 import { afterFailure, afterSaved, postWithKey } from '../../lib/requestSubmission';
 import { blockedError, checkBeforeSend, isBlocked } from '../../lib/submissionGate';
@@ -48,6 +49,7 @@ export default function RequestReview() {
     // A retry sends the ORIGINAL payload under the same key; a form changed since is refused here (nothing sent) and handled below.
     const out = await postWithKey(submissionTracker, apiPost, body, { service: serviceKey });
     await afterSaved(submissionTracker); // the server said it saved the request: this submission is finished
+    markRequestsChanged(); // Home and Tracking load their list again when they come back into front (lib/requestsChanged.js)
     discardDraft().catch(() => undefined); // and its saved draft (and key) is deleted: the request exists now
     return out;
   };
@@ -58,7 +60,7 @@ export default function RequestReview() {
   const guardedSend = async (body) => {
     const gate = await checkBeforeSend({ tracker: submissionTracker, apiGet, service: serviceKey, body });
     if (gate.action === 'blocked') throw blockedError(gate.reason);
-    if (gate.action === 'found') { discardDraft().catch(() => undefined); return { request: gate.request }; } // the earlier request is the result
+    if (gate.action === 'found') { discardDraft().catch(() => undefined); markRequestsChanged(); return { request: gate.request }; } // the earlier request is the result
     return send(body);
   };
   // Saves the request once (the Phase 4 key) and then sends its documents (Phase 5), one at a time, for EVERY service that takes documents. Each file carries its own upload id, so a retry

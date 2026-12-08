@@ -1,8 +1,6 @@
 // What the Tracking Details banner says, as plain functions (no React, no native modules), so every rule can be unit-tested.
 import { COLORS } from '../theme/colors';
-import { badgeFor } from './myRequestsView';
-import { toUiStatus } from './requestShape';
-import { formatDate, formatDayMonth } from './dateFormat';
+import { formatDate, formatDayMonth, getDateLocale } from './dateFormat';
 
 // ---- the title and the subtitle ----------------------------------------------------------------------------------------------
 
@@ -94,22 +92,72 @@ export function startMinuteTicker(onTick, { setIntervalFn = setInterval, clearIn
   return () => clearIntervalFn(id);
 }
 
-// ---- the status colour ---------------------------------------------------------------------------------------------------------
+// ---- the ticket: what the banner shows --------------------------------------------------------------------------------------------
 
-// The colour of the status value: the text colour of the shared status mapping (lib/myRequestsView.js STATUS_BADGE: submitted soft blue, in progress amber, completed green, cancelled grey), so one status
-// is one colour on Home, My Requests, Request Details and here. Anything else (an unknown status) is neutral grey.
-export const statusColorOf = (status) => badgeFor(toUiStatus(status)).fg;
+// A city as the banner shows it: each word starts with a capital letter ("mumbai" -> "Mumbai", "new delhi" -> "New Delhi"). Display only: the request keeps the
+// name exactly as it was saved. Only Latin letters are changed (Hindi, Arabic, Japanese, Chinese have no capitals), and only the first letter of a word: the
+// rest stays as written ("McAllen", "DUBAI"). The case change does not depend on the phone's language (no Turkish dotted İ).
+export function displayCity(name) {
+  return String(name || '').trim().replace(/(^|\s)(\p{Script=Latin})/gu, (_m, before, letter) => before + letter.toUpperCase());
+}
 
-// ---- the spoken label ------------------------------------------------------------------------------------------------------------
+// The service date (a date with no time of day, saved as midnight UTC): read in UTC so it is always the day that was picked, never the day before.
+// "10 Dec" this year, "10 Dec 2027" in another; '' when there is no (valid) date. The spoken form writes the month out ("10 December").
+function dateOnly(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+function formatServiceDate(value, nowMs, locale, month) {
+  const date = dateOnly(value);
+  if (!date) return '';
+  const sameYear = date.getUTCFullYear() === new Date(nowMs).getUTCFullYear();
+  const options = { day: month === 'long' ? 'numeric' : '2-digit', month, timeZone: 'UTC', ...(sameYear ? {} : { year: 'numeric' }) };
+  try {
+    return new Intl.DateTimeFormat(locale || getDateLocale(), options).format(date);
+  } catch {
+    return new Intl.DateTimeFormat('en-GB', options).format(date);
+  }
+}
+export const bannerDate = (value, nowMs = Date.now(), locale) => formatServiceDate(value, nowMs, locale, 'short');
+export const bannerDateSpoken = (value, nowMs = Date.now(), locale) => formatServiceDate(value, nowMs, locale, 'long');
 
-// One label for the whole card: "Request REQ-1067, Mumbai to Delhi, Private Charter Air Ambulance Service, status In progress, updated 2 minutes ago".
-export function bannerAccessibilityLabel({ reference, hasRoute, from, to, shortName, serviceName, status, whenSpoken }, t) {
-  const place = hasRoute && from && to ? t('mr_a11y_route', { from, to }) : '';
+// One label for the whole card, the service named once: "Ground Ambulance, REQ-1001, from Mumbai to Delhi, status Submitted, updated 38 minutes ago, pickup 10 December".
+//   dateKind  'pickup' (a patient transport) or 'date' (any other service); dateSpoken '' leaves the date out
+export function bannerAccessibilityLabel({ reference, hasRoute, from, to, shortName, serviceName, status, whenSpoken, dateKind, dateSpoken }, t) {
   return [
-    reference ? t('tb_a11y_request', { ref: reference }) : '',
-    place,
-    shortName || serviceName, // the service, named once
+    shortName || serviceName,
+    reference || '',
+    hasRoute && from && to ? t('tb_a11y_route', { from, to }) : '',
     status ? t('tb_a11y_status', { status }) : '',
     whenSpoken ? t('tb_a11y_updated', { when: whenSpoken }) : '',
+    dateSpoken ? t(dateKind === 'pickup' ? 'tb_a11y_pickup' : 'tb_a11y_date', { date: dateSpoken }) : '',
   ].filter(Boolean).join(', ');
+}
+
+// Everything the ticket banner shows, from `d` (what buildTrackingDetails returns), as plain data:
+//   route         true: FROM city / picture / TO city. false: the title (the service's name, the patient's area below it when known) beside the picture.
+//   from, to      the cities as shown (displayCity); '' without a route
+//   title, subtitle, showChipLabel   the same title rules as before (bannerTexts): without a route the title IS the service, so the chip shows only its icon
+//   facts         the columns under the tear line: STATUS, UPDATED and, when the request has a service date, PICKUP (a transport) or DATE (any other service).
+//                 Two columns when there is no date.
+//   label         the one spoken summary of the card
+export function ticketView(d, { t, rtl = false, nowMs = Date.now(), locale } = {}) {
+  const route = !!(d.hasRoute && d.from && d.to);
+  const from = route ? displayCity(d.from) : '';
+  const to = route ? displayCity(d.to) : '';
+  const texts = bannerTexts({ ...d, from, to }, rtl);
+  const parts = relativeParts(d.updatedAt, nowMs);
+  const status = (d.badge && d.badge.label) || '';
+  const date = bannerDate(d.serviceDate, nowMs, locale);
+  const dateKind = d.transport ? 'pickup' : 'date';
+  const facts = [
+    { key: 'status', label: t('lbl_status'), value: status || '—' },
+    { key: 'updated', label: t('tb_col_updated'), value: relativeText(parts, t) || '—' },
+    ...(date ? [{ key: dateKind, label: t(dateKind === 'pickup' ? 'tb_col_pickup' : 'tb_col_date'), value: date }] : []),
+  ];
+  const label = bannerAccessibilityLabel({
+    ...d, hasRoute: route, from, to, status, whenSpoken: relativeSpoken(parts, t), dateKind, dateSpoken: bannerDateSpoken(d.serviceDate, nowMs, locale),
+  }, t);
+  return { route, from, to, title: texts.title, subtitle: route ? '' : texts.subtitle, showChipLabel: texts.showChipLabel, facts, label };
 }

@@ -13,7 +13,7 @@ import { changesMessage, showOpenRequest } from './tracking/privateCharterTracki
 import { isPrivateCharterTracking } from './tracking/serviceFamily';
 import { formatDayMonth, formatTime } from './dateFormat';
 import { trackingView } from './requestTracking';
-import { baseServiceName, statusBadge, textOf } from './requestDetailsView';
+import { baseServiceName, isTransportRequest, statusBadge, textOf } from './requestDetailsView';
 import { bannerConfigFor } from './trackingBannerConfig';
 import { bannerImageFor } from './trackingBannerImages';
 import { serviceKeyOf } from './myRequestsView';
@@ -130,6 +130,10 @@ export function buildTrackingDetails(request, t) {
     bannerImage: bannerImageFor(serviceKey),
     shortName: config.shortKey ? t(config.shortKey) : '',
     updatedAt: latestUpdateAt(request),
+    // The banner's last column: the service date the request asked for (a date with no time of day, '' when there is none) and whether it is a pickup (a patient
+    // transport: Private Charter, Commercial Airlines, Ground Ambulance) or simply the date of the service.
+    serviceDate: textOf(request.preferredDate),
+    transport: isTransportRequest(request),
     // Private Charter only: the Admin's message while changes are requested, and the way to the request to answer it.
     message: charter ? changesMessage(model) : null,
     openRequest: charter ? showOpenRequest(model) : false,

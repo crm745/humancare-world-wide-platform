@@ -3,6 +3,7 @@ const { requireAuth } = require('../../common/middleware/auth.middleware');
 const {
   loginLimiter,
   otpRequestLimiter,
+  registerOtpLimiter,
   otpSendIpLimiter,
   patientLoginLimiter,
   otpVerifyLimiter,
@@ -45,7 +46,7 @@ const authRouter = Router();
 // Patients: password first, then an OTP to their mobile (each step hands back a ticket
 // the next step requires). Google/Apple skip both for an existing account, since the
 // provider authenticated them.
-authRouter.post('/register', otpSendIpLimiter, otpRequestLimiter, register);
+authRouter.post('/register', otpSendIpLimiter, registerOtpLimiter, register);
 authRouter.post('/register/verify-otp', otpVerifyLimiter, registerVerifyOtp);
 authRouter.post('/login', patientLoginLimiter, login);
 authRouter.post('/login/verify-otp', otpVerifyLimiter, loginVerifyOtp);
@@ -56,7 +57,7 @@ authRouter.post('/password/set', setPassword);
 authRouter.post('/google', googleLogin);
 authRouter.post('/apple', appleLogin);
 // New Apple people (a new Google user is signed up directly by /google): mobile + consents, then the same OTP step as /register.
-authRouter.post('/social/register', otpSendIpLimiter, otpRequestLimiter, socialRegister);
+authRouter.post('/social/register', otpSendIpLimiter, registerOtpLimiter, socialRegister);
 
 // Corporates authenticate with password + OTP (two factors, since these accounts
 // can see patient case/medical data).

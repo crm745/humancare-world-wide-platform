@@ -21,13 +21,17 @@ import { isMvtService } from '../../lib/medicalValueTravel';
 import { MarineStep2 } from '../../components/request/MarineStep2';
 import { isMarineService } from '../../lib/marineMedicalSafety';
 import { CorporateStep2 } from '../../components/request/CorporateStep2';
+import { TextAreaCard, useTextAreaInput } from '../../components/request/MultilineInput';
 import { isCorporateService } from '../../lib/corporateMedical';
 
 // The description is multiline: Return adds a line, and the cursor line stays above the keyboard while it grows. It is its own component
 // because it has to sit below the form (the hook reads the form it is in).
+// It sits in a TextAreaCard: the card is the field, and the input has no border, browser outline or Android underline of its own (an inner
+// box inside the card); the card's border shows the focus.
 function DescriptionInput(props) {
   const form = useFormInput({ multiline: true });
-  return <TextInput {...form} {...props} />;
+  const chrome = useTextAreaInput({ onFocus: form.onFocus });
+  return <TextInput {...form} {...props} {...chrome} />;
 }
 
 const MOBILITY_ICONS = { bedridden: BedDouble, wheelchair: Accessibility, walking: PersonStanding };
@@ -84,7 +88,7 @@ function GenericStep2() {
     >
       <Anchor id="desc">
         <FieldHeader title={conditionTitle} required={ground} />
-        <View className="min-h-[88px] flex-row gap-2.5 rounded-2xl border-[1.5px] border-field bg-white p-3.5">
+        <TextAreaCard>
           <View className="pt-0.5"><Activity size={18} color="#97A4B8" strokeWidth={2} /></View>
           <DescriptionInput
             multiline textAlignVertical="top" value={draft.desc} onChangeText={(desc) => updateDraft({ desc })}
@@ -92,7 +96,7 @@ function GenericStep2() {
             placeholder={t(mortal ? 'req_details_placeholder' : charter ? 'req_medical_history_charter_placeholder' : 'req_condition_placeholder')} placeholderTextColor="#97A4B8"
             className="min-h-[64px] flex-1 p-0 font-inter text-[14px] leading-[21px] text-ink"
           />
-        </View>
+        </TextAreaCard>
         <FieldError>{ground && attempted && presentIssueMissing(draft) ? t('req_required') : serverError('description')}</FieldError>
       </Anchor>
 

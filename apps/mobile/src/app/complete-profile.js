@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Redirect, router } from 'expo-router';
 import { useApp } from '../state/AppContext';
@@ -30,6 +30,8 @@ export default function CompleteProfile() {
   const [phone, setPhone] = useState('');
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Set on the first tap, before the re-render that disables the button: a double tap sends one sign-up, not two.
+  const sending = useRef(false);
   const [attempted, setAttempted] = useState(false);
   if (!step) return <Redirect href="/login" />;
 
@@ -37,11 +39,13 @@ export default function CompleteProfile() {
   const ready = (nameKnown || (isValidNamePart(firstName) && isValidNamePart(lastName))) && gender && where.nationality && isValidMobileNumber(phone, dialOf(where.phoneCountry)) && agreed;
 
   const submit = async () => {
+    if (sending.current) return;
     if (!ready) {
       setAttempted(true);
       toast(t('complete_fill_all'));
       return;
     }
+    sending.current = true;
     setBusy(true);
     try {
       const data = await apiPost('/auth/social/register', {
@@ -59,6 +63,7 @@ export default function CompleteProfile() {
       // The 15-minute sign-up ticket ran out: start again from the Google/Apple button.
       if (err.code === 'ticket_invalid') router.replace('/login');
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };

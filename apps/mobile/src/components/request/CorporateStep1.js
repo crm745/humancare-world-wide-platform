@@ -16,7 +16,7 @@ import { CountryPicker } from '../NationalityPhone';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { ChoiceChips, FieldError, FieldHeader } from './fields';
 import { HomeDateField } from './HomeDateField';
-import { MultilineInput } from './MultilineInput';
+import { MultilineInput, TextAreaCard } from './MultilineInput';
 import { Field, FieldLabel, Input, Text } from '../ui';
 import { Select } from '../widgets';
 
@@ -118,14 +118,14 @@ export function CorporateStep1() {
 
       <Anchor id="address">
         <FieldHeader title={text('corp_office_address')} required hint={`${codePointLength(draft.corpOfficeAddress)}/${ADDRESS_MAX}`} />
-        <View className="min-h-[96px] flex-row gap-2.5 rounded-2xl border-[1.5px] border-field bg-white p-3.5">
+        <TextAreaCard tall>
           <View className="pt-0.5"><Building2 size={18} color="#97A4B8" strokeWidth={2} /></View>
           <MultilineInput
             multiline textAlignVertical="top" value={draft.corpOfficeAddress} onChangeText={(corpOfficeAddress) => updateDraft({ corpOfficeAddress })}
             accessibilityLabel={text('corp_office_address')} placeholder={text('corp_office_address_placeholder')} placeholderTextColor="#97A4B8"
             className="min-h-[72px] flex-1 p-0 font-inter text-[14px] leading-[21px] text-ink"
           />
-        </View>
+        </TextAreaCard>
         <FieldError>{addressError}</FieldError>
       </Anchor>
 

@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { lastTabSwitchAt } from './nav';
+import { requestsChangeCount } from './requestsChanged';
 
 // The tab screens stay mounted (app/(tabs)/_layout.js), so they no longer load their data again each time they are opened. This brings it up to date when a tab comes back into front,
 // quietly (the list stays on screen; no skeleton, no spinner), and not more often than needed:
@@ -21,12 +22,15 @@ export function shouldRefreshOnFocus({ now, lastLoadAt, lastSwitchAt }) {
 export function useRefreshOnFocus(reload, { enabled = true } = {}) {
   const loadedAt = useRef(0); // set at the first focus, which is the mount that loaded the data
   const firstFocus = useRef(true);
+  const seenChanges = useRef(requestsChangeCount()); // a request submitted since the last load (lib/requestsChanged.js) loads again at once, whatever the gap
   useFocusEffect(useCallback(() => {
     if (firstFocus.current) { firstFocus.current = false; loadedAt.current = Date.now(); return; } // the mount already loaded it
     if (!enabled) return;
     const now = Date.now();
-    if (shouldRefreshOnFocus({ now, lastLoadAt: loadedAt.current, lastSwitchAt: lastTabSwitchAt() })) {
+    const changed = requestsChangeCount() !== seenChanges.current;
+    if (changed || shouldRefreshOnFocus({ now, lastLoadAt: loadedAt.current, lastSwitchAt: lastTabSwitchAt() })) {
       loadedAt.current = now;
+      seenChanges.current = requestsChangeCount();
       reload();
     }
   }, [reload, enabled]));

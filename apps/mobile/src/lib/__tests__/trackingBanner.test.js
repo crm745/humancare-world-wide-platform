@@ -213,22 +213,20 @@ describe('the one-minute refresh (a fake clock)', () => {
 
 describe('the drawn picture of every service', () => {
   const TABLE = {
-    privatecharter: ['banner-private-charter', 168, 63, 2, 6, 0.55],
-    commercialair: ['banner-medical-escort', 170, 54, 0, 10, 0.55],
-    ground: ['banner-ground-ambulance', 146, 74, 4, 6, 0.55],
-    hospital: ['banner-hospital', 124, 98, 8, 6, 0.64],
-    homecare: ['banner-home-healthcare', 132, 98, 8, 6, 0.64],
-    tele: ['banner-teleconsultation', 104, 106, 12, 6, 0.64],
-    mortal: ['banner-repatriation', 100, 106, 14, 6, 0.64],
-    marine: ['banner-marine', 156, 72, 2, 6, 0.55],
-    medvalue: ['banner-medical-travel', 104, 102, 12, 6, 0.64],
-    corporate: ['banner-corporate', 100, 104, 12, 6, 0.64],
+    privatecharter: ['banner-private-charter', 168, 63],
+    commercialair: ['banner-medical-escort', 170, 54],
+    ground: ['banner-ground-ambulance', 146, 74],
+    hospital: ['banner-hospital', 124, 98],
+    homecare: ['banner-home-healthcare', 132, 98],
+    tele: ['banner-teleconsultation', 104, 106],
+    mortal: ['banner-repatriation', 100, 106],
+    marine: ['banner-marine', 156, 72],
+    medvalue: ['banner-medical-travel', 104, 102],
+    corporate: ['banner-corporate', 100, 104],
   };
-  test('every service in the table gets its image, size, position and text share', () => {
+  test('every service in the table gets its image and the drawing\'s own size (nothing else: the banner fits it in its box)', () => {
     expect(Object.keys(IM.BANNER_IMAGES).sort()).toEqual(Object.keys(TABLE).sort());
-    for (const [key, [image, width, height, right, bottom, textMax]] of Object.entries(TABLE)) {
-      expect(IM.bannerImageFor(key)).toEqual({ image, width, height, right, bottom, textMax });
-    }
+    for (const [key, [image, width, height]] of Object.entries(TABLE)) expect(IM.bannerImageFor(key)).toEqual({ image, width, height });
   });
   test('every service that has a chip has a picture, and the other way round', () => {
     expect(Object.keys(BANNER_SERVICES).sort()).toEqual(Object.keys(IM.BANNER_IMAGES).sort());
@@ -239,12 +237,9 @@ describe('the drawn picture of every service', () => {
     expect(buildTrackingDetails(home(), t).bannerImage.image).toBe('banner-home-healthcare');
     expect(buildTrackingDetails(request({ serviceKey: 'commercialair_stretcher', serviceType: 'Commercial Airlines — Stretcher (CAS)' }), t).bannerImage.image).toBe('banner-medical-escort');
   });
-  test('the generic "air" service has the Private Charter\'s picture; an unknown service gets none and no placeholder', () => {
+  test('the generic "air" service has the Private Charter\'s picture; an unknown service gets none', () => {
     expect(IM.bannerImageFor('air')).toBe(IM.BANNER_IMAGES.privatecharter);
     for (const key of ['nonsense', '', undefined, null, 'constructor', 'toString', 42, {}]) expect(IM.bannerImageFor(key)).toBeNull();
-    expect(IM.placeImage(null, 390)).toBeNull();
-    const none = IM.textWidths({ image: null, cardWidth: 358, screenWidth: 390, title: 'Anything' });
-    expect(none).toEqual({ title: Math.round(358 * 0.64), subtitle: Math.round(358 * 0.64) });
   });
   test('every picture file is bundled with the app, is the file\'s own shape, and is required by the banner', () => {
     const banner = read('../../components/tracking/TrackingBanner.js');
@@ -252,47 +247,12 @@ describe('the drawn picture of every service', () => {
       const file = path.join(__dirname, '../../../assets/images/banner', image + '.png');
       expect(fs.existsSync(file)).toBe(true);
       const bytes = fs.readFileSync(file);
-      expect(bytes.readUInt32BE(16) / bytes.readUInt32BE(20)).toBeCloseTo(width / height, 1); // the table's size keeps the drawing's aspect ratio
+      expect(bytes.readUInt32BE(16) / bytes.readUInt32BE(20)).toBeCloseTo(width / height, 1);
       expect(banner).toContain(`'${image}': require('../../../assets/images/banner/${image}.png')`);
     }
   });
-  test('wide pictures give the text 55% of the card, the others 64%', () => {
-    for (const key of ['privatecharter', 'commercialair', 'ground', 'marine']) expect(IM.bannerImageFor(key).textMax).toBe(0.55);
-    for (const key of ['hospital', 'homecare', 'tele', 'mortal', 'medvalue', 'corporate']) expect(IM.bannerImageFor(key).textMax).toBe(0.64);
-  });
-  test('on a screen narrower than 390 the picture and its offsets scale down in proportion; 390 and wider is the table', () => {
-    const img = IM.bannerImageFor('privatecharter');
-    expect(IM.scaleFor(390)).toBe(1);
-    expect(IM.scaleFor(412)).toBe(1);
-    expect(IM.scaleFor(320)).toBeCloseTo(320 / 390, 5);
-    expect(IM.placeImage(img, 390)).toEqual({ width: 168, height: 63, right: 2, bottom: 6 });
-    expect(IM.placeImage(img, 320)).toEqual({ width: 138, height: 52, right: 2, bottom: 5 });
-    const small = IM.placeImage(img, 320);
-    expect(small.width / small.height).toBeCloseTo(168 / 63, 1);
-  });
-  test('the text never reaches the picture, on any screen, for any service (the 80 px floor aside), and is never wider than its share', () => {
-    for (const screen of [320, 340, 360, 375, 390, 412, 480]) {
-      const card = screen - 32;
-      for (const image of Object.values(IM.BANNER_IMAGES)) {
-        const place = IM.placeImage(image, screen);
-        for (const title of ['Pune \u2192 Mumbai', 'Corporate Medical Solutions']) {
-          const w = IM.textWidths({ image, cardWidth: card, screenWidth: screen, title });
-          const share = Math.round(card * image.textMax);
-          expect(w.subtitle).toBeLessThanOrEqual(share);
-          expect(w.title).toBeLessThanOrEqual(Math.max(80, share));
-          const free = card - 16 - place.width - place.right - IM.TEXT_GAP;
-          if (free >= 80) expect(w.subtitle).toBeLessThanOrEqual(free);
-          if (free >= 80 && (title.length > IM.SHORT_TITLE || screen < 390)) expect(w.title).toBeLessThanOrEqual(free);
-        }
-      }
-    }
-  });
-  test('at 390 a short title keeps its full share above a wide picture; a long title and the subtitle stop before it', () => {
-    const img = IM.bannerImageFor('privatecharter');
-    const w = IM.textWidths({ image: img, cardWidth: 358, screenWidth: 390, title: 'Mumbai \u2192 Delhi' });
-    expect(w.title).toBe(Math.round(358 * 0.55)); // 197
-    expect(w.subtitle).toBe(358 - 16 - 168 - 2 - 6); // 166
-    expect(IM.textWidths({ image: img, cardWidth: 358, screenWidth: 390, title: 'Thiruvananthapuram \u2192 Visakhapatnam' }).title).toBe(166);
+  test('the old placement helpers are gone', () => {
+    for (const name of ['placeImage', 'textWidths', 'scaleFor', 'SHORT_TITLE', 'TEXT_GAP', 'DESIGN_WIDTH']) expect(IM[name]).toBeUndefined();
   });
 });
 
@@ -304,66 +264,217 @@ describe('the blue part', () => {
     expect(B.GRADIENT.end).toEqual({ x: 1, y: 1 });
     expect(B.GLOW.opacity).toBe(0.18);
   });
-  test('no photo, fade or shade is left in the banner code', () => {
-    for (const name of ['FADE', 'SHADE', 'PHOTO_WIDTH', 'BLUE', 'TEXT_MAX', 'textMaxWidth']) expect(B[name]).toBeUndefined();
+  test('no photo, fade, shade or status-colour helper is left in the banner code', () => {
+    for (const name of ['FADE', 'SHADE', 'PHOTO_WIDTH', 'BLUE', 'TEXT_MAX', 'textMaxWidth', 'statusColorOf', 'STATUS_COLOR']) expect(B[name]).toBeUndefined();
   });
 });
 
-describe('the status colours', () => {
-  test('Submitted soft blue, In progress amber, Completed green, Cancelled grey (the shared mapping)', () => {
-    expect(B.statusColorOf('submitted')).toBe('#303A8F');
-    expect(B.statusColorOf('in_progress')).toBe('#8F4C08');
-    expect(B.statusColorOf('completed')).toBe('#0B6564');
-    expect(B.statusColorOf('cancelled')).toBe('#5B6B84');
-  });
-  test('anything else, an unknown status included (a Case-only status such as "scheduled"), reads as the quiet grey', () => {
-    for (const status of ['', undefined, null, 'nonsense', 'scheduled']) expect(B.statusColorOf(status)).toBe('#5B6B84');
-  });
-  test('there is no second colour table in the banner', () => {
-    expect(B.STATUS_COLOR).toBeUndefined();
-    expect(fs.readFileSync(path.join(__dirname, '..', 'trackingBanner.js'), 'utf8')).not.toMatch(/#8F4C08|#0B6564/);
-  });
-  test('it is the colour of the app-wide status badge, so one status is one colour everywhere', () => {
-    for (const status of ['in_progress', 'submitted', 'completed', 'cancelled']) {
-      const d = buildTrackingDetails(ground({ status, case: null }), t);
-      expect(d.status).toBe(status);
-      expect(B.statusColorOf(d.status)).toBe(d.badge.fg);
+// ---- the ticket ------------------------------------------------------------------------------------------------------------------------
+// A fixed clock: 8 Dec 2026, 12:00 UTC. The service date is a date with no time (midnight UTC). Made-up requests only.
+const NOW = Date.UTC(2026, 11, 8, 12, 0);
+const ago = (min) => new Date(NOW - min * 60 * 1000).toISOString();
+const PICKUP = '2026-12-10T00:00:00.000Z';
+const view = (req, { lang = 'EN', rtl = false } = {}) => {
+  const tl = (key, values) => translate(i18n, lang, key, values);
+  return B.ticketView(buildTrackingDetails(req, tl), { t: tl, rtl, nowMs: NOW, locale: 'en-GB' });
+};
+const ROUTE_SERVICES = {
+  privatecharter: 'Private Charter Air Ambulance Service',
+  commercialair: 'Commercial Airlines',
+  ground: 'Ground Ambulance',
+  marine: 'Marine Ambulance',
+  mortal: 'Mortal Remains Repatriation',
+  medvalue: 'Medical Value Travel',
+};
+const PLACE_SERVICES = { homecare: 'Home Healthcare Services', tele: 'Teleconsultation', hospital: 'Hospital', corporate: 'Corporate Medical Solutions' };
+const TRANSPORT = ['privatecharter', 'commercialair', 'ground'];
+
+describe('the ticket: it is built for every service', () => {
+  test('every service with a chip gives a full ticket: a chip, the facts and one spoken label, in all six languages', () => {
+    for (const lang of LANGS) {
+      for (const key of Object.keys(BANNER_SERVICES)) {
+        const v = view(request({ serviceKey: key, serviceType: key, preferredDate: PICKUP, updatedAt: ago(38), case: null, status: 'submitted' }), { lang });
+        expect(v.facts.length).toBe(3);
+        for (const f of v.facts) {
+          expect(f.label.trim()).not.toBe('');
+          expect(f.value.trim()).not.toBe('');
+          expect(f.label).not.toMatch(/undefined|\{\{/);
+        }
+        expect(v.label).not.toMatch(/undefined|\{\{|null/);
+        expect(v.label).toContain('REQ-1067');
+      }
     }
+  });
+  test('an unknown service still gives a ticket (the fallback chip), never a crash', () => {
+    const v = view(request({ serviceKey: 'nonsense', serviceType: 'Something New' }));
+    expect(v.facts.length).toBeGreaterThanOrEqual(2);
+    expect(typeof v.label).toBe('string');
+  });
+});
+
+describe('the ticket: route and no route', () => {
+  test('with a route: FROM and TO cities, no title row', () => {
+    for (const [key, serviceType] of Object.entries(ROUTE_SERVICES)) {
+      const v = view(request({ serviceKey: key, serviceType }));
+      expect({ key, route: v.route, from: v.from, to: v.to, subtitle: v.subtitle }).toEqual({ key, route: true, from: 'Mumbai', to: 'Delhi', subtitle: '' });
+      expect(v.showChipLabel).toBe(true);
+    }
+  });
+  test('without a route: the service is the title, the area below it, and the chip keeps only its icon', () => {
+    const v = view(home());
+    expect(v.route).toBe(false);
+    expect(v.from).toBe('');
+    expect(v.to).toBe('');
+    expect(v.title).toBe('Home Healthcare');
+    expect(v.subtitle).toBe('Andheri West, Mumbai');
+    expect(v.showChipLabel).toBe(false);
+  });
+  test('a route with one end missing falls back to the title layout', () => {
+    const v = view(request({ destination: '', destinationCityName: null }));
+    expect(v.route).toBe(false);
+    expect(v.title.trim()).not.toBe('');
+  });
+});
+
+describe('the ticket: STATUS / UPDATED / PICKUP or DATE', () => {
+  test('a patient transport says PICKUP; the date is "10 Dec" (date only, no time)', () => {
+    for (const key of TRANSPORT) {
+      const v = view(request({ serviceKey: key, serviceType: ROUTE_SERVICES[key], preferredDate: PICKUP, updatedAt: ago(38), case: null, status: 'submitted' }));
+      expect(v.facts.map((f) => f.key)).toEqual(['status', 'updated', 'pickup']);
+      expect(v.facts.map((f) => f.label)).toEqual(['Status', 'Updated', 'Pickup']);
+      expect(v.facts[0].value).toBe('Submitted');
+      expect(v.facts[2].value).toBe('10 Dec');
+    }
+  });
+  test('any other service says DATE', () => {
+    for (const [key, serviceType] of Object.entries({ ...PLACE_SERVICES, marine: ROUTE_SERVICES.marine, mortal: ROUTE_SERVICES.mortal })) {
+      const v = view(request({ serviceKey: key, serviceType, preferredDate: PICKUP }));
+      expect({ key, last: v.facts[2].key, label: v.facts[2].label }).toEqual({ key, last: 'date', label: 'Date' });
+    }
+  });
+  test('with no date, or a broken one, there are two columns', () => {
+    for (const preferredDate of [undefined, null, '', 'not a date']) {
+      const v = view(ground({ preferredDate }));
+      expect(v.facts.map((f) => f.key)).toEqual(['status', 'updated']);
+      expect(v.label).not.toMatch(/, pickup |, date /);
+    }
+  });
+  test('the date is the day that was picked in every time zone (read in UTC), with the year when it is not this year', () => {
+    expect(B.bannerDate('2026-12-10T00:00:00.000Z', NOW, 'en-GB')).toBe('10 Dec');
+    expect(B.bannerDate('2027-01-03T00:00:00.000Z', NOW, 'en-GB')).toBe('03 Jan 2027');
+    expect(B.bannerDateSpoken('2026-12-10T00:00:00.000Z', NOW, 'en-GB')).toBe('10 December');
+    expect(B.bannerDate('', NOW)).toBe('');
+  });
+});
+
+describe('the ticket: the city names', () => {
+  test('each word starts with a capital, for Latin letters only; the rest is kept as written', () => {
+    expect(B.displayCity('mumbai')).toBe('Mumbai');
+    expect(B.displayCity('new delhi')).toBe('New Delhi');
+    expect(B.displayCity('  são paulo ')).toBe('São Paulo');
+    expect(B.displayCity('McAllen')).toBe('McAllen');
+    expect(B.displayCity('DUBAI')).toBe('DUBAI');
+    expect(B.displayCity('मुंबई')).toBe('मुंबई');
+    expect(B.displayCity('دبي')).toBe('دبي');
+    expect(B.displayCity('東京')).toBe('東京');
+    expect(B.displayCity(null)).toBe('');
+  });
+  test('the casing is for display only: the request keeps the name as it was saved', () => {
+    const req = request({ originCityName: 'mumbai', destinationCityName: 'new delhi' });
+    const before = JSON.stringify(req);
+    const v = view(req);
+    expect(v.from).toBe('Mumbai');
+    expect(v.to).toBe('New Delhi');
+    expect(JSON.stringify(req)).toBe(before);
+  });
+  test('a long city name is kept whole (never shortened with "...")', () => {
+    const long = 'Thiruvananthapuram International Airport Area';
+    const v = view(request({ originCityName: long, destinationCityName: 'Visakhapatnam' }));
+    expect(v.from).toBe(long);
+    expect(v.to).toBe('Visakhapatnam');
+    expect(v.label).toContain(long);
+  });
+  test('in the component, the cities, the title and the fact values have no line limit (they wrap); only the chip and the REQ number are one line', () => {
+    const src = read('../../components/tracking/TrackingBanner.js');
+    expect((src.match(/numberOfLines/g) || []).length).toBe(2);
+    expect(src).toContain('<Text style={[BIG, { textAlign: start }]}>{v.from}</Text>');
+    expect(src).toContain('<Text style={[BIG, { textAlign: end }]}>{v.to}</Text>');
+    expect(src).toContain('<Text style={[FACT_VALUE, { textAlign: start }]}>{f.value}</Text>');
+    expect(src).not.toMatch(/ellipsizeMode|adjustsFontSizeToFit/);
+  });
+  test('each city takes at most 38%; the picture gives way first, down to 64 wide, and fits 96 x 52 (contain)', () => {
+    const src = read('../../components/tracking/TrackingBanner.js');
+    expect((src.match(/maxWidth: '38%'/g) || []).length).toBe(2);
+    expect(src).toContain("flex: 1, minWidth: 64, height: 52");
+    expect(src).toContain("width: '100%', maxWidth: 96, height: 52");
+    expect(src).toContain('style={{ width: 104, height: 64 }}');
+    expect(src).toContain('resizeMode="contain"');
+  });
+});
+
+describe('the ticket: right to left (Arabic)', () => {
+  test('the arrow of the title turns, the cities stay in their own words, and the words are Arabic', () => {
+    const v = view(request({ preferredDate: PICKUP }), { lang: 'AR', rtl: true });
+    expect(v.route).toBe(true);
+    expect(v.from).toBe('Mumbai');
+    expect(v.facts.map((f) => f.label)).toEqual([i18n.AR.lbl_status, i18n.AR.tb_col_updated, i18n.AR.tb_col_pickup]);
+    expect(v.label).toContain(translate(i18n, 'AR', 'tb_a11y_route', { from: 'Mumbai', to: 'Delhi' }));
+  });
+  test('the text is aligned to the start and end of the reading direction, and the picture is not mirrored', () => {
+    const src = read('../../components/tracking/TrackingBanner.js');
+    expect(src).toContain("const start = isRTL ? 'right' : 'left';");
+    expect(src).toContain("const end = isRTL ? 'left' : 'right';");
+    expect(src).not.toMatch(/scaleX|transform:/);
   });
 });
 
 describe('the spoken label of the card', () => {
-  test('"Request REQ-1067, Mumbai to Delhi, Private Charter, status In Progress, updated 2 minutes ago"', () => {
-    const d = buildTrackingDetails(request(), t);
-    const label = B.bannerAccessibilityLabel({ ...d, status: d.badge.label, whenSpoken: '2 minutes ago' }, t);
-    expect(label).toBe('Request REQ-1067, Mumbai to Delhi, Private Charter, status In Progress, updated 2 minutes ago');
+  test('"Ground Ambulance, REQ-1067, from Pune to Mumbai, status Submitted, updated 38 minutes ago, pickup 10 December"', () => {
+    const v = view(ground({ preferredDate: PICKUP, updatedAt: ago(38), case: null, status: 'submitted' }));
+    expect(v.label).toBe('Ground Ambulance, REQ-1067, from Pune to Mumbai, status Submitted, updated 38 minutes ago, pickup 10 December');
   });
-  test('without a route: the service name once, then the status and the time', () => {
+  test('without a route: the service name once, then the status, the time and the date', () => {
     const d = buildTrackingDetails(home({ status: 'completed' }), t);
-    expect(B.bannerAccessibilityLabel({ ...d, status: d.badge.label, whenSpoken: 'yesterday' }, t))
-      .toBe('Request REQ-1067, Home Healthcare, status Completed, updated yesterday');
+    expect(B.bannerAccessibilityLabel({ ...d, status: d.badge.label, whenSpoken: 'yesterday', dateKind: 'date', dateSpoken: '10 December' }, t))
+      .toBe('Home Healthcare, REQ-1067, status Completed, updated yesterday, date 10 December');
   });
-  test('a missing time or status is left out, not read as "undefined"', () => {
-    const label = B.bannerAccessibilityLabel({ reference: 'REQ-1', hasRoute: false, shortName: '', serviceName: 'Some Service' }, t);
-    expect(label).toBe('Request REQ-1, Some Service');
+  test('a missing time, status or date is left out, not read as "undefined"', () => {
+    expect(B.bannerAccessibilityLabel({ reference: 'REQ-1', hasRoute: false, shortName: '', serviceName: 'Some Service' }, t)).toBe('Some Service, REQ-1');
+  });
+  test('the card is read as one item; the picture, the glow and the tear line are skipped', () => {
+    const src = read('../../components/tracking/TrackingBanner.js');
+    expect(src).toContain('accessible accessibilityRole="summary" accessibilityLabel={v.label}');
+    expect(src).toContain('<Image source={source} accessible={false} importantForAccessibility="no"');
+    expect((src.match(/importantForAccessibility="no-hide-descendants"/g) || []).length).toBe(2);
   });
 });
 
 describe('the words', () => {
   const KEYS = Object.values(BANNER_SERVICES).flatMap((c) => [c.chipKey, c.shortKey]).concat([BANNER_FALLBACK.chipKey])
-    .concat(['tb_status_label', 'tb_updated_label', 'tb_just_now', 'tb_min_ago', 'tb_hr_ago', 'tb_yesterday', 'tb_say_just_now', 'tb_say_min_one', 'tb_say_min_other',
-      'tb_say_hr_one', 'tb_say_hr_other', 'tb_say_yesterday', 'tb_say_date', 'tb_a11y_request', 'tb_a11y_status', 'tb_a11y_updated']);
+    .concat(['lbl_from', 'lbl_to', 'lbl_status', 'tb_col_updated', 'tb_col_pickup', 'tb_col_date', 'tb_just_now', 'tb_min_ago', 'tb_hr_ago', 'tb_yesterday',
+      'tb_say_just_now', 'tb_say_min_one', 'tb_say_min_other', 'tb_say_hr_one', 'tb_say_hr_other', 'tb_say_yesterday', 'tb_say_date',
+      'tb_a11y_route', 'tb_a11y_status', 'tb_a11y_updated', 'tb_a11y_pickup', 'tb_a11y_date']);
   test('every banner string exists, filled in, in all six languages', () => {
-    expect(new Set(KEYS).size).toBe(37);
-    for (const lang of LANGS) for (const key of KEYS) expect(typeof i18n[lang][key]).toBe('string');
+    for (const lang of LANGS) for (const key of KEYS) expect({ lang, key, type: typeof i18n[lang][key] }).toEqual({ lang, key, type: 'string' });
     for (const lang of LANGS) for (const key of KEYS) expect(i18n[lang][key].trim()).not.toBe('');
   });
+  test('the placeholders are kept in every language', () => {
+    for (const lang of LANGS) {
+      expect(i18n[lang].tb_a11y_route).toContain('{{from}}');
+      expect(i18n[lang].tb_a11y_route).toContain('{{to}}');
+      expect(i18n[lang].tb_a11y_pickup).toContain('{{date}}');
+      expect(i18n[lang].tb_a11y_date).toContain('{{date}}');
+    }
+  });
   test('the labels read as asked in English', () => {
-    expect(i18n.EN.tb_status_label).toBe('Current status');
-    expect(i18n.EN.tb_updated_label).toBe('Last updated');
+    expect([i18n.EN.lbl_from, i18n.EN.lbl_to, i18n.EN.lbl_status, i18n.EN.tb_col_updated, i18n.EN.tb_col_pickup, i18n.EN.tb_col_date].map((s) => s.toUpperCase()))
+      .toEqual(['FROM', 'TO', 'STATUS', 'UPDATED', 'PICKUP', 'DATE']);
   });
   test('the other languages are translated, not copied from English', () => {
-    for (const lang of LANGS.filter((l) => l !== 'EN')) for (const key of ['tb_status_label', 'tb_updated_label', 'tb_just_now', 'tb_yesterday', 'tb_chip_charter', 'tb_chip_ground']) expect(i18n[lang][key]).not.toBe(i18n.EN[key]);
+    for (const lang of LANGS.filter((l) => l !== 'EN')) for (const key of ['tb_col_updated', 'tb_col_pickup', 'tb_col_date', 'tb_a11y_route', 'tb_just_now', 'tb_yesterday', 'tb_chip_charter', 'tb_chip_ground']) expect({ lang, key, same: i18n[lang][key] === i18n.EN[key] }).toEqual({ lang, key, same: false });
+  });
+  test('the old strip\'s words are gone', () => {
+    for (const lang of LANGS) for (const key of ['tb_status_label', 'tb_updated_label', 'tb_a11y_request']) expect(i18n[lang][key]).toBeUndefined();
   });
 });
 
@@ -424,7 +535,7 @@ describe('the banner modules agree with each other (a name imported from one mus
         }
       }
     }
-    expect(checked).toBe(13); // the scan really found the imports (1 + 1 in the view, 9 + 2 in the banner)
+    expect(checked).toBe(6); // the scan really found the imports (1 + 1 in the view, 4 in the banner)
   });
   test('the removed photo helpers are not used anywhere any more', () => {
     for (const file of [...CONSUMERS, '../trackingBannerConfig.js', '../trackingBanner.js', '../trackingBannerImages.js']) expect(read(file)).not.toMatch(/photoKeyFor|photoKey\b/);

@@ -13,7 +13,7 @@ import {
 import { CountryPicker } from '../NationalityPhone';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { ChoiceChips, FieldError, FieldHeader } from './fields';
-import { MultilineInput } from './MultilineInput';
+import { MultilineInput, TextAreaCard } from './MultilineInput';
 import { Field, FieldLabel, Input, Text } from '../ui';
 import { Select } from '../widgets';
 
@@ -113,14 +113,14 @@ export function TeleStep1() {
 
       <Anchor id="address">
         <FieldHeader title={t('field_current_address')} required hint={`${addressLength}/${ADDRESS_MAX}`} />
-        <View className="min-h-[96px] flex-row gap-2.5 rounded-2xl border-[1.5px] border-field bg-white p-3.5">
+        <TextAreaCard tall>
           <View className="pt-0.5"><MapPin size={18} color="#97A4B8" strokeWidth={2} /></View>
           <MultilineInput
             multiline textAlignVertical="top" maxLength={ADDRESS_MAX} value={draft.address} onChangeText={(address) => updateDraft({ address })}
             accessibilityLabel={t('field_current_address')} placeholder={t('field_current_address_placeholder')} placeholderTextColor="#97A4B8"
             className="min-h-[72px] flex-1 p-0 font-inter text-[14px] leading-[21px] text-ink"
           />
-        </View>
+        </TextAreaCard>
         <FieldError>{addressLength > ADDRESS_MAX ? t('tele_err_too_long', { max: ADDRESS_MAX }) : attempted && wrong.address ? required : null}</FieldError>
       </Anchor>
 

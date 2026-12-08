@@ -29,6 +29,22 @@ const otpRequestLimiter = rateLimit({
   message: { error: 'Too many verification codes requested. Please wait a few minutes before trying again.' },
 });
 
+// Patient sign-up (POST /auth/register, POST /auth/social/register). Only sign-ups that got as far as sending a code
+// count: a refusal (a 400 for a mistyped field, a 409 for an existing account, the code cooldown's own 429) is given
+// back, so a person correcting their form is never locked out by attempts that sent nothing. Keyed by IP + the mobile
+// the code goes to (digits only, so "+91 98…" and "9198…" are one key). Every attempt, refused or not, still counts
+// against otpSendIpLimiter below, and issueOtp caps the codes per destination across all IPs.
+const registerOtpLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipFailedRequests: true,
+  keyGenerator: (req) => `register:${ipKeyGenerator(req.ip)}:${String(req.body?.mobile || '').replace(/\D/g, '')}`,
+  skip: skipInTest,
+  message: { error: 'Too many sign-up attempts. Please wait a few minutes before trying again.' },
+});
+
 // Every endpoint that can send a code, keyed by IP alone: caps how many different
 // numbers/emails one source can make us text, on top of the per-destination cap
 // enforced in issueOtp (which also covers many IPs aiming at one phone).
@@ -133,6 +149,6 @@ const requestUploadLimiters = [
 ];
 
 module.exports = {
-  loginLimiter, otpRequestLimiter, otpSendIpLimiter, patientLoginLimiter, otpVerifyLimiter, geoSearchLimiter, logoutLimiter,
+  loginLimiter, otpRequestLimiter, registerOtpLimiter, otpSendIpLimiter, patientLoginLimiter, otpVerifyLimiter, geoSearchLimiter, logoutLimiter,
   requestSubmitLimiters, requestUploadLimiters, deviceRegistrationLimiter,
 };

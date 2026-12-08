@@ -6,6 +6,7 @@ import { Spinner } from './Spinner';
 import { COLORS } from '../theme/colors';
 import { AnimatedPressBox } from './AnimatedPressBox';
 import { useFormInput } from './keyboard/formFocus';
+import { INPUT_RESET_PROPS, INPUT_RESET_STYLE, focusBorder, useFocusState } from './inputChrome';
 
 const HAS_COLOR = /(^|\s)text-(navy|ink|slate|muted|faint|white|primary|success|danger|warning|cancel|scheduled)/;
 const HAS_FONT = /(^|\s)font-inter/;
@@ -162,16 +163,26 @@ export function FieldLabel({ children, large, required, className = '' }) {
 // like its own separate field.
 // Every input takes part in the form's "next / done" (components/keyboard/formFocus.js): its return key says Next (Done on the last field,
 // nothing special on a multiline one), and moves on to the next field. A caller's own returnKeyType, onSubmitEditing, onLayout, onFocus and onContentSizeChange still run.
-export function Input({ large, multiline, bare, className = '', returnKeyType, onSubmitEditing, onLayout, onFocus, onContentSizeChange, ...props }) {
+// No browser outline or Android underline of its own (components/inputChrome.js): the field's border turns the brand blue while it has the
+// focus. Input keeps track of the focus (the caller's own onFocus / onBlur still run) and FieldInput draws the field.
+export function Input({ onFocus, onBlur, ...props }) {
+  const focus = useFocusState({ onFocus, onBlur });
+  return <FieldInput {...props} focused={focus.focused} onFocus={focus.onFocus} onBlur={focus.onBlur} />;
+}
+
+function FieldInput({ large, multiline, bare, className = '', returnKeyType, onSubmitEditing, onLayout, onFocus, onContentSizeChange, ...props }) {
   const form = useFormInput({ multiline, returnKeyType, onSubmitEditing, onLayout, onFocus, onContentSizeChange });
+  const { focused, style, ...rest } = props;
   return (
     <TextInput
       {...form}
+      {...INPUT_RESET_PROPS}
       placeholderTextColor="#97A4B8"
       multiline={multiline}
       textAlignVertical={multiline ? 'top' : 'center'}
-      className={cx(`min-w-0 font-inter text-ink ${bare ? '' : 'bg-input border-[1.5px] border-field rounded-[10px]'} ${large ? 'text-[16.5px] px-3 py-3.5' : 'text-[15px] px-3 py-3'} ${multiline ? 'min-h-[84px]' : ''}`, className)}
-      {...props}
+      className={cx(`min-w-0 font-inter text-ink ${bare ? '' : `bg-input border-[1.5px] ${focusBorder(focused)} rounded-[10px]`} ${large ? 'text-[16.5px] px-3 py-3.5' : 'text-[15px] px-3 py-3'} ${multiline ? 'min-h-[84px]' : ''}`, className)}
+      style={[INPUT_RESET_STYLE, style]}
+      {...rest}
     />
   );
 }

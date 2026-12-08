@@ -29,6 +29,9 @@ import { SosBar } from '../../components/home/SosBar';
 import { COLORS } from '../../theme/colors';
 import { useRetryOnRestore } from '../../lib/useRetryOnRestore';
 import { useRefreshOnFocus } from '../../lib/useTabRefresh';
+import { onRequestsChanged } from '../../lib/requestsChanged';
+import { switchTab } from '../../lib/nav';
+import { ActiveRequestSkeleton } from '../../components/skeleton/screens';
 
 const TAB_BAR = 64;
 const MAX_WIDTH = 720;
@@ -50,7 +53,7 @@ export default function Home() {
   // The same two calls as before (notifications for the bell dot, the request list that My Requests uses), loaded the way every data
   // screen loads (lib/useResource.js). The request list is what the screen needs: if it fails there is nothing new to show (the error is
   // thrown, so a first load offers "Try again" and a refresh keeps what is on screen); the bell dot is a bonus and may fail alone.
-  const { data: home, loading, error, reload, onRefresh, refreshing } = useResource({
+  const { data: home, loading, error, reload: load, onRefresh, refreshing } = useResource({
     key: 'home',
     enabled: !isCorporate,
     fetcher: async () => {
@@ -62,8 +65,13 @@ export default function Home() {
     },
     onRefreshError: () => toast(t('sk_refresh_failed')),
   });
+  // A request was just submitted (lib/requestsChanged.js): from that moment until Home has loaded the list again, the section shows the card's shimmer skeleton, never the previous
+  // request as if it were the recent one. Any completed load ends it (it never fails into a lasting skeleton: a failed load keeps what was there, as before).
+  const [awaitingNew, setAwaitingNew] = useState(false);
+  useEffect(() => (isCorporate ? undefined : onRequestsChanged(() => setAwaitingNew(true))), [isCorporate]);
+  const reload = useCallback(() => Promise.resolve(load()).finally(() => setAwaitingNew(false)), [load]);
   useRefreshOnFocus(reload, { enabled: !isCorporate }); // the tab stays mounted: brought up to date quietly when it comes back into front (lib/useTabRefresh.js)
-  // No skeleton for the Active Request section: only a patient with exactly one active request has a card, so a placeholder would be wrong for everyone else. The card fades in when the list
+  // No skeleton for the Recent Active Request section: a patient with no active request has no card, so a placeholder would be wrong for them. The card fades in when the list
   // arrives after a cold start (nothing was cached), and simply appears when an earlier visit already had the list.
   const [arrivesLater] = useState(() => loading && !isCorporate);
   const hasUnread = home ? home.hasUnread : false;
@@ -75,8 +83,10 @@ export default function Home() {
   useEffect(() => { if (!isCorporate) registerPush(); }, [isCorporate, registerPush]);
   useRetryOnRestore({ failed: pushFailed, retry: registerPush, enabled: !isCorporate });
 
-  // The active requests (the SAME rule as the Active filter of My Requests, lib/myRequestsView.js isActiveRequest): the card for exactly one; nothing for none or for two or more (the Tracking tab).
-  const activeSection = homeActiveSection(requests.map(toListItem));
+  // The active requests (the SAME rule as the Active filter of My Requests, lib/myRequestsView.js isActiveRequest): nothing for none; otherwise the ONE most recently submitted (by when it was
+  // created, never when it was last updated), under "Recent Active Request". The Tracking tab lists them all.
+  const listed = homeActiveSection(requests.map(toListItem));
+  const activeSection = awaitingNew ? { ...listed, visible: false, shown: [] } : listed; // right after a submission: the skeleton, not the previous request
 
   const openTile = (s) => (s.route ? router.push(s.route) : openService(s.key));
 
@@ -111,12 +121,15 @@ export default function Home() {
               <DraftNotice />
               <BannerCarousel width={contentW - 36} tablet={tablet} onRequest={() => router.push('/all-services')} />
               {error && !home && <LoadFailure titleKey="lf_title_home" error={error} onRetry={reload} />}
+              {awaitingNew ? <ActiveRequestSkeleton label={t('sk_loading_requests')} /> : null}
               {activeSection.visible && (
                 <Reveal animate={arrivesLater}>
                   <ActiveRequestsSection
                     section={activeSection}
                     onOpen={(item) => router.push({ pathname: '/request-details', params: { id: item.rawId } })}
-                    onTrack={(item) => router.push({ pathname: '/request-tracking', params: { id: item.rawId } })}                  />
+                    onTrack={(item) => router.push({ pathname: '/request-tracking', params: { id: item.rawId } })}
+                    onViewAll={() => switchTab('/active-tracking')}
+                  />
                 </Reveal>
               )}
             </>

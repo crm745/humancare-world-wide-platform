@@ -280,11 +280,12 @@ describe('Home', () => {
     expect(home).toContain('key: \'home\',');
     expect(home).toContain('enabled: !isCorporate,');
   });
-  test('the page, header, tab bar and SOS stay: the active-request area has no skeleton (a card shows only for exactly one active request)', () => {
+  test('the page, header, tab bar and SOS stay: the active-request area has a skeleton only while Home reloads after a submission', () => {
     expect(home).toContain('<HomeHeader');
     expect(home).toContain('<SosBar');
     expect(home).toContain('<BottomNav />');
-    expect(home).not.toContain('<ActiveRequestSkeleton');
+    expect(home).toContain('{awaitingNew ? <ActiveRequestSkeleton ');
+    expect(home).not.toMatch(/loading && <ActiveRequestSkeleton|loading \? <ActiveRequestSkeleton/); // never for the first load
     expect(fs.existsSync(path.join(__dirname, '../../components/home/HomeSkeleton.js'))).toBe(false);
   });
   test('a corporate account (nothing to load here) has no pull-to-refresh', () => {

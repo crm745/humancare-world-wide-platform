@@ -8,7 +8,7 @@ import {
 } from '../../lib/marineMedicalSafety';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { ChoiceChips, FieldError, FieldHeader, ReportTiles } from './fields';
-import { MultilineInput } from './MultilineInput';
+import { MultilineInput, TextAreaCard } from './MultilineInput';
 import { MvtDateField } from './MvtDateField';
 import { Field } from '../ui';
 
@@ -40,14 +40,14 @@ export function MarineStep2() {
 
       <Anchor id="history">
         <FieldHeader title={marineText(t, 'marine_history')} hint={`${codePointLength(draft.desc)}/${HISTORY_MAX}`} />
-        <View className="min-h-[88px] flex-row gap-2.5 rounded-2xl border-[1.5px] border-field bg-white p-3.5">
+        <TextAreaCard>
           <View className="pt-0.5"><Activity size={18} color="#97A4B8" strokeWidth={2} /></View>
           <MultilineInput
             multiline textAlignVertical="top" value={draft.desc} onChangeText={(desc) => updateDraft({ desc })}
             accessibilityLabel={marineText(t, 'marine_history')} placeholder={marineText(t, 'marine_history_placeholder')} placeholderTextColor="#97A4B8"
             className="min-h-[64px] flex-1 p-0 font-inter text-[14px] leading-[21px] text-ink"
           />
-        </View>
+        </TextAreaCard>
         <FieldError>{textErrorMessage(historyProblem, t, { max: HISTORY_MAX, attempted })}</FieldError>
       </Anchor>
 

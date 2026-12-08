@@ -6,7 +6,7 @@ import { useApp } from '../../state/AppContext';
 import { TEXT_MAX, codePointLength, corporateStep2Problems, corporateText, requirementProblem } from '../../lib/corporateMedical';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { FieldError, FieldHeader } from './fields';
-import { MultilineInput } from './MultilineInput';
+import { MultilineInput, TextAreaCard } from './MultilineInput';
 
 // One optional requirement: a multiline box with its own counter. The text is kept exactly as typed.
 function RequirementBox({ id, title, placeholder, value, onChange, problem, serverMessage, text }) {
@@ -14,13 +14,13 @@ function RequirementBox({ id, title, placeholder, value, onChange, problem, serv
   return (
     <Anchor id={id}>
       <FieldHeader title={title} hint={`${codePointLength(value)}/${TEXT_MAX}`} />
-      <View className="min-h-[88px] flex-row gap-2.5 rounded-2xl border-[1.5px] border-field bg-white p-3.5">
+      <TextAreaCard>
         <View className="pt-0.5"><Activity size={18} color="#97A4B8" strokeWidth={2} /></View>
         <MultilineInput
           multiline textAlignVertical="top" value={value} onChangeText={onChange} accessibilityLabel={title} placeholder={placeholder} placeholderTextColor="#97A4B8"
           className="min-h-[64px] flex-1 p-0 font-inter text-[14px] leading-[21px] text-ink"
         />
-      </View>
+      </TextAreaCard>
       <FieldError>{error}</FieldError>
     </Anchor>
   );

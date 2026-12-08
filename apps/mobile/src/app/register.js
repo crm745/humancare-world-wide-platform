@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Image, View } from 'react-native';
 import { router } from 'expo-router';
 import { useApp } from '../state/AppContext';
@@ -34,6 +34,9 @@ export default function Register() {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
+  // Set synchronously on the first tap: `busy` only disables the button after the next render, so a quick
+  // double tap could otherwise send two sign-ups (and use up two of the server's sign-up attempts).
+  const sending = useRef(false);
   const [attempted, setAttempted] = useState(false);
   // The one consent: the Terms and Conditions and the Privacy Policy. Required.
   const [agreed, setAgreed] = useState(false);
@@ -46,11 +49,13 @@ export default function Register() {
   // Creates the account (unverified, password hashed server-side) and texts an OTP;
   // register-otp.js verifies it with the ticket and signs straight in.
   const submit = async () => {
+    if (sending.current) return;
     if (!ready) {
       setAttempted(true);
       toast(t('register_fill_all'));
       return;
     }
+    sending.current = true;
     setBusy(true);
     try {
       // The backend saves these as proof of consent and refuses sign-up without the two required ones.
@@ -66,6 +71,7 @@ export default function Register() {
     } catch (err) {
       toast(errorText(err, t));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
