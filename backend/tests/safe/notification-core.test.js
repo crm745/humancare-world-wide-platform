@@ -63,6 +63,7 @@ jest.mock('../../src/db/prisma', () => {
   return { prisma: main };
 });
 
+const { stripComments } = require('./helpers/strip-comments');
 const { prisma } = require('../../src/db/prisma');
 const core = require('../../src/modules/notifications/notification-core');
 const { createPatientNotification, NotificationCoreError } = core;
@@ -455,8 +456,7 @@ describe('no delivery and no push', () => {
   });
 
   test('the module requires only the Prisma client and the catalogue (no push service)', () => {
-    const src = require('fs').readFileSync(require.resolve('../../src/modules/notifications/notification-core.js'), 'utf8')
-      .split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+    const src = stripComments(require('fs').readFileSync(require.resolve('../../src/modules/notifications/notification-core.js'), 'utf8'));
     expect([...src.matchAll(/require\(([^)]+)\)/g)].map((m) => m[1]).sort()).toEqual(["'../../db/prisma'", "'./notification-catalogue'"]);
     expect(src).not.toMatch(/sendExpoPush|expo-push|fetch\(|notificationDelivery|notificationDeviceDelivery/i);
   });

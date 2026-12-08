@@ -63,6 +63,8 @@ describe('a new Commercial request', () => {
     expect(counts()).toEqual({ serviceRequest: 1, case: 1, caseStageEvent: 1, bitrixDealLink: 1, integrationOutbox: 1 });
     const [newCase] = db.rows.case;
     expect(newCase.serviceRequestId).toBe(request.id);
+    expect(newCase.referenceNumber).toBe(request.referenceNumber); // the REQ- copy: no Case numbering base is involved
+    expect(newCase.referenceNumber).toMatch(/^REQ-\d+$/);
     expect(db.rows.bitrixDealLink[0]).toMatchObject({ caseId: newCase.id, syncStatus: 'pending', profile: 'actual' });
     expect(db.rows.bitrixDealLink[0]).not.toHaveProperty('bitrixDealId');
     expect(db.rows.integrationOutbox[0]).toMatchObject({

@@ -22,7 +22,7 @@ process.env.CLAMAV_TIMEOUT_MS = '1500';
 
 // ---- an in-memory stand-in for the Prisma client ----------------------------------------------
 function makeFakePrisma() {
-  const db = { docs: [], events: [], requests: [], cases: [], caseDocs: [], nextDoc: 100, nextEvent: 1 };
+  const db = { docs: [], events: [], requests: [], cases: [], caseDocs: [], dealLinks: [], outbox: [], audit: [], nextDoc: 100, nextEvent: 1 };
   const clone = (row) => (row ? { ...row } : row);
   const sameValue = (a, b) => (a instanceof Date || b instanceof Date ? (a == null ? b == null : b != null && +a === +b) : a === b);
   const matches = (row, where = {}) => Object.entries(where).every(([key, want]) => {
@@ -66,7 +66,19 @@ function makeFakePrisma() {
   };
   const tx = {
     requestDocument,
-    requestEvent: { create: async ({ data }) => { db.events.push({ id: db.nextEvent++, ...data }); return data; } },
+    requestEvent: {
+      create: async ({ data }) => { db.events.push({ id: db.nextEvent++, ...data }); return data; },
+      findMany: async ({ where }) => db.events.filter((e) => matches(e, where)).map(clone),
+    },
+    auditLog: { create: async ({ data }) => { db.audit.push(data); return data; } },
+    bitrixDealLink: {
+      findUnique: async ({ where }) => clone(db.dealLinks.find((l) => matches(l, where))),
+      create: async ({ data }) => { db.dealLinks.push(data); return clone(data); },
+    },
+    integrationOutbox: {
+      findUnique: async ({ where }) => clone(db.outbox.find((e) => matches(e, where))),
+      create: async ({ data }) => { db.outbox.push(data); return clone(data); },
+    },
     $queryRaw: async () => [],
     serviceRequest: {
       findUnique: async ({ where }) => clone(db.requests.find((r) => r.id === where.id)),
@@ -93,6 +105,8 @@ const files = require('../../src/modules/request-review/request-review.files');
 const scanJob = require('../../src/jobs/scan-request-documents.job');
 const clamav = require('../../src/integrations/clamav/clamav');
 const { startFakeClamd, unusedPort } = require('../helpers/fake-clamd');
+const { validPdf } = require('../safe/document-fixtures');
+const { PRODUCTION_DATA } = require('../safe/helpers/private-charter');
 
 const db = fake.db;
 const sha = (content) => crypto.createHash('sha256').update(content).digest('hex');
@@ -116,7 +130,10 @@ function addDoc(over = {}, { content = PDF, write = true } = {}) {
 }
 const row = (id) => db.docs.find((d) => d.id === id);
 const eventsOf = (id) => db.events.filter((e) => e.documentId === id).map((e) => e.action);
-const reset = () => { db.docs.length = 0; db.events.length = 0; db.queries.length = 0; db.cases.length = 0; db.caseDocs.length = 0; db.requests.length = 0; };
+const reset = () => {
+  for (const table of [db.docs, db.events, db.queries, db.cases, db.caseDocs, db.requests, db.dealLinks, db.outbox, db.audit]) table.length = 0;
+  clamav.resetReadyCache(); // a readiness answer is cached per host and port: no test inherits one from an earlier fake scanner
+};
 const clean = async () => ({ status: 'clean' });
 // A clock two hours ahead: every retry delay (60 minutes at most) is over by then.
 const later = () => Date.now() + 2 * 60 * 60 * 1000;
@@ -175,10 +192,11 @@ test('replacing a failed document keeps its history, and only the new version is
   db.requests.push({ id: 1, userId: 7, reviewStatus: 'in_review', submittedAt: new Date() });
   const failed = addDoc({ scanStatus: 'failed', scanDetail: 'the stored file is missing' }, { write: false });
   const upload = path.join(UPLOADS, `replacement-${counter}.pdf`);
-  fs.writeFileSync(upload, PDF);
+  const bytes = await validPdf(); // an upload is checked for a real PDF structure
+  fs.writeFileSync(upload, bytes);
   const stored = await review.addPatientDocument({
     userId: 7, requestId: 1, replacesDocumentId: failed.id,
-    file: { path: upload, originalname: 'replacement.pdf', filename: path.basename(upload), size: Buffer.byteLength(PDF), mimetype: 'application/pdf' },
+    file: { path: upload, originalname: 'replacement.pdf', filename: path.basename(upload), size: bytes.length, mimetype: 'application/pdf' },
   });
   assert.equal(stored.replacesId, failed.id);
   assert.ok(row(failed.id).supersededAt, 'the failed original is marked replaced');
@@ -243,14 +261,25 @@ test('a file that vanishes during the scan is permanent; one that cannot be read
   addDoc({ scanStatus: 'clean' }); // the storage is intact
   const vanished = addDoc({});
   const scanner = async (file) => { fs.rmSync(file); const err = new Error('gone'); err.code = 'ENOENT'; throw err; };
-  const directory = addDoc({}, { write: false });
-  fs.mkdirSync(path.join(UPLOADS, directory.storageKey)); // reading a directory is a read error, not a missing file
+  const unreadable = addDoc({});
+  const blocked = path.join(UPLOADS, unreadable.storageKey);
+  const realStat = fs.promises.stat;
   await logsOf(async () => {
     assert.equal((await review.scanRequestDocument(vanished.id, { scanner })).scanStatus, 'failed');
-    assert.equal((await review.scanRequestDocument(directory.id, { scanner: clean })).scanStatus, 'error');
+    // The file is there but may not be read: simulated, because file permissions behave differently per operating system.
+    fs.promises.stat = async (file, ...rest) => {
+      if (file === blocked) throw Object.assign(new Error(`EACCES: simulated, ${blocked}`), { code: 'EACCES' });
+      return realStat(file, ...rest);
+    };
+    try {
+      assert.equal((await review.scanRequestDocument(unreadable.id, { scanner: clean })).scanStatus, 'error');
+    } finally {
+      fs.promises.stat = realStat;
+    }
   });
-  assert.match(row(directory.id).scanDetail, /^the scan could not be completed \(E[A-Z]+\)$/);
-  assert.ok(!row(directory.id).scanDetail.includes(UPLOADS), 'no file-system path in the detail an Admin sees');
+  assert.equal(row(unreadable.id).scanDetail, 'the stored object could not be read (download_failed)');
+  assert.equal(row(unreadable.id).scanAttempts, 0, 'a storage problem uses up no attempt');
+  assert.ok(!row(unreadable.id).scanDetail.includes(UPLOADS), 'no file-system path in the detail an Admin sees');
 });
 
 // ---- 2b. storage problems are not lost documents --------------------------------------------
@@ -380,22 +409,31 @@ test('a scanner that is down stays retryable: error, one event, one warning, hea
   assert.deepEqual(eventsOf(doc.id), ['scan_error', 'scan_clean']);
 });
 
-test('the real ClamAV client: refused connection, timeout, garbage and a dropped connection are all transient', async () => {
+test('the real ClamAV client: a scanner that is not ready claims nothing, and a bad answer to a scan is transient', async () => {
   reset();
   const clamd = await startFakeClamd('ok');
   const previous = process.env.CLAMAV_PORT;
   try {
     process.env.CLAMAV_PORT = String(await unusedPort()); // nothing listens: connection refused
     const refused = addDoc({});
-    await logsOf(async () => assert.equal((await review.scanRequestDocument(refused.id)).scanStatus, 'error'));
-    assert.match(row(refused.id).scanDetail, /cannot reach the scanner/);
+    const untouched = (doc, mode) => assert.deepEqual([row(doc.id).scanStatus, row(doc.id).scanAttempts, eventsOf(doc.id)], ['pending', 0, []], mode);
+    await review.scanRequestDocument(refused.id);
+    untouched(refused, 'refused');
 
     process.env.CLAMAV_PORT = String(clamd.port);
-    for (const mode of ['hang', 'garbage', 'close', 'wrongok']) {
+    for (const mode of ['hang', 'garbage', 'close']) {
       clamd.setMode(mode);
       const doc = addDoc({});
-      await logsOf(async () => assert.equal((await review.scanRequestDocument(doc.id)).scanStatus, 'error', mode));
+      await review.scanRequestDocument(doc.id);
+      untouched(doc, mode);
+      // The same fault in answer to the scan itself (the scanner went away after the readiness check).
+      const verdict = await clamav.scanFile(path.join(UPLOADS, doc.storageKey), { timeoutMs: 400 });
+      assert.deepEqual([verdict.status, verdict.permanent], ['error', undefined], mode);
     }
+    clamd.setMode('wrongok'); // ready, but its answer to a scan is not a clean verdict
+    const wrong = addDoc({});
+    await logsOf(async () => assert.equal((await review.scanRequestDocument(wrong.id)).scanStatus, 'error', 'wrongok'));
+    assert.equal(row(wrong.id).scanAttempts, 1);
     clamd.setMode('ok');
     await logsOf(async () => assert.equal((await review.sweepPendingScans({ clock: later })).scanned, 5)); // everything heals once the scanner answers
     assert.ok(db.docs.every((d) => d.scanStatus === 'clean'));
@@ -428,23 +466,30 @@ test('an infected file is quarantined, and nobody can download or review it', as
   await assertNotOpenable(doc);
 });
 
-test('an infected object in object storage is retained in place (never deleted, moved or copied) and stays blocked', async () => {
+// Scans one infected document held in object storage. Both buckets are in memory and nothing leaves the process; `quarantineBucket`
+// null means none is configured. Resolves what happened to each bucket.
+async function scanInfectedObject({ quarantineBucket }) {
   reset();
   db.requests.push({ id: 1, userId: 7, reviewStatus: 'in_review' });
   const key = 'requests/1/obj-infected.pdf';
   const doc = addDoc({ storageKey: key }, { write: false });
+  const objects = new Map([[key, Buffer.from(PDF)]]);
   const calls = [];
-  const objectAdapter = { // in-memory stand-in for S3: no pathOf, so the object-storage branch is taken; nothing leaves the process
+  const objectAdapter = { // stand-in for S3: no pathOf, so the object-storage branch is taken
     provider: 's3',
-    download: async () => ({ stream: require('stream').Readable.from([Buffer.from(PDF)]), size: Buffer.byteLength(PDF) }),
-    getMetadata: async () => ({ size: Buffer.byteLength(PDF) }),
-    exists: async () => true,
-    delete: async (k) => { calls.push(['delete', k]); },
+    download: async (k) => ({ stream: require('stream').Readable.from([objects.get(k)]), size: objects.get(k).length }),
+    getMetadata: async (k) => (objects.has(k) ? { size: objects.get(k).length } : null),
+    exists: async (k) => objects.has(k),
+    delete: async (k) => { calls.push(['delete', k]); objects.delete(k); },
     upload: async (k) => { calls.push(['upload', k]); },
     copy: async (k) => { calls.push(['copy', k]); },
   };
   const storage = require('../../src/storage');
+  const quarantine = require('../../src/storage/quarantine');
+  const configured = process.env.AWS_S3_QUARANTINE_BUCKET;
+  delete process.env.AWS_S3_QUARANTINE_BUCKET; // no test here may reach a real bucket
   storage.setStorageForTests(objectAdapter);
+  quarantine.setQuarantineForTests(quarantineBucket);
   try {
     const scanner = async () => ({ status: 'infected', signature: 'Eicar-Test-Signature' });
     let result;
@@ -453,15 +498,45 @@ test('an infected object in object storage is retained in place (never deleted, 
     assert.equal(result.scanStatus, 'infected');
     assert.equal(row(doc.id).scanDetail, 'Eicar-Test-Signature', 'the verdict is preserved');
     assert.deepEqual(eventsOf(doc.id), ['scan_infected'], 'the audit event is preserved');
-    assert.deepEqual(calls, [], 'the object was not deleted, moved or copied');
-    assert.equal(row(doc.id).storageKey, key, 'the record still points at the same object');
-    assert.equal(logs.error.length, 0);
-    assert.equal(logs.warn.length, 1);
-    assert.match(logs.warn[0], new RegExp(`document ${doc.id} \\(request 1\\) is INFECTED.*retained in place`));
+    assert.equal(row(doc.id).storageKey, key, 'the record keeps naming the object it was uploaded as');
     await assertNotOpenable(doc);
+    return { doc, key, objects, calls, logs };
   } finally {
+    quarantine.setQuarantineForTests(null);
     storage.setStorageForTests(null);
+    if (configured !== undefined) process.env.AWS_S3_QUARANTINE_BUCKET = configured;
   }
+}
+
+test('an infected object in object storage is copied to the quarantine bucket, then removed, and stays blocked', async () => {
+  const quarantined = [];
+  const quarantineBucket = {
+    upload: async (k, body) => {
+      const chunks = [];
+      for await (const chunk of body) chunks.push(chunk);
+      const bytes = Buffer.concat(chunks);
+      quarantined.push({ key: k, bytes });
+      return { key: k, sha256: sha(bytes) };
+    },
+  };
+  const { doc, key, objects, calls, logs } = await scanInfectedObject({ quarantineBucket });
+  assert.equal(quarantined.length, 1);
+  assert.match(quarantined[0].key, /^infected\/\d{4}\/\d{2}\/[a-f0-9]{32}$/);
+  assert.equal(quarantined[0].bytes.toString(), PDF, 'exactly the scanned bytes');
+  assert.deepEqual(calls, [['delete', key]], 'only the original is removed');
+  assert.equal(objects.has(key), false);
+  assert.equal(logs.error.length, 0);
+  assert.equal(logs.warn.length, 1);
+  assert.match(logs.warn[0], new RegExp(`document ${doc.id} \\(request 1\\) is INFECTED: quarantined as ${quarantined[0].key} and removed from document storage`));
+});
+
+test('with no quarantine bucket configured, an infected object is kept in place and stays blocked', async () => {
+  const { doc, key, objects, calls, logs } = await scanInfectedObject({ quarantineBucket: null });
+  assert.deepEqual(calls, [], 'the object was not deleted, moved or copied');
+  assert.equal(objects.has(key), true);
+  assert.equal(logs.warn.length, 0);
+  assert.equal(logs.error.length, 1);
+  assert.match(logs.error[0], new RegExp(`document ${doc.id} \\(request 1\\) is INFECTED but could NOT be quarantined \\(config_missing\\)\\. The original is kept`));
 });
 
 test('a quarantine move that fails is logged, keeps the infected verdict, and still blocks every use', async () => {
@@ -519,9 +594,18 @@ test('a failed or errored document in the request blocks approval, with an actio
   assert.match(blocker.message, /can never be scanned \(the stored file is missing\).*upload a replacement/);
 });
 
-test('approval ignores replaced documents of any scan state, and is refused by a current failed one', async () => {
+test('approval ignores replaced documents of any scan state, and is refused by a current failed one', async (t) => {
   reset();
-  const request = { id: 1, userId: 7, reviewStatus: 'in_review', patientName: 'Synthetic Patient', serviceType: 'Private Charter', origin: 'A', destination: 'B', referenceNumber: 'REQ-1' };
+  // The made-up production-data environment of the safe tests (no secret, an unreachable database): no test Run ID is needed there
+  // and Cases are numbered as in production. The whole environment is put back afterwards.
+  const saved = { ...process.env };
+  t.after(() => {
+    for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+    Object.assign(process.env, saved);
+  });
+  for (const name of ['NON_PRODUCTION_CASE_REFERENCE_BASE', 'BITRIX_PRIVATE_CHARTER_TEST_OWNER_IDS']) delete process.env[name];
+  Object.assign(process.env, PRODUCTION_DATA);
+  const request = { id: 1, userId: 7, reviewStatus: 'in_review', patientName: 'Synthetic Patient', serviceType: 'Private Charter', serviceKey: 'privatecharter', origin: 'A', destination: 'B', referenceNumber: 'REQ-1' };
   db.requests.push(request);
   const good = addDoc({ scanStatus: 'clean', reviewStatus: 'approved' });
   addDoc({ scanStatus: 'failed', supersededAt: new Date() }, { write: false });
@@ -531,6 +615,8 @@ test('approval ignores replaced documents of any scan state, and is refused by a
   const approved = await review.approveRequest({ requestId: 1, adminId: 9 });
   assert.equal(approved.alreadyApproved, false);
   assert.equal(db.cases.length, 1, 'the Case is created');
+  assert.equal(db.cases[0].referenceNumber, 'CASE-1001');
+  assert.deepEqual([db.dealLinks.length, db.outbox.length], [1, 1], 'one Deal link and one Deal creation event');
   assert.equal(db.caseDocs.length, 1, 'with only the current document');
   assert.equal(row(good.id).caseDocumentId, 1);
 
@@ -585,15 +671,22 @@ test('the job prints a changed picture at once and stays quiet while nothing cha
 test('no log line contains file contents, tokens or storage paths', async () => {
   reset();
   addDoc({ scanStatus: 'clean' });
-  const doc = addDoc({}, { content: FILE_MARKER });
-  const gone = addDoc({}, { write: false });
+  const doc = addDoc({ originalName: 'SECRET-PATIENT-NAME-report.pdf' }, { content: FILE_MARKER });
+  const gone = addDoc({ originalName: 'SECRET-PATIENT-NAME-scan.pdf' }, { write: false });
   const logs = await logsOf(async () => {
     await review.scanRequestDocument(doc.id, { scanner: async () => ({ status: 'infected', signature: 'Eicar-Test-Signature' }) });
-    await review.scanRequestDocument(gone.id);
+    // The health check is injected: without it this call returns early, logging nothing, wherever no ClamAV is running.
+    await review.scanRequestDocument(gone.id, { health: async () => true });
   });
+  // Both paths really ran, and the line the checks below are about was really written.
+  assert.deepEqual([row(doc.id).scanStatus, row(gone.id).scanStatus], ['infected', 'failed']);
+  assert.equal(logs.error.length, 1, 'the permanent failure is logged');
+  assert.match(logs.error[0], new RegExp(`document ${gone.id} \\(request 1\\) can never be scanned: the stored file is missing`));
+
   const text = [...logs.log, ...logs.warn, ...logs.error].join('\n');
   assert.ok(!text.includes(FILE_MARKER), 'no file content');
   assert.ok(!text.includes(UPLOADS), 'no upload path');
+  for (const secret of [doc.storageKey, gone.storageKey, doc.originalName, gone.originalName]) assert.ok(!text.includes(secret), 'no storage key or file name');
   assert.ok(!/Bearer |eyJ[A-Za-z0-9_-]{10,}/.test(text), 'no token');
 });
 

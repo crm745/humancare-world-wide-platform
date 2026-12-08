@@ -86,13 +86,8 @@ describe.each([[PC], [S], [W]])('confirm_no_deal for %s', (serviceKey) => {
     [{ status: 'something_new', dealIds: [] }],
     [{ status: 'NONE', dealIds: [] }],
     [{ dealIds: [] }],
-  ])('an inconclusive answer %j: Commercial refuses it, Private Charter proceeds as before', async (answer) => {
+  ])('an inconclusive answer %j is refused, for Private Charter as for Commercial', async (answer) => {
     api.findDealsByReference.mockResolvedValue(answer);
-    if (serviceKey === PC) {
-      expect(await recover()).toMatchObject({ status: 'pending', newEventId: 100 });
-      expect(created).toHaveLength(1);
-      return;
-    }
     expect(await code(recover())).toBe('409:lookup_not_conclusive');
     nothingWritten();
     expect(link.syncStatus).toBe('error');
@@ -123,6 +118,12 @@ describe.each([[PC], [S], [W]])('confirm_no_deal for %s', (serviceKey) => {
 
   test('adopt_deal still links a confirmed Deal and creates no event', async () => {
     api.findDealsByReference.mockResolvedValue({ status: 'single', dealIds: ['55'], stageId: 'NEW' });
+    if (serviceKey === PC) {
+      // Private Charter reads the full record and the Deal, and verifies identity.
+      prisma.case.findUnique.mockImplementation(async () => ({ ...kase }));
+      prisma.requestEvent = { findMany: jest.fn(async () => []) };
+      api.getDeal.mockResolvedValue({ status: 'ok', deal: { ID: '55', CATEGORY_ID: '0', [ACTUAL_FIELD.CASE_REFERENCE]: REF, [ACTUAL_FIELD.PATIENT_NAME]: 'Asha Rao', [ACTUAL_FIELD.CONTACT_NUMBER]: '+919812345678' } });
+    }
     expect(await recover({ mode: 'adopt_deal', reasonCode: 'deal_found_in_bitrix', dealId: '55' })).toMatchObject({ status: 'completed', bitrixDealId: '55' });
     expect(link).toMatchObject({ bitrixDealId: '55', categoryId: '0', profile: 'actual' });
     expect(created).toHaveLength(0);

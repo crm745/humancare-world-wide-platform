@@ -61,6 +61,7 @@ function setUp(key = S, { patientName = RUN_NAME, status = 'pending' } = {}) {
   const tx = { bitrixDealLink: { update: jest.fn(async ({ data }) => { Object.assign(link, data); }) }, auditLog: { create: jest.fn(async () => undefined) } };
   prisma = {
     $transaction: jest.fn(async (cb) => cb(tx)),
+    requestEvent: { findMany: jest.fn(async () => []) },
     case: { findUnique: jest.fn(async () => kase()) },
     serviceRequest: { count: jest.fn(async ({ where }) => [request, ...others].filter((r) => r.patientName === where.patientName).length) },
   };
@@ -89,7 +90,7 @@ async function fetchImpl(url, options) {
   const body = JSON.parse(options.body);
   const result = method === 'crm.deal.add' ? 9001 : method === 'crm.deal.get' ? bitrix.deal : bitrix.list;
   if (method === 'crm.deal.add') bitrix.added = body.fields;
-  return { status: 200, ok: true, text: async () => JSON.stringify({ result }) };
+  return { status: 200, ok: true, text: async () => JSON.stringify({ result, ...(method === 'crm.deal.list' && { total: result.length }) }) }; // a list says its total, as Bitrix24 does
 }
 const api = Object.fromEntries(['createDeal', 'findDealsByReference', 'getDeal'].map((name) => [name, (...args) => realApi[name](...args.slice(0, -1), { ...args[args.length - 1], fetchImpl })]));
 const run = (env = DEV) => runDealWorker({ prisma, store, api, env, log, workerId: 'w', reportFailures: async () => 0, gateway: createDispatcher() });
@@ -346,11 +347,12 @@ describe('records that are not guarded', () => {
     expect(link.bitrixDealId).toBe('9001');
   });
 
-  test('Private Charter is unchanged, whatever the name or run id', async () => {
+  test('the Commercial rules do not apply to Private Charter, whatever the name or run id: it is created after its own reference lookup', async () => {
     setUp(PC);
-    bitrix.list = listed('55');
-    await run({ ...DEV, BITRIX_COMMERCIAL_E2E_RUN_ID: undefined, BITRIX_PRIVATE_CHARTER_DEAL_ENABLED: 'true', PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true' });
-    expect(sent).toEqual(['crm.deal.add']);
+    const { BINDING_ENV, bindingEvents } = require('./helpers/private-charter');
+    prisma.requestEvent.findMany.mockImplementation(async () => bindingEvents((await prisma.case.findUnique()).serviceRequest));
+    await run({ ...DEV, ...BINDING_ENV, BITRIX_COMMERCIAL_E2E_RUN_ID: undefined, BITRIX_PRIVATE_CHARTER_DEAL_ENABLED: 'true', PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true' });
+    expect(sent).toEqual(['crm.deal.list', 'crm.deal.add', 'crm.deal.get']); // the last is the read-back
     expect(prisma.serviceRequest.count).not.toHaveBeenCalled();
   });
 });

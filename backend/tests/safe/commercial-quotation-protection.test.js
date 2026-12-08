@@ -1,7 +1,7 @@
 /* global describe, test, expect, jest, beforeAll, beforeEach, afterEach, afterAll */
 // A COMMERCIAL Case with an accepted quotation or an invoice takes no further publication and no new version. Through the REAL application over HTTP, so what
 // is shown is that no Admin request gets past it (the Admin Portal only calls these routes). In-memory database, real files in a temp folder, no network:
-// the protection refuses before Bitrix would be read. Private Charter is shown to be unchanged.
+// the protection refuses before Bitrix would be read. Private Charter has its own protection (private-charter-publication.test.js).
 jest.mock('../../src/db/prisma', () => ({ prisma: require('./quotation-route-kit').db }));
 jest.mock('../../src/middleware/upload.middleware', () => {
   const pass = () => (_req, _res, next) => next();
@@ -13,7 +13,7 @@ jest.mock('../../src/modules/bitrix/bitrix-deal.api', () => ({ ...jest.requireAc
 const os = require('os');
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
-const { world, db, reset, kit } = require('./quotation-route-kit');
+const { world, db, reset, kit, stubLinkedDeal } = require('./quotation-route-kit');
 const { createLocalStorage } = require('../../src/modules/bitrix/quotation-storage');
 const bitrixDealApi = require('../../src/modules/bitrix/bitrix-deal.api');
 const { app } = require('../../src/app');
@@ -134,17 +134,21 @@ describe('a Commercial Case with an invoice (and no accepted quotation)', () => 
   });
 });
 
-describe('Private Charter is unchanged', () => {
-  beforeEach(() => { db.case.findFirst.mockImplementation(originalLookup); setCase('privatecharter'); });
+describe('Private Charter is protected too', () => {
+  beforeEach(() => { db.case.findFirst.mockImplementation(originalLookup); setCase('privatecharter'); stubLinkedDeal(); });
 
-  test('a person may still replace an accepted version, and an invoice blocks neither publication nor a new version', async () => {
+  test('over HTTP: neither a replacement nor a new version, with a message the Admin can act on, and Bitrix is not read', async () => {
     const first = await accepted();
     invoice(first.id);
     const next = await version(2, { status: 'confirmed' });
-    expect((await list())[0].actions.canPublish).toBe(true);
-    expect((await post(`/admin/quotations/${next.id}/publish`, ADMIN, { revision: 3 })).status).toBe(201);
-    expect(row(first.id)).toMatchObject({ status: 'accepted', supersededById: next.id, liveSlot: null });
-    const rejected = await version(3, { status: 'rejected' });
-    expect((await post(`/admin/quotations/${rejected.id}/new-version`, ADMIN, { revision: 3 })).status).toBeLessThan(300);
+    expect((await list())[0].actions.canPublish).toBe(false);
+    const res = await post(`/admin/quotations/${next.id}/publish`, ADMIN, { revision: 3 });
+    expect([res.status, res.body.code]).toEqual([409, 'case_has_invoice']);
+    expect(res.body.error).toMatch(/cannot be replaced.*contact Finance/);
+    expect(row(first.id)).toMatchObject({ status: 'accepted', liveSlot: 1 });
+    const again = await post(`/admin/quotations/${first.id}/new-version`, ADMIN, { revision: 3 });
+    expect([again.status, again.body.code]).toEqual([409, 'case_has_invoice']);
+    expect(world.notifications).toEqual([]);
+    expect(bitrixDealApi.getDeal).not.toHaveBeenCalled();
   });
 });

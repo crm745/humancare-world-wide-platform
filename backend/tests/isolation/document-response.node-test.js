@@ -7,6 +7,8 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { SAFE_DOCUMENT_SELECT, toSafeDocument } = require('../../src/modules/documents/document-response');
+const { keyFromStoredReference } = require('../../src/storage/keys');
+const { createLocalAdapter } = require('../../src/storage/local.adapter');
 
 const row = {
   id: 7, caseId: 3, type: 'Medical Report', name: 'report.pdf', fileUrl: '/uploads/1699-secret-key.pdf', fileSizeBytes: 2048, uploadedAt: new Date('2026-11-02T09:00:00Z'),
@@ -43,14 +45,26 @@ test('the Case and patient-request queries select safe document fields only', ()
   const src = (file) => fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'modules', file), 'utf8');
   assert.match(src('cases/cases.service.js'), /documents: \{ select: SAFE_DOCUMENT_SELECT \}/);
   assert.doesNotMatch(src('cases/cases.service.js'), /documents: true\s*[,}]/);
-  assert.match(src('requests/requests.service.js'), /documents: \{ select: SAFE_DOCUMENT_SELECT \}/);
+  // The patient's own request adds exactly one column to the safe list: the app's upload id. The whole selection is matched, so no other can slip in.
+  assert.match(src('requests/requests.service.js'), /documents: \{ select: \{ \.\.\.SAFE_DOCUMENT_SELECT, clientUploadId: true \} \}/);
   assert.doesNotMatch(src('requests/requests.service.js'), /documents: true\s*[,}]/);
-  assert.match(src('requests/requests.service.js'), /select: \{ \.\.\.SAFE_DOCUMENT_SELECT/);
+  // The patient's document list: the safe fields and the Case reference, nothing else.
+  assert.match(src('requests/requests.service.js'), /select: \{ \.\.\.SAFE_DOCUMENT_SELECT, case: \{ select: \{ referenceNumber: true \} \} \}/);
 });
 
 test('the download code still reads fileUrl internally', () => {
   const src = (file) => fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'modules', file), 'utf8');
-  assert.match(src('documents/documents.controller.js'), /path\.basename\(document\.fileUrl\)/);
+  assert.match(src('documents/documents.controller.js'), /const key = keyFromStoredReference\(document\.fileUrl\);/);
+  assert.match(src('documents/documents.controller.js'), /sendStoredFile\(res, \{ key, filename: document\.name \}\)/);
   assert.match(src('documents/documents.controller.js'), /findWorkflowSource\(document\.fileUrl\)/);
-  assert.match(src('bitrix/bitrix.service.js'), /document\.fileUrl/);
+  assert.match(src('bitrix/bitrix.service.js'), /keyFromStoredReference\(document\.fileUrl\)/);
+});
+
+test('a stored reference becomes a storage key, and one that points outside the storage folder is refused', () => {
+  assert.equal(keyFromStoredReference(row.fileUrl), '1699-secret-key.pdf'); // stored before object storage
+  assert.equal(keyFromStoredReference('case-documents/2026/11/abc.pdf'), 'case-documents/2026/11/abc.pdf');
+  const storage = createLocalAdapter({ root: path.join(__dirname, 'never-created') }); // pathOf only checks and joins: nothing is read or made
+  for (const reference of ['/uploads/../.env', '/uploads//etc/passwd', '../.env', '/etc/passwd', '/uploads/..\\.env']) {
+    assert.throws(() => storage.pathOf(keyFromStoredReference(reference)), { code: 'key_invalid' }, reference);
+  }
 });

@@ -43,6 +43,9 @@ try {
   console.error(err.message);
   process.exit(1);
 }
+// A wrong Case reference numbering refuses new CASE- Cases (common/safety/case-reference.js): alerted at start, never fatal, so everything else keeps running.
+const { problem: numberingProblem } = require('./common/safety/case-reference').caseNumbering(process.env);
+if (numberingProblem) console.error(`[ALERT] Case creation is refused until the Case reference numbering is fixed: ${numberingProblem}`);
 // A bad Commercial Deal switch only disables that service: alerted, never fatal.
 require('./modules/bitrix/deal-services').reportCommercialDealConfiguration();
 

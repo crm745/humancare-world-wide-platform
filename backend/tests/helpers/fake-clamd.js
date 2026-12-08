@@ -10,6 +10,12 @@
 //   close    drops the connection without an answer
 const net = require('net');
 
+// clamd's own format, in local time: "ClamAV 1.5.4/28179/Tue Nov 10 06:26:51 2026".
+function versionLine(now = new Date()) {
+  const [weekday, month, day, year, time] = now.toString().split(' ');
+  return `ClamAV 1.5.4/28179/${weekday} ${month} ${day} ${time} ${year}`;
+}
+
 function startFakeClamd(mode = 'ok') {
   const state = { mode, scans: 0, contents: [] };
   const server = net.createServer((socket) => {
@@ -27,6 +33,12 @@ function startFakeClamd(mode = 'ok') {
           if (state.mode === 'hang' || state.mode === 'drip') return; // never answers
           if (state.mode === 'close') { socket.destroy(); return; }
           socket.end(state.mode === 'garbage' ? 'UNKNOWN COMMAND ERROR\0' : 'PONG\0');
+          return;
+        }
+        if (command === 'zVERSION') { // the readiness check: a version line whose signatures are dated now
+          if (state.mode === 'hang' || state.mode === 'drip') return; // never answers
+          if (state.mode === 'close') { socket.destroy(); return; }
+          socket.end(state.mode === 'garbage' ? 'UNKNOWN COMMAND ERROR\0' : `${versionLine()}\0`);
           return;
         }
         if (command !== 'zINSTREAM') { socket.end('UNKNOWN COMMAND ERROR\0'); return; }

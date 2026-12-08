@@ -52,6 +52,7 @@ const { activeProfileName } = require('../bitrix/bitrix-profiles');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { REQUEST_STATUS, SCAN, REVIEW, ACTION } = require('./request-review.config');
 const { detectFileType } = require('../documents/file-type');
+const { requireRunBinding } = require('../bitrix/private-charter-identity');
 const { E2E_NAME_PREFIX, FIELDS: E2E_FIXTURE_FIELDS } = require('./e2e-document-verification');
 
 const SYNTHETIC_NAME_PREFIX = 'ZZ-SYNTHETIC';
@@ -258,6 +259,9 @@ function createAutoApproval(deps = {}) {
       const verdict = evaluate({ ...loaded, env, config }, { approvalBlockers });
       if (!verdict.ok) return { outcome: 'held', code: verdict.code };
       if (verdict.e2e && !(await confirmDatabase(prisma))) return { outcome: 'held', code: 'database_not_identified' };
+      // Checked here so that nothing (not even a document review) is written for a request approveRequest would refuse.
+      const run = await requireRunBinding(prisma, loaded.request, env);
+      if (run.status === 'invalid') return { outcome: 'held', code: run.code };
       // The cheap rules passed; now the stored bytes themselves. Any file that cannot be read or verified holds the whole request for a person.
       // For the designated E2E identity ONLY, the content itself is then checked: each document must be this patient's fictional fixture. The result of
       // the verifier is kept; contentVerified below is derived from those results and nowhere else.
@@ -310,12 +314,23 @@ function createAutoApproval(deps = {}) {
     try {
       const config = autoApprovalConfig(env);
       if (!config.enabled) return { processed: 0, results: [] };
-      const candidates = await getPrisma().serviceRequest.findMany({
-        where: { serviceKey: PRIVATE_CHARTER_KEY, reviewStatus: REQUEST_STATUS.IN_REVIEW, createdAt: { gte: config.from }, bitrixLeadId: null, case: { is: null } },
-        select: { id: true }, orderBy: { id: 'asc' }, take: limit,
-      });
+      const prisma = getPrisma();
+      const where = { serviceKey: PRIVATE_CHARTER_KEY, reviewStatus: REQUEST_STATUS.IN_REVIEW, createdAt: { gte: config.from }, bitrixLeadId: null, case: { is: null } };
       const results = [];
-      for (const { id } of candidates) results.push({ requestId: id, ...(await processRequest(id)) });
+      // A request held for its Run ID binding takes none of the `limit` places: the pass reads on past it.
+      for (let after = 0; results.length < limit;) {
+        const page = await prisma.serviceRequest.findMany({
+          where: { ...where, ...(after && { id: { gt: after } }) },
+          select: { id: true, userId: true, referenceNumber: true }, orderBy: { id: 'asc' }, take: limit,
+        });
+        for (const candidate of page) {
+          if (results.length >= limit) break;
+          if ((await requireRunBinding(prisma, candidate, env)).status === 'invalid') continue;
+          results.push({ requestId: candidate.id, ...(await processRequest(candidate.id)) });
+        }
+        if (page.length < limit) break;
+        after = page[page.length - 1].id;
+      }
       return { processed: results.length, results };
     } catch {
       return { processed: 0, results: [] };

@@ -1,12 +1,24 @@
 // The live Bitrix24 check of a quotation version before it reaches a patient. ONE definition, used by the automatic publication sweep
-// (quotation-auto-publish.service.js) and by a person's publication of a Commercial quotation (quotations.service.js). Read only: one crm.deal.get.
+// (quotation-auto-publish.service.js) and by a person's publication of a Commercial quotation (quotations.service.js). Read only: crm.deal.get.
+// Private Charter also needs the Deal's whole identity (private-charter-identity.js), and its live file is downloaded and its checksum compared, both
+// automatically (checkForAutomation) and for a person's publication (checkPrivateCharterDealNow). Nothing here writes to Bitrix24 or changes a quotation;
+// the one write is a queued synchronization when the live file's bytes are found to differ.
 const { isReviewStatus } = require('../../common/constants/deal-review.constants');
-const { linkProfileProblem, dealProblem } = require('../bitrix/bitrix-profile-runtime');
+const { linkProfileProblem, dealProblem, isClosedStage } = require('../bitrix/bitrix-profile-runtime');
 const { serviceValueProblem } = require('../bitrix/deal-document-safeguards');
-const { quotationFieldsForProfile, readQuotationSignature, sameAsHead, NO_FILE } = require('../bitrix/quotation-outbox');
+const { privateCharterReadProblem } = require('../bitrix/private-charter-identity');
+const { quotationFieldsForProfile, readQuotationSignature, sameAsHead, NO_FILE, enqueueQuotationContentCheck } = require('../bitrix/quotation-outbox');
+const { isQuotationSyncActive } = require('../bitrix/bitrix-config');
 const { resolveProfile, PROFILE_ACTUAL } = require('../bitrix/bitrix-profiles');
 const bitrixDealApi = require('../bitrix/bitrix-deal.api');
 const { REQUIRED_STAGE_ID } = require('./quotation-auto-publish.config');
+
+// Private Charter: the Deal of the version must be the Case's linked Deal and carry this request's identity. Resolves a short code or null.
+async function privateCharterProblem({ prisma, env }, profile, q, deal) {
+  const caseRecord = await prisma.case.findUnique({ where: { id: q.caseId }, include: { serviceRequest: true } });
+  const identity = caseRecord && await privateCharterReadProblem({ prisma, env, profile, caseRecord, dealId: q.bitrixDealId, deal });
+  return caseRecord && !identity ? null : 'deal_identity_mismatch';
+}
 
 // The Deal must be this Case's Deal, in the stage "Quoted", still holding exactly this file, amount and currency (and, Commercial, the travel type's own
 // Required Service). Resolves { problem } (a short code) or { facts } (what was verified, for the audit trail).
@@ -14,12 +26,18 @@ async function checkDeal({ prisma, api, env }, profile, q, { caseRecord, service
   const fields = quotationFieldsForProfile(profile);
   const link = await prisma.bitrixDealLink.findUnique({ where: { caseId: q.caseId } });
   if (!link || !link.bitrixDealId || link.bitrixDealId !== q.bitrixDealId) return { problem: 'deal_not_linked' };
-  if (commercial && isReviewStatus(link.syncStatus)) return { problem: 'case_under_review' };
+  if (isReviewStatus(link.syncStatus)) return { problem: 'case_under_review' };
+  // Private Charter: a link left in "error" (a Deal that could not be verified) is unresolved, so a person looks first.
+  if (!commercial && link.syncStatus === 'error') return { problem: 'deal_link_unresolved' };
   if (linkProfileProblem(link, profile)) return { problem: 'deal_profile_mismatch' };
   const read = await api.getDeal(q.bitrixDealId, { env, ...(commercial && { serviceKey, capability: 'quotation' }) });
   if (read.status !== 'ok') return { problem: 'bitrix_unavailable' };
   if (dealProblem(profile, read.deal, q.bitrixDealId, caseRecord.referenceNumber)) return { problem: 'deal_mismatch' };
   if (commercial && serviceValueProblem(serviceKey, read.deal)) return { problem: 'travel_type_mismatch' };
+  if (!commercial) {
+    const identity = await privateCharterProblem({ prisma, env }, profile, q, read.deal);
+    if (identity) return { problem: identity };
+  }
   if (read.deal.STAGE_ID !== REQUIRED_STAGE_ID) return { problem: 'stage_not_quoted' };
   const signature = readQuotationSignature(read.deal, fields);
   if (signature.fileId === NO_FILE || signature.fileId === 'invalid' || !sameAsHead(signature, q)) return { problem: 'bitrix_content_differs' };
@@ -38,4 +56,75 @@ async function checkCommercialDealNow({ prisma, api, env }, q, caseRecord) {
   }
 }
 
-module.exports = { checkDeal, checkCommercialDealNow };
+// The test pipeline has no "Quoted" stage: only its two stages before the service starts may take a quotation.
+const TEST_QUOTABLE_STAGES = new Set(['C38:NEW', 'C38:PREPAYMENT_INVOIC']);
+function privateCharterStageProblem(profile, stageId) {
+  if (isClosedStage(profile, stageId)) return 'deal_closed'; // won or lost
+  if (profile.name === PROFILE_ACTUAL) return stageId === REQUIRED_STAGE_ID ? null : 'stage_not_quoted';
+  return TEST_QUOTABLE_STAGES.has(stageId) ? null : 'stage_not_eligible';
+}
+
+// One read of the live Deal: identity, stage, file id, amount and currency. Resolves { problem } or { fileId }.
+// The link is checked first, with the same refusals as checkDeal: an unlinked or unresolved Case causes no call to Bitrix24.
+async function readPrivateCharterDeal({ prisma, api, env }, profile, fields, q) {
+  const link = await prisma.bitrixDealLink.findUnique({ where: { caseId: q.caseId } });
+  if (!link || !link.bitrixDealId || link.bitrixDealId !== q.bitrixDealId) return { problem: 'deal_not_linked' };
+  if (isReviewStatus(link.syncStatus)) return { problem: 'case_under_review' };
+  if (link.syncStatus === 'error') return { problem: 'deal_link_unresolved' };
+  if (linkProfileProblem(link, profile)) return { problem: 'deal_profile_mismatch' };
+  const read = await api.getDeal(q.bitrixDealId, { env });
+  if (read.status !== 'ok') return { problem: 'bitrix_unavailable' };
+  const problem = (await privateCharterProblem({ prisma, env }, profile, q, read.deal)) || privateCharterStageProblem(profile, read.deal.STAGE_ID);
+  if (problem) return { problem };
+  const signature = readQuotationSignature(read.deal, fields);
+  if (signature.fileId === NO_FILE || signature.fileId === 'invalid' || !sameAsHead(signature, q)) return { problem: 'bitrix_content_differs' };
+  return { fileId: signature.fileId };
+}
+
+// The BYTES of the Deal's live file against this version's checksum (a file id alone proves nothing about the content). null, or:
+//   bitrix_content_differs   the file field no longer names this file
+//   bitrix_file_changed      the file was downloaded and its content is not the synchronized one; a synchronization of it is queued
+//   bitrix_file_unverified   the field or the file could not be read (or that synchronization could not be queued), so nothing is settled
+async function liveFileProblem({ prisma, api, env }, profile, fields, q, fileId) {
+  try {
+    const field = await api.getDealFileField(q.bitrixDealId, fields.FILE, { env });
+    if (field.status !== 'ok') return 'bitrix_file_unverified';
+    if (!field.file || field.file.id !== fileId) return 'bitrix_content_differs';
+    const download = await api.downloadBitrixFile(field.file, { env });
+    if (download.sha256 === q.sha256) return null;
+    if (isQuotationSyncActive(env)) await enqueueQuotationContentCheck(prisma, q, profile, download.sha256);
+    return 'bitrix_file_changed';
+  } catch {
+    return 'bitrix_file_unverified';
+  }
+}
+
+// What the sweep verifies, before confirming and again before publishing. Commercial: checkDeal. Private Charter: checkDeal, the live file's content, then
+// checkDeal once more, so a change made while the file was being fetched is seen too.
+async function checkForAutomation(ctx, profile, q, found) {
+  const first = await checkDeal(ctx, profile, q, found);
+  if (first.problem || found.commercial) return first;
+  const problem = await liveFileProblem(ctx, profile, quotationFieldsForProfile(profile), q, q.bitrixFileId);
+  return problem ? { problem } : checkDeal(ctx, profile, q, found);
+}
+
+// A PERSON's publication of a Private Charter quotation: the Deal's identity and stage, the file, amount and currency, and the bytes of the live file against
+// this version's checksum. The Deal is read again AFTER the download, so a change made while the file was being fetched is seen too.
+async function checkPrivateCharterDealNow({ prisma, api, env }, q) {
+  const profile = resolveProfile(env);
+  const fields = profile && quotationFieldsForProfile(profile);
+  if (!fields) return { problem: 'bitrix_unavailable' };
+  const ctx = { prisma, api: api || bitrixDealApi, env };
+  try {
+    const first = await readPrivateCharterDeal(ctx, profile, fields, q);
+    if (first.problem) return first;
+    const file = await liveFileProblem(ctx, profile, fields, q, first.fileId);
+    if (file) return { problem: file === 'bitrix_file_unverified' ? 'bitrix_unavailable' : 'bitrix_content_differs' }; // a person's codes, as before
+    const last = await readPrivateCharterDeal(ctx, profile, fields, q);
+    return last.problem ? last : { facts: {} };
+  } catch {
+    return { problem: 'bitrix_unavailable' };
+  }
+}
+
+module.exports = { checkDeal, checkForAutomation, checkCommercialDealNow, checkPrivateCharterDealNow };

@@ -43,3 +43,6 @@ global.fetch = (url, ...rest) => {
   }
   return realFetch(url, ...rest);
 };
+
+// The test database numbers its Cases in a block of its own (common/safety/case-reference.js).
+process.env.NON_PRODUCTION_CASE_REFERENCE_BASE = process.env.NON_PRODUCTION_CASE_REFERENCE_BASE || '8200000000';

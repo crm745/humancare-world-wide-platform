@@ -1,5 +1,5 @@
 // A COMMERCIAL Case whose quotation the patient accepted, or that has an invoice, takes no further publication and no new version, from anyone. The accepted
-// version is never replaced, superseded or edited, and there is no amendment workflow. Private Charter is not affected: callers ask only for Commercial.
+// version is never replaced, superseded or edited, and there is no amendment workflow. Private Charter has its own module: private-charter-quotation-protection.js.
 // Read only.
 const PROTECTIONS = Object.freeze({
   accepted_quotation_immutable: 'The patient has accepted a quotation of this Case. It cannot be replaced, and no other version can be published or created.',

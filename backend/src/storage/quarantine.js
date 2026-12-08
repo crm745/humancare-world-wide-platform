@@ -11,11 +11,11 @@
 //
 // Used only when documents live in S3. With local storage (development, tests) the callers keep their local quarantine folders.
 const crypto = require('crypto');
-const fs = require('fs');
 const { StorageError } = require('./errors');
 const { readQuarantineConfig } = require('./config');
 const { createS3Adapter } = require('./s3.adapter');
 const { hashStream } = require('./meter');
+const { withFileStream } = require('./temp-file');
 
 const PREFIX = 'infected';
 
@@ -60,6 +60,8 @@ function metadataFor({ source, recordId, signature, now }) {
 
 // Puts one stream into quarantine. Resolves { key } only when exactly `sha256` (the bytes that were judged) arrived.
 async function put(body, { sha256, source, recordId, signature, now = new Date() }) {
+  // Listened to from the start: the upload below may fail (no quarantine bucket) before anything reads the body, whose open() may still fail later.
+  if (body && typeof body.on === 'function') body.on('error', () => {});
   try {
     const key = quarantineKey(now);
     const stored = await adapter().upload(key, body, { contentType: 'application/octet-stream', metadata: metadataFor({ source, recordId, signature, now }) });
@@ -71,15 +73,16 @@ async function put(body, { sha256, source, recordId, signature, now = new Date()
   }
 }
 
-// A rejected NEW upload, still only a temporary file. The caller removes that file afterwards, whatever happens here.
+// A rejected NEW upload, still only a temporary file. The caller removes that file afterwards, whatever happens here: it is only read, and every
+// stream on it is closed before this settles (storage/temp-file.js).
 async function quarantineTempFile(file, details) {
   let sha256;
   try {
-    sha256 = (await hashStream(fs.createReadStream(file))).sha256;
+    sha256 = (await withFileStream(file, (body) => hashStream(body))).sha256;
   } catch (err) {
     throw new StorageError('quarantine_failed', 'The infected file could not be quarantined.', { cause: err && err.code });
   }
-  return put(fs.createReadStream(file), { ...details, sha256 });
+  return withFileStream(file, (body) => put(body, { ...details, sha256 }));
 }
 
 // An object that is already STORED. `from` reads it; `deleteFrom` (default: `from`) removes it; `keepOriginal` copies without removing.

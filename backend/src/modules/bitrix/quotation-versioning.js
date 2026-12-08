@@ -17,6 +17,12 @@ function contentFingerprint({ pdfSha256, amount, currency, amountRaw = null, cur
 // Statuses in which a version is still the unpublished WORKING version (case_quotations_working_slot_chk).
 const WORKING_STATUSES = new Set(['draft', 'confirmed']);
 
+// Private Charter: the recorded reason that keeps a version away from AUTOMATIC publication because its PDF was replaced under the SAME Bitrix24 file id.
+// Written by the synchronization, read by the auto-publish sweep. A person may still confirm and publish it. The mark names the version AND the PDF's
+// checksum, not a revision: the scan, an amount edit or a new file id all change the revision while the unreviewed bytes stay the same.
+const REPLACED_IN_PLACE_HOLD = 'bitrix_file_replaced_in_place';
+const heldContentMark = (quotationId, sha256) => `quotation:${quotationId}:sha:${String(sha256).slice(0, 32)}`;
+
 /**
  * What a sync result does to the Case's quotation versions. `head` is the version with the highest versionNumber (or null),
  * `incomingFingerprint` the fingerprint of what Bitrix holds now.
@@ -34,4 +40,4 @@ function decideVersion(head, incomingFingerprint) {
   return { action: 'create', versionNumber: head.versionNumber + 1 };
 }
 
-module.exports = { contentFingerprint, decideVersion, WORKING_STATUSES, FINGERPRINT_VERSION };
+module.exports = { contentFingerprint, decideVersion, WORKING_STATUSES, FINGERPRINT_VERSION, REPLACED_IN_PLACE_HOLD, heldContentMark };

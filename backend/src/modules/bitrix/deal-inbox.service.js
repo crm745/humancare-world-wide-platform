@@ -56,6 +56,7 @@ const { linkProfileProblem, dealProblem, lookupProfileStage } = require('./bitri
 const bitrixDealApi = require('./bitrix-deal.api');
 const defaultStore = require('./deal-inbox.store');
 const { LOST_REASON_FIELD } = require('./bitrix-deal-stages');
+const { privateCharterReadProblem } = require('./private-charter-identity');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { createPatientNotification } = require('../notifications/notification-core');
 const { enqueuePushDeliveries } = require('../notifications/push-delivery-enqueue');
@@ -399,6 +400,12 @@ async function processInboxEvent(ctx, claim) {
   const deal = read.deal;
   const dealIssue = dealProblem(active, deal, claim.dealId, caseRecord.referenceNumber) || (commercial ? serviceValueProblem(serviceKey, deal) : null);
   if (dealIssue) return quarantine(ctx, claim, dealIssue, caseRecord);
+  // Private Charter: the whole identity (private-charter-identity.js), before anything about the Case, a quotation or the patient is written.
+  if (!commercial) {
+    const identity = await privateCharterReadProblem({ prisma: ctx.prisma, env: ctx.env, profile: active, caseRecord, dealId: claim.dealId, deal });
+    if (identity === 'run_secret_missing') return retryLater(ctx, claim, identity, caseRecord);
+    if (identity) return quarantine(ctx, claim, `identity_${identity}`, caseRecord);
+  }
 
   // Quotation synchronization (off unless the service's quotation switch is on): the Deal was just verified as this Case's Deal, so
   // the Quotation PDF / amount / currency it carries are compared with the stored head version and, if they differ, ONE idempotent

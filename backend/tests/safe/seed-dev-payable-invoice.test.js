@@ -206,7 +206,7 @@ describe('PROOF: the seeded Bitrix link and the empty quotation Deal id cannot t
   // A control: a REAL linked Deal, which the sweep must still look at (so the evaluator is not vacuous).
   const controlLink = () => ({
     id: 2, caseId: 102, bitrixDealId: '5002', profile: 'test', stageId: 'C38:NEW', externalModifiedAt: new Date('2026-11-01T00:00:00Z'), lastAttemptAt: null,
-    case: { id: 102, referenceNumber: 'HC-PC-2', status: 'submitted', serviceRequestId: 2, serviceRequest: { id: 2, serviceKey: 'privatecharter', reviewStatus: 'in_review', bitrixLeadId: null } },
+    case: { id: 102, referenceNumber: 'HC-PC-2', status: 'submitted', serviceRequestId: 2, serviceRequest: { id: 2, serviceKey: 'privatecharter', reviewStatus: 'in_review', bitrixLeadId: null, patientName: 'Asha Rao' } },
   });
 
   let table; let prisma; let api; let log; let queriedWhere;
@@ -214,11 +214,12 @@ describe('PROOF: the seeded Bitrix link and the empty quotation Deal id cannot t
   beforeEach(() => {
     table = []; queriedWhere = [];
     prisma = {
+      requestEvent: { findMany: async () => [] },
       bitrixDealLink: { findMany: jest.fn(async ({ where }) => { queriedWhere.push(where); return table.filter((row) => matches(row, where)); }), update: jest.fn(async () => ({})) },
       integrationInbox: { create: jest.fn(async () => ({})) },
     };
     log = { warn: jest.fn(), error: jest.fn() };
-    api = { getDeal: jest.fn(async (id) => ({ status: 'ok', deal: { ID: id, CATEGORY_ID: '38', STAGE_ID: 'C38:EXECUTING', DATE_MODIFY: '2026-12-01T10:00:00+00:00', [REF_FIELD]: 'HC-PC-2' } })) };
+    api = { getDeal: jest.fn(async (id) => ({ status: 'ok', deal: { ID: id, CATEGORY_ID: '38', STAGE_ID: 'C38:EXECUTING', DATE_MODIFY: '2026-12-01T10:00:00+00:00', [REF_FIELD]: 'HC-PC-2', UF_CRM_1775637288921: 'Asha Rao' } })) };
   });
 
   test('control: with Bitrix ON the sweep DOES read a link that has a Deal id (the evaluator is not vacuous)', async () => {

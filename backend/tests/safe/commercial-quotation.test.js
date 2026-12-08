@@ -90,6 +90,16 @@ async function published() {
   return rows()[rows().length - 1];
 }
 
+// Private Charter takes a new file id onto its unpublished version (private-charter-pdf-revision.test.js). Commercial is deliberately as it was.
+test('Commercial: the same PDF under a new file id leaves the draft exactly as it is', async () => {
+  await arrive();
+  const before = { ...rows()[0] };
+  rig.state.deal = dealOf({ [FILE_FIELD]: { id: 65002 } });
+  await detect();
+  expect((await sync()).results.map((r) => r.code)).toEqual(['unchanged_content']);
+  expect(rows()).toEqual([before]);
+});
+
 describe.each([[S], [W]])('%s: from the upload to the patient', (serviceKey) => {
   beforeEach(() => { rig.cleanup(); build(serviceKey); });
 
@@ -126,13 +136,26 @@ describe.each([[S], [W]])('%s: from the upload to the patient', (serviceKey) => 
     await expect(patient.acceptQuotation({ userId: 55, quotationId: q.id }, { prisma: rig.prisma, now })).rejects.toMatchObject({ publicCode: 'quotation_already_decided' });
   });
 
-  test('after acceptance a replacement is stored but can be published by nobody; the accepted version stays exactly as it was', async () => {
+  test('after acceptance a replacement in Bitrix24 stores no version and no file', async () => {
     const q = await published();
     await patient.acceptQuotation({ userId: 55, quotationId: q.id }, { prisma: rig.prisma, now });
     const accepted = { ...rows()[0] };
+    const files = rig.filesOnDisk();
     rig.state.pdf = kit.pdf('two');
     rig.state.deal = dealOf({ [FILE_FIELD]: { id: 65002 }, OPPORTUNITY: '1200' });
     await arrive();
+    expect(rows()).toEqual([accepted]);
+    expect(rig.filesOnDisk()).toEqual(files);
+    expect(rig.world.audit.filter((x) => x.action === 'quotation.sync_blocked_by_protection')).toMatchObject([{ reasonCode: 'code:accepted_quotation_immutable' }]);
+  });
+
+  test('a replacement stored before the acceptance can be published by nobody afterwards; the accepted version stays exactly as it was', async () => {
+    const q = await published();
+    rig.state.pdf = kit.pdf('two');
+    rig.state.deal = dealOf({ [FILE_FIELD]: { id: 65002 }, OPPORTUNITY: '1200' });
+    await arrive();
+    await patient.acceptQuotation({ userId: 55, quotationId: q.id }, { prisma: rig.prisma, now });
+    const accepted = { ...rows()[0] };
     expect(rows()).toMatchObject([{ versionNumber: 1, status: 'accepted' }, { versionNumber: 2, status: 'draft', amount: '1200.00' }]);
     // automatically
     expect((await publish()).results.map((r) => r.outcome)).toEqual(['accepted_quotation_live']);
@@ -350,7 +373,7 @@ describe('where automatic publication may run', () => {
     expect(readSettings(ENV).settings).toMatchObject({ serviceKeys: [S, W], developmentOnly: true });
     expect(readSettings({ ...ENV, DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_worldwide_dev' }).settings).toMatchObject({ serviceKeys: [S, W], developmentOnly: true });
     expect(readSettings({ ...ENV, ...PRODUCTION }).settings).toMatchObject({ serviceKeys: [S, W], developmentOnly: false });
-    expect(readSettings({ ...ENV, ...PRODUCTION, DATABASE_URL: 'mysql://u:p@humancare-production.cjoqmsqaqtj3.ap-southeast-2.rds.amazonaws.com:3306/humancare_production' }).settings).toMatchObject({ serviceKeys: [S, W], developmentOnly: false });
+    expect(readSettings({ ...ENV, ...PRODUCTION, DATABASE_URL: 'mysql://u:p@production-db.example.invalid:3306/humancare_production' }).settings).toMatchObject({ serviceKeys: [S, W], developmentOnly: false });
     expect(problem({ NODE_ENV: 'production' })).toBe('refused_in_production');
     expect(problem({ ...PRODUCTION, BITRIX_PRODUCTION_DATA_ENABLED: 'false' })).toBe('refused_in_production');
     expect(problem({ ...PRODUCTION, DATABASE_URL: ENV.DATABASE_URL })).toBe('refused_in_production');
@@ -362,7 +385,7 @@ describe('where automatic publication may run', () => {
     expect(problem({ QUOTATION_AUTO_PUBLISH: 'false' })).toBe('switch_off');
   });
 
-  test('Private Charter is never added in production, even with its own switches on', () => {
+  test('Private Charter is not added in production without its own production switch', () => {
     const pc = { BITRIX_PRIVATE_CHARTER_DEAL_ENABLED: 'true', PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true', BITRIX_QUOTATION_SYNC_ENABLED: 'true' };
     expect(readSettings({ ...ENV, ...pc }).settings.serviceKeys).toEqual([PC, S, W]);
     expect(readSettings({ ...ENV, ...pc, ...PRODUCTION }).settings.serviceKeys).toEqual([S, W]);
@@ -370,7 +393,7 @@ describe('where automatic publication may run', () => {
 
   test('configured production publishes a real patient\'s quotation', async () => {
     rig.world.request.patientName = 'Asha Rao';
-    const env = { ...ENV, ...PRODUCTION, DATABASE_URL: 'mysql://u:p@humancare-production.cjoqmsqaqtj3.ap-southeast-2.rds.amazonaws.com:3306/humancare_production' };
+    const env = { ...ENV, ...PRODUCTION, DATABASE_URL: 'mysql://u:p@production-db.example.invalid:3306/humancare_production' };
     await arrive(env);
     databaseName = 'humancare_production';
     expect((await publish(env)).results.map((r) => r.outcome)).toEqual(['published']);
@@ -564,6 +587,16 @@ describe('a person\'s publication cannot bypass validation or a live Deal check'
     expect(audits('quotation.published')).toMatchObject([{ actorType: 'admin', afterData: { bitrixStageId: 'UC_R55CKV', serviceKey: S, dealSyncStatus: 'synced', sha256: rows()[0].sha256 } }]);
     expect(await publishByHand(q)).toMatchObject({ alreadyPublished: true });
     expect(rig.api.getDeal).toHaveBeenCalledTimes(1);
+  });
+
+  // The refusal of an "error" link is Private Charter's only: a Commercial publication is decided by the live Deal check, as before.
+  test.each([['in "error"', [{ syncStatus: 'error' }]], ['gone', []]])('a Deal link row %s at the locking read does not block a Commercial publication', async (_name, lockedRows) => {
+    await arrive();
+    const q = await confirmByHand();
+    const raw = rig.prisma.$queryRaw.getMockImplementation();
+    rig.prisma.$queryRaw.mockImplementation(async (strings, ...values) => (String(strings[0]).includes('bitrix_deal_links') ? lockedRows : raw(strings, ...values)));
+    await expect(publishByHand(q)).resolves.toMatchObject({ alreadyPublished: false });
+    expect(rows()[0].status).toBe('published');
   });
 
   test('the scan, amount and stored-file rules still apply', async () => {

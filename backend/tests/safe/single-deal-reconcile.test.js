@@ -41,10 +41,10 @@ describe('arguments', () => {
 // ---- the orchestration ------------------------------------------------------------------------------------------------------------------------------
 const linkRow = (over = {}) => ({
   id: 1173, caseId: 3037, bitrixDealId: '21802', categoryId: '38', stageId: 'C38:NEW', externalModifiedAt: null,
-  case: { id: 3037, referenceNumber: 'CASE-4037', status: 'submitted', charterStage: 'patient_details', stageVersion: 0, serviceRequest: { serviceKey: 'privatecharter', reviewStatus: 'approved', bitrixLeadId: null } },
+  case: { id: 3037, referenceNumber: 'CASE-4037', status: 'submitted', charterStage: 'patient_details', stageVersion: 0, serviceRequest: { serviceKey: 'privatecharter', reviewStatus: 'approved', bitrixLeadId: null, patientName: 'Asha Rao' } },
   ...over,
 });
-const dealBody = (over = {}) => ({ ID: '21802', CATEGORY_ID: '38', STAGE_ID: 'C38:EXECUTING', DATE_MODIFY: '2030-01-05T10:00:00+00:00', [REF_FIELD]: 'CASE-4037', ...over });
+const dealBody = (over = {}) => ({ ID: '21802', CATEGORY_ID: '38', STAGE_ID: 'C38:EXECUTING', DATE_MODIFY: '2030-01-05T10:00:00+00:00', [REF_FIELD]: 'CASE-4037', UF_CRM_1775637288921: 'Asha Rao', ...over });
 
 let link; let deal; let api; let prisma; let reconcile; let runInbox; let calls; let othersDigest;
 const deps = (extra = {}) => ({ prisma, api, env: ENV_ON, log: { warn: jest.fn(), error: jest.fn() }, reconcile, runInbox, store: { findDueIds: jest.fn(async () => [11, 12, 13]) }, ...extra });
@@ -53,6 +53,7 @@ beforeEach(() => {
   link = linkRow(); deal = dealBody(); calls = []; othersDigest = [{ id: 5, status: 'received', attempts: 0 }];
   api = { getDeal: jest.fn(async () => ({ status: 'ok', deal })) };
   prisma = {
+    requestEvent: { findMany: async () => [] },
     bitrixDealLink: { findUnique: jest.fn(async () => link), findMany: jest.fn(async () => []) },
     integrationInbox: { findMany: jest.fn(async ({ where }) => (where.OR ? othersDigest : [{ id: 12 }])) },
   };
@@ -162,7 +163,7 @@ describe('reconcileDeals with a scope', () => {
   const NOW = Date.UTC(2030, 0, 10, 12, 0, 0);
   const mkLink = (n, over = {}) => ({
     id: n, caseId: 100 + n, bitrixDealId: String(5000 + n), stageId: 'C38:NEW', externalModifiedAt: null, lastAttemptAt: new Date(NOW - 60000),
-    case: { id: 100 + n, referenceNumber: `HC-PC-${n}`, serviceRequestId: n, serviceRequest: { id: n, serviceKey: 'privatecharter', reviewStatus: 'in_review', bitrixLeadId: null } }, ...over,
+    case: { id: 100 + n, referenceNumber: `HC-PC-${n}`, serviceRequestId: n, serviceRequest: { id: n, serviceKey: 'privatecharter', reviewStatus: 'in_review', bitrixLeadId: null, patientName: 'Asha Rao' } }, ...over,
   });
   test('the query is narrowed to the one Deal (one row, no 15-minute window with ignoreRecheck); every other filter stays', async () => {
     const p = { bitrixDealLink: { findMany: jest.fn(async () => []), update: jest.fn() }, integrationInbox: { create: jest.fn() } };
@@ -187,8 +188,8 @@ describe('reconcileDeals with a scope', () => {
   test('a scoped pass queues ONE event for that Deal only and stays idle while the Bitrix switches are off', async () => {
     const l = mkLink(1, { bitrixDealId: '21802' });
     const created = [];
-    const p = { bitrixDealLink: { findMany: jest.fn(async () => [l]), update: jest.fn(async () => ({})) }, integrationInbox: { create: jest.fn(async ({ data }) => { created.push(data); }) } };
-    const a = { getDeal: jest.fn(async () => ({ status: 'ok', deal: { ID: '21802', CATEGORY_ID: '38', STAGE_ID: 'C38:EXECUTING', DATE_MODIFY: '2030-01-05T10:00:00+00:00', [REF_FIELD]: l.case.referenceNumber } })) };
+    const p = { requestEvent: { findMany: async () => [] }, bitrixDealLink: { findMany: jest.fn(async () => [l]), update: jest.fn(async () => ({})) }, integrationInbox: { create: jest.fn(async ({ data }) => { created.push(data); }) } };
+    const a = { getDeal: jest.fn(async () => ({ status: 'ok', deal: { ID: '21802', CATEGORY_ID: '38', STAGE_ID: 'C38:EXECUTING', DATE_MODIFY: '2030-01-05T10:00:00+00:00', [REF_FIELD]: l.case.referenceNumber, UF_CRM_1775637288921: 'Asha Rao' } })) };
     expect(await reconcileDeals({ prisma: p, api: a, env: ENV_ON, log: console, now: () => NOW, scope: { dealId: '21802', ignoreRecheck: true } })).toEqual({ active: true, checked: 1, queued: 1 });
     expect(created).toHaveLength(1);
     expect(created[0]).toMatchObject({ entityId: '21802', eventType: 'ONCRMDEALUPDATE', status: 'received' });

@@ -14,6 +14,7 @@ const DATA = { patientName: 'Corporate Patient', serviceType: 'Ground Ambulance 
 const setEnv = (values) => { for (const key of ['BITRIX_SYNC_ENABLED', 'BITRIX_PRIVATE_CHARTER_DEAL_ENABLED', 'PRIVATE_CHARTER_REVIEW_WORKFLOW']) { if (values[key] === undefined) delete process.env[key]; else process.env[key] = values[key]; } };
 
 beforeEach(() => {
+  process.env.NON_PRODUCTION_CASE_REFERENCE_BASE = '8100000000';
   prisma.case.create.mockResolvedValue({ id: 31 });
   prisma.case.update.mockImplementation(async ({ data }) => ({ id: 31, corporateId: 9, serviceRequestId: null, patientName: 'Corporate Patient', serviceType: 'Ground Ambulance (GA)', origin: 'Pune', destination: 'Mumbai', urgency: 'urgent', description: 'x', ...data }));
   prisma.caseStageEvent.create.mockResolvedValue({});

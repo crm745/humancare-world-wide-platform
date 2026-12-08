@@ -15,7 +15,7 @@
 //      before anyone can open it;
 //   5. the file is streamed to storage under a generated, unpredictable key; the hash computed while streaming must equal the
 //      hash that was scanned, so a "clean" verdict is bound to exactly the bytes that were stored.
-// The temporary file is always removed, success or failure.
+// The temporary file is always removed, success or failure: this function is its owner from the call on (storage/temp-file.js).
 const fs = require('fs');
 const path = require('path');
 const { StorageError } = require('./errors');
@@ -25,6 +25,7 @@ const { storageFor, getStorage } = require('./index');
 const { hashStream } = require('./meter');
 const clamav = require('../integrations/clamav/clamav');
 const { quarantineTempFile, isS3Mode } = require('./quarantine');
+const { discardTempFile, withFileStream } = require('./temp-file');
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
@@ -120,7 +121,7 @@ async function quarantineRejected(file, area, signature, storage) {
 async function ingestUpload({ file, area, scan = 'inline', scanner, health, storage, policy = 'patient' }) {
   try {
     const checked = await validateUpload(file, { policy });
-    const before = (await hashStream(fs.createReadStream(file.path))).sha256;
+    const before = (await withFileStream(file.path, (body) => hashStream(body))).sha256;
 
     let scanVerdict = null;
     if (scan === 'inline') {
@@ -140,7 +141,7 @@ async function ingestUpload({ file, area, scan = 'inline', scanner, health, stor
     const key = generateKey(area, checked.extension);
     let stored;
     try {
-      stored = await target.upload(key, fs.createReadStream(file.path), { contentType: checked.contentType, maxBytes: MAX_UPLOAD_BYTES });
+      stored = await withFileStream(file.path, (body) => target.upload(key, body, { contentType: checked.contentType, maxBytes: MAX_UPLOAD_BYTES }));
     } catch (err) {
       if (err instanceof StorageError && err.code === 'too_large') throw refuse(413, 'file_too_large', 'The file is larger than 10 MB.');
       throw err;
@@ -154,7 +155,7 @@ async function ingestUpload({ file, area, scan = 'inline', scanner, health, stor
       versionId: stored.versionId || null, etag: stored.etag || null, scanned: Boolean(scanVerdict),
     };
   } finally {
-    await fs.promises.rm(file.path, { force: true }).catch(() => undefined);
+    await discardTempFile(file.path);
   }
 }
 
@@ -162,6 +163,6 @@ async function ingestUpload({ file, area, scan = 'inline', scanner, health, stor
 const discardStored = (key) => storageFor(key).delete(key).catch(() => undefined);
 
 // Removes temporary files multer wrote for a refused request.
-const discardTemp = (files) => Promise.all((Array.isArray(files) ? files : [files]).filter(Boolean).map((f) => fs.promises.rm(f.path, { force: true }).catch(() => undefined)));
+const discardTemp = (files) => Promise.all((Array.isArray(files) ? files : [files]).filter(Boolean).map((f) => discardTempFile(f.path)));
 
 module.exports = { ingestUpload, validateUpload, detectType, discardStored, discardTemp, MAX_UPLOAD_BYTES };

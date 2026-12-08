@@ -1,5 +1,6 @@
 /* global describe, test, expect */
 // The patient notification catalogue and its pure validators. No database, no network, no push.
+const { stripComments } = require('./helpers/strip-comments');
 const cat = require('../../src/modules/notifications/notification-catalogue');
 
 const base = (over = {}) => ({ recipientType: 'patient', recipientId: 42, kind: 'stage_update', title: 'CASE-1 update', ...over });
@@ -334,8 +335,7 @@ describe('idempotency key', () => {
 
 describe('purity', () => {
   test('the module requires no database, network or push code', () => {
-    const src = require('fs').readFileSync(require.resolve('../../src/modules/notifications/notification-catalogue.js'), 'utf8')
-      .split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n'); // comments may name what the module avoids
+    const src = stripComments(require('fs').readFileSync(require.resolve('../../src/modules/notifications/notification-catalogue.js'), 'utf8')); // comments may name what the module avoids
     expect(src).not.toMatch(/require\(/);
     expect(src).not.toMatch(/prisma|fetch\(|expo[-_ ]?push|process\.env|Date\.now|Math\.random/i);
   });

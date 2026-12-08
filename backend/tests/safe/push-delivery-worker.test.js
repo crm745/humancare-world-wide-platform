@@ -8,6 +8,7 @@ jest.mock('../../src/modules/bitrix/bitrix-config', () => ({
   assertBitrixConfiguration: jest.fn(() => { throw new Error('Bitrix24 settings are not valid: simulated'); }),
 }));
 
+const { stripComments } = require('./helpers/strip-comments');
 const fs = require('fs');
 const path = require('path');
 const pushWorker = require('../../src/push-delivery-worker');
@@ -101,7 +102,7 @@ describe('what the dedicated worker starts', () => {
     expect(h.log.error).not.toHaveBeenCalled();
     expect(h.runner).toBeDefined();
     // The same, by reading the code (comments removed): no reference to any of them.
-    const code = fs.readFileSync(path.join(SRC, 'push-delivery-worker.js'), 'utf8').split('\n').map((l) => l.replace(/^\s*\/\/.*$/, '').replace(/\s\/\/ .*$/, '')).join('\n');
+    const code = stripComments(fs.readFileSync(path.join(SRC, 'push-delivery-worker.js'), 'utf8'), (l) => l.replace(/^\s*\/\/.*$/, '').replace(/\s\/\/ .*$/, ''));
     expect(code).not.toMatch(/bitrix/i);
     expect(code).not.toMatch(/require\('\.\/worker'\)|require\('\.\/jobs'\)|require\('\.\/jobs\/index'\)/);
     expect(code.match(/require\('[^']+'\)/g).sort()).toEqual([

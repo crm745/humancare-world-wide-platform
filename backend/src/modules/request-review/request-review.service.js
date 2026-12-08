@@ -20,7 +20,10 @@ const { requestRecordData } = require('../requests/request-record');
 const { findOwnedByClientRequestId, isUniqueViolation } = require('../requests/client-request-id');
 const { sameReviewFile } = require('../requests/client-upload-id');
 const { ensureDealCreation } = require('../bitrix/deal-outbox');
+const { requireRunBinding } = require('../bitrix/private-charter-identity');
+const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { appendAuditLog } = require('../../common/audit/business-audit');
+const { requireCaseNumbering, caseReference } = require('../../common/safety/case-reference');
 const { SHARE_SELECT } = require('../bitrix/deal-document.service');
 const {
   REQUEST_STATUS, REQUEST_STATUSES, SCAN, REVIEW, ACTION, MAX_DOCUMENTS_PER_REQUEST, REASON_MIN, REASON_MAX, SCAN_RETRY, scanBackoffMs, isStorageErrorCode,
@@ -31,6 +34,7 @@ const { StorageError } = require('../../storage/errors');
 const { hashStream } = require('../../storage/meter');
 const { AREAS } = require('../../storage/keys');
 const { ingestUpload, discardStored } = require('../../storage/ingest');
+const { discardTempFile } = require('../../storage/temp-file');
 const { moveToQuarantine, isS3Mode } = require('../../storage/quarantine');
 
 const QUARANTINE_DIR = path.join(UPLOAD_DIR, 'quarantine');
@@ -77,6 +81,7 @@ function numericId(value, label) {
 // audit_logs row: identifiers only, never patient details). The Case's serviceRequestId is unique, so a second Case
 // for the same request is refused by the database.
 async function createCaseForRequest(tx, request, { actorType, actorId, note, source = 'mobile_app', reasonCode = 'automatic_case_creation' }) {
+  const numbering = requireCaseNumbering(process.env);
   const created = await tx.case.create({
     data: {
       serviceRequestId: request.id,
@@ -98,7 +103,7 @@ async function createCaseForRequest(tx, request, { actorType, actorId, note, sou
       stageVersion: 0,
     },
   });
-  const caseRecord = await tx.case.update({ where: { id: created.id }, data: { referenceNumber: `CASE-${1000 + created.id}` } });
+  const caseRecord = await tx.case.update({ where: { id: created.id }, data: { referenceNumber: caseReference(numbering, created.id) } });
   await tx.caseStageEvent.create({
     data: {
       caseId: caseRecord.id, stage: 'submitted', note,
@@ -241,7 +246,7 @@ async function addPatientDocument({ userId, requestId, file, replacesDocumentId,
         return { ...prior, replayed: true };
       }
     }
-    fs.rm(file.path, { force: true }, () => {});
+    await discardTempFile(file.path);
     if (stored) await discardStored(stored.key); // the database refused the document: nothing may refer to the stored object
     throw err;
   }
@@ -516,8 +521,9 @@ async function scanRequestDocument(documentId, options) {
 // Scans documents that are due: never scanned, or failed for now and past their backoff. Run by the worker.
 // Documents with no schedule come first, then the one due longest ago. Replaced (superseded) versions are never swept, and
 // "failed" documents are final, so neither is ever picked up again.
-// ClamAV is asked PING before anything is claimed: while it is down the sweep scans nothing, uses up no attempt and
-// resolves with scannerUnavailable: true. It stops early too if ClamAV goes away during the sweep.
+// ClamAV must be ready (clamav.isReady: it answers PING and VERSION, and its signatures are recent enough) before anything is
+// claimed: while it is not, the sweep scans nothing, uses up no attempt and resolves with scannerUnavailable: true. It stops
+// early too if ClamAV goes away during the sweep.
 // Resolves with { checked, scanned (clean or infected), failed (became permanent in this run, retries exhausted
 // included), waiting (still retryable), due (documents that were due), scannerUnavailable }.
 async function sweepPendingScans({ limit = 25, scanner, streamScanner, health, clock = Date.now, rng } = {}) {
@@ -858,6 +864,12 @@ async function approveRequest({ requestId, adminId, actorType = 'admin' }) {
     if (request.reviewStatus === REQUEST_STATUS.APPROVED) {
       const existing = await tx.case.findUnique({ where: { serviceRequestId: request.id } });
       return { request, case: existing, alreadyApproved: true };
+    }
+
+    // Under the row lock the binding script takes too: where a Run ID is required (private-charter-identity.js) nothing is approved without a verified one.
+    if (request.serviceKey === PRIVATE_CHARTER_KEY) {
+      const run = await requireRunBinding(tx, request, process.env);
+      if (run.status === 'invalid') throw httpError(409, 'This request needs a verified test Run ID before it can be approved.', run.code);
     }
 
     const documents = await tx.requestDocument.findMany({ where: { serviceRequestId: request.id, supersededAt: null }, orderBy: { id: 'asc' } });

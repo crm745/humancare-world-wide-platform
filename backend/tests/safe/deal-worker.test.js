@@ -9,7 +9,8 @@ const realStore = require('../../src/modules/bitrix/deal-outbox.store');
 const { BitrixDealCallError } = require('../../src/modules/bitrix/bitrix-deal.api');
 
 const { runDealWorker, LEASE_SECONDS, RECONCILE_FIRST_DELAY_SECONDS, RECONCILE_INTERVAL_SECONDS, RECONCILIATION_WINDOW_SECONDS } = worker;
-const ENV_ON = { BITRIX_DEAL_PROFILE: 'test', BITRIX_SYNC_ENABLED: 'true', BITRIX_PRIVATE_CHARTER_DEAL_ENABLED: 'true', PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true' };
+const { PRODUCTION_DATA } = require('./helpers/private-charter');
+const ENV_ON = { ...PRODUCTION_DATA, BITRIX_DEAL_PROFILE: 'test', BITRIX_SYNC_ENABLED: 'true', BITRIX_PRIVATE_CHARTER_DEAL_ENABLED: 'true', PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true' };
 const REF = 'HC-PC-000123';
 
 // ---- in-memory world ----------------------------------------------------------------------------------------------
@@ -82,6 +83,7 @@ function makePrisma() {
       }
     }),
     case: { findUnique: jest.fn(async () => (caseRow ? { ...caseRow, bitrixDealLink: linkRow } : null)) },
+    requestEvent: { findMany: jest.fn(async () => []) },
   };
 }
 
@@ -108,6 +110,8 @@ beforeEach(() => {
   api = {
     createDeal: jest.fn(async () => { order.push('bitrix:create'); return { dealId: '48213' }; }),
     findDealsByReference: jest.fn(async () => { order.push('bitrix:search'); return { status: 'none', dealIds: [] }; }),
+    // This Case's own test-pipeline Deal, whatever ID is asked for: read before a Deal is adopted.
+    getDeal: jest.fn(async (dealId) => ({ status: 'ok', deal: { ID: String(dealId), CATEGORY_ID: '38', UF_CRM_1794548440549: REF, UF_CRM_1775637288921: 'Asha Rao', UF_CRM_PHONE_MOBILE: '+971501234567', UF_CRM_6A2FB92FE1881: [2844] } })),
   };
 });
 
@@ -176,7 +180,7 @@ describe('only approved requests can create a Deal', () => {
     caseRow.serviceRequest.reviewStatus = 'in_review';
     events[0] = newEvent({ status: 'ambiguous', callStartedAt: 900, attempts: 1 });
     await run();
-    expect(api.findDealsByReference).toHaveBeenCalledWith(REF, { env: ENV_ON });
+    expect(api.findDealsByReference).toHaveBeenCalledWith(REF, { env: ENV_ON, anyCategory: true });
     expect(api.createDeal).not.toHaveBeenCalled();
   });
 
@@ -193,7 +197,7 @@ describe('only approved requests can create a Deal', () => {
 describe('a successful Deal creation', () => {
   test('marks the call started BEFORE calling Bitrix, calls once, then records the result', async () => {
     await run();
-    expect(order).toEqual(['claim:1', 'call-started-marked', 'bitrix:create', 'result:completed', 'link-update']);
+    expect(order).toEqual(['claim:1', 'bitrix:search', 'call-started-marked', 'bitrix:create', 'result:completed', 'link-update']);
     expect(api.createDeal).toHaveBeenCalledTimes(1);
   });
 
@@ -224,7 +228,7 @@ describe('a successful Deal creation', () => {
     api.createDeal.mockImplementation(async () => { inTransaction.push(depth); return { dealId: '1' }; });
     api.findDealsByReference.mockImplementation(async () => { inTransaction.push(depth); return { status: 'none', dealIds: [] }; });
     await run();
-    expect(inTransaction).toEqual([0]);
+    expect(inTransaction).toEqual([0, 0]); // the lookup before creating, and the creation
   });
 
   test('a completed event is never sent again', async () => {
@@ -255,7 +259,7 @@ describe('a definitive Bitrix failure', () => {
     await run();
     await run();
     expect(api.createDeal).toHaveBeenCalledTimes(1);
-    expect(api.findDealsByReference).not.toHaveBeenCalled();
+    expect(api.findDealsByReference).toHaveBeenCalledTimes(1); // only the lookup before the creation: a refusal is not reconciled
   });
 });
 
@@ -293,7 +297,7 @@ describe('a timeout or lost response', () => {
     clock += RECONCILE_INTERVAL_SECONDS;
     await run();
     expect(api.createDeal).toHaveBeenCalledTimes(1);
-    expect(api.findDealsByReference).toHaveBeenCalledWith(REF, { env: ENV_ON });
+    expect(api.findDealsByReference).toHaveBeenCalledWith(REF, { env: ENV_ON, anyCategory: true });
   });
 
   test('exactly one matching Deal is adopted with its exact ID, stage and an audit entry', async () => {
@@ -317,7 +321,7 @@ describe('a timeout or lost response', () => {
     expect(linkRow).toMatchObject({ syncStatus: 'error', bitrixDealId: null });
     clock += 10 * RECONCILE_INTERVAL_SECONDS;
     await run();
-    expect(api.findDealsByReference).toHaveBeenCalledTimes(1); // not offered again
+    expect(api.findDealsByReference).toHaveBeenCalledTimes(2); // before creating, then one reconciliation: not offered again
     expect(api.createDeal).toHaveBeenCalledTimes(1);
   });
 
@@ -347,7 +351,7 @@ describe('a timeout or lost response', () => {
     clock += 10 * RECONCILE_INTERVAL_SECONDS;
     await run();
     expect(api.createDeal).toHaveBeenCalledTimes(1);
-    expect(api.findDealsByReference).toHaveBeenCalledTimes(1);
+    expect(api.findDealsByReference).toHaveBeenCalledTimes(2);
   });
 
   test('a Deal ID that is already linked to another Case goes to manual review, not into a retry loop', async () => {
@@ -597,5 +601,14 @@ describe('the SQL of the real store', () => {
     expect(realStore.cleanError('boom https://x.example/rest/1/TOKEN/ end')).toBe('boom [url] end');
     expect(realStore.cleanError('a'.repeat(900))).toHaveLength(500);
     expect(realStore.cleanError(null)).toBeNull();
+  });
+});
+
+describe('read-back in the test pipeline', () => {
+  test('a created Deal that does not hold the Required Service value sent goes to manual review, keeping its ID', async () => {
+    api.getDeal.mockImplementation(async (dealId) => ({ status: 'ok', deal: { ID: String(dealId), CATEGORY_ID: '38', UF_CRM_1794548440549: REF, UF_CRM_1775637288921: 'Asha Rao', UF_CRM_PHONE_MOBILE: '+971501234567' } }));
+    await run();
+    expect(events[0]).toMatchObject({ status: 'ambiguous', lastError: 'manual_review_required:readback:service_value_missing' });
+    expect(api.createDeal).toHaveBeenCalledTimes(1);
   });
 });

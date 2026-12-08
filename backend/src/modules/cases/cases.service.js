@@ -6,6 +6,7 @@ const { ADMIN_STAGE_SOURCE, ADMIN_STAGE_ACTOR, caseDeps, failureCode, notifyPati
 const { createLead } = require('../bitrix/bitrix.service');
 const { leadInputFromCase } = require('../bitrix/bitrix-lead');
 const { isBitrixSyncEnabled } = require('../bitrix/bitrix-config');
+const { requireCaseNumbering, caseReference } = require('../../common/safety/case-reference');
 
 const VALID_CASE_STATUSES = ['submitted', 'scheduled', 'in_progress', 'completed', 'cancelled'];
 const CASE_INCLUDE = {
@@ -68,6 +69,8 @@ async function createCaseByCorporate(corporateId, data) {
     notes,
   } = data;
 
+  const numbering = requireCaseNumbering(process.env); // refuses before anything is written
+
   const created = await prisma.case.create({
     data: {
       corporateId,
@@ -96,7 +99,7 @@ async function createCaseByCorporate(corporateId, data) {
   // ServiceRequest's reference number — those use a separate id sequence.
   const caseRecord = await prisma.case.update({
     where: { id: created.id },
-    data: { referenceNumber: `CASE-${1000 + created.id}` },
+    data: { referenceNumber: caseReference(numbering, created.id) },
   });
 
   await prisma.caseStageEvent.create({

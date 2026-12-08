@@ -265,6 +265,7 @@ describe('Corporate Medical Escort keeps its Lead', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    process.env.NON_PRODUCTION_CASE_REFERENCE_BASE = '8100000000';
     prisma.case.create.mockResolvedValue({ id: 7 });
     prisma.case.update.mockImplementation(async ({ data }) => ({ id: 7, serviceType: 'Medical Escort (Commercial Airlines)', patientName: 'Test', ...data }));
     prisma.case.findMany.mockResolvedValue([]);

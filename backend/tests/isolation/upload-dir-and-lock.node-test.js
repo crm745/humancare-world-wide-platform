@@ -76,7 +76,7 @@ test('the real upload middleware stores into HC_UPLOAD_DIR and leaves backend/up
   const out = JSON.parse(run(script, { env: { HC_UPLOAD_DIR: dir } }));
   assert.equal(out.status, 200);
   assert.equal(path.dirname(out.body.stored), dir);
-  assert.match(path.basename(out.body.stored), /^\d+-report_one\.pdf$/); // same naming as before
+  assert.match(path.basename(out.body.stored), /^\d{13}-[a-f0-9]{12}-report_one\.pdf$/); // <milliseconds>-<random>-<safe name>
   assert.equal(fs.readFileSync(out.body.stored, 'utf8'), '%PDF-1.4 isolation check');
   assert.deepEqual(fs.readdirSync(DEFAULT_UPLOADS).sort(), before); // nothing new in the dev folder
 });

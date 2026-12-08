@@ -12,7 +12,9 @@
 //   1. the document, patient, request, Case and Deal link belong together;  2. the service's capability is on (sharing, or removal);
 //   3. sharing only: eligibility, and outside production the E2E-TEST marker;  4. the Deal itself, read from Bitrix24, is this Case's Deal for this
 //   service (ID, category, Case reference, Required Service). A mismatch on a removal or a reconciliation goes to a person.
-// Private Charter shares by its own rules, as before: an approved request and a clean, unrejected, unchanged file.
+// Private Charter shares by its own rules: an approved request and a clean, unrejected, unchanged file. Before it ATTACHES (or reconciles an attach), the Deal
+// read from Bitrix24 must also pass the identity check of private-charter-identity.js. A refusal before any upload fails the share (an Admin can retry);
+// during a reconciliation it goes to a person.
 //
 // AN UNREADABLE DEAL IS NEVER AN EMPTY ONE (Commercial). While reconciling an uncertain upload, a Deal or file list that cannot be read keeps the share and its
 // event as they are (read again later; after the window a person decides). It never becomes a new upload.
@@ -54,8 +56,9 @@ const { readVerifiedFile } = require('../request-review/request-review.files');
 const { EXTENSION } = require('../documents/file-type');
 const { keyFromStoredReference } = require('../../storage/keys');
 const { serviceCapabilityStatus } = require('./deal-services');
-const { shareSourceOf, documentOwnershipProblem, shareEligibilityProblem, dealVerificationProblem } = require('./deal-document-safeguards');
+const { shareSourceOf, documentOwnershipProblem, shareEligibilityProblem, dealVerificationProblem, linkPipeline } = require('./deal-document-safeguards');
 const { testMarkerProblem } = require('../../common/safety/test-data-marker');
+const { readRunBinding, privateCharterDealProblem } = require('./private-charter-identity');
 
 const LEASE_SECONDS = 180; // well above three 15 s requests (read, update, read)
 const MIN_LEASE_LEFT_BEFORE_CALL_SECONDS = bitrixDealApi.REQUEST_TIMEOUT_MS / 1000 * 2 + 30;
@@ -266,6 +269,21 @@ async function verifyDeal(ctx, link, caseRecord, access) {
   return problem ? { status: 'mismatch', code: problem } : { status: 'ok' };
 }
 
+// The same question for Private Charter (private-charter-identity.js). Same answers as verifyDeal.
+async function verifyPrivateCharterDeal(ctx, link, caseRecord) {
+  const profile = linkPipeline(link);
+  if (!profile) return { status: 'mismatch', code: 'category_unknown' };
+  if (link.profile != null && link.profile !== profile.name) return { status: 'mismatch', code: 'link_profile_mismatch' };
+  const run = await readRunBinding(ctx.prisma, caseRecord.serviceRequest, ctx.env);
+  // A missing secret is this process's fault, not a finding about the Deal: try again later.
+  if (run.status === 'invalid') return { status: run.code === 'run_secret_missing' ? 'unverified' : 'mismatch', code: run.code };
+  const read = await ctx.api.getDeal(link.bitrixDealId, { env: ctx.env });
+  if (read.status === 'not_found') return { status: 'not_found' };
+  if (read.status !== 'ok') return { status: 'unverified', code: read.reason || 'unknown' };
+  const problem = privateCharterDealProblem({ profile, caseRecord, dealId: link.bitrixDealId, deal: read.deal, run });
+  return problem ? { status: 'mismatch', code: problem } : { status: 'ok' };
+}
+
 // May this share upload now? Judged from the file list just read and every share of this Deal. -> null, or { review: code } | { fail: code }.
 //   an unconfirmed earlier upload of the same content (this share's, or another's) + a file no share owns that appeared since -> a person decides;
 //   the same content already attached by another share and still on the Deal -> nothing to send.
@@ -325,11 +343,15 @@ async function attachFlow(ctx, claim, share, caseRecord) {
 
   if (!(await ctx.store.acquireFileLease(ctx.prisma, link.id, ctx.workerId, FILE_LEASE_SECONDS))) return reschedule(ctx, claim, 'deal_files_busy', BUSY_DELAY_SECONDS);
   try {
-    // Commercial: the Deal is verified before the stored file is read and before anything on the Deal is looked at.
+    // The Deal is verified before the stored file is read and before anything on the Deal is looked at.
     const access = accessOf(caseRecord, 'documents_share');
-    const verified = guarded ? await verifyDeal(ctx, link, caseRecord, access) : { status: 'ok' };
+    const verified = guarded ? await verifyDeal(ctx, link, caseRecord, access) : await verifyPrivateCharterDeal(ctx, link, caseRecord);
     if (verified.status === 'not_found') return stop('deal_not_found');
-    if (verified.status === 'mismatch') return manualReview(ctx, claim, share, caseRecord, 'attach', `deal:${verified.code}`);
+    if (verified.status === 'mismatch') {
+      // Private Charter before any upload: nothing was sent, so the share simply fails and can be retried once Bitrix24 is corrected.
+      return guarded || reconciling ? manualReview(ctx, claim, share, caseRecord, 'attach', `deal:${verified.code}`)
+        : failFinally(ctx, claim, share, caseRecord, 'attach', `deal:${verified.code}`);
+    }
     // A reconciliation never becomes a fresh upload just because the Deal could not be read.
     if (verified.status === 'unverified') return reconciling ? readAgain('deal_unverified') : retryOrFail(ctx, claim, share, caseRecord, 'attach', `deal_unverified:${verified.code}`);
 
@@ -484,7 +506,8 @@ async function removeFlow(ctx, claim, share, caseRecord) {
 
   if (!(await ctx.store.acquireFileLease(ctx.prisma, link.id, ctx.workerId, FILE_LEASE_SECONDS))) return reschedule(ctx, claim, 'deal_files_busy', BUSY_DELAY_SECONDS);
   try {
-    const verified = guarded ? await verifyDeal(ctx, link, caseRecord, access) : { status: 'ok' };
+    // The update replaces the Deal's whole file list, so the Deal is verified first, for every service.
+    const verified = guarded ? await verifyDeal(ctx, link, caseRecord, access) : await verifyPrivateCharterDeal(ctx, link, caseRecord);
     if (verified.status === 'not_found') return failFinally(ctx, claim, share, caseRecord, 'remove', 'deal_not_found');
     if (verified.status === 'mismatch') return manualReview(ctx, claim, share, caseRecord, 'remove', `deal:${verified.code}`);
     if (verified.status === 'unverified') return retryOrFail(ctx, claim, share, caseRecord, 'remove', `deal_unverified:${verified.code}`);
@@ -604,7 +627,7 @@ async function runDealDocumentWorker(overrides = {}) {
 }
 
 module.exports = {
-  runDealDocumentWorker, processClaim, remoteFileName, fileOptions,
+  runDealDocumentWorker, processClaim, remoteFileName, fileOptions, verifyPrivateCharterDeal,
   LEASE_SECONDS, FILE_LEASE_SECONDS, MIN_LEASE_LEFT_BEFORE_CALL_SECONDS, RETRY_DELAYS_SECONDS, MAX_ATTEMPTS,
   RECONCILE_FIRST_DELAY_SECONDS, RECONCILE_INTERVAL_SECONDS, RECONCILE_WINDOW_SECONDS, REMOTE_NAME_MAX,
 };

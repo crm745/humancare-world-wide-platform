@@ -1,6 +1,7 @@
-/* global describe, test, expect, beforeEach, afterEach, jest */
+/* global describe, test, expect, beforeAll, beforeEach, afterEach, afterAll, jest */
 // The approval services with the SYSTEM actor (automatic approval) next to the unchanged Admin behaviour.
 // No database, no network: same in-memory transaction approach as approve-request.test.js.
+const { useProductionData } = require('./helpers/private-charter');
 jest.mock('../../src/db/prisma', () => ({ prisma: { $transaction: jest.fn() } }));
 jest.mock('../../src/middleware/upload.middleware', () => ({ UPLOAD_DIR: require('os').tmpdir() }));
 jest.mock('../../src/integrations/clamav/clamav', () => ({}));
@@ -36,7 +37,7 @@ function setUp({ request = inReview, documents = [{ ...docRow, reviewStatus: 'ap
       update: jest.fn(async ({ data }) => { world.documents[0] = { ...world.documents[0], ...data }; return { ...world.documents[0] }; }),
     },
     document: { create: jest.fn(async () => ({ id: 91 })) },
-    requestEvent: { create: jest.fn(async () => ({})) },
+    requestEvent: { findMany: jest.fn(async () => []), create: jest.fn(async () => ({})) },
     caseStageEvent: { create: jest.fn(async () => ({})) },
     auditLog: { create: jest.fn(async () => ({})) },
     bitrixDealLink: { findUnique: jest.fn(async () => world.link), create: jest.fn(async ({ data }) => { world.link = { id: 5, bitrixDealId: null, ...data }; return world.link; }) },
@@ -45,6 +46,7 @@ function setUp({ request = inReview, documents = [{ ...docRow, reviewStatus: 'ap
   prisma.$transaction.mockImplementation(async (callback) => callback(tx));
 }
 
+useProductionData({ beforeAll, afterAll });
 const savedProfile = process.env.BITRIX_DEAL_PROFILE;
 beforeEach(() => { jest.clearAllMocks(); process.env.BITRIX_DEAL_PROFILE = 'actual'; });
 afterEach(() => { if (savedProfile === undefined) delete process.env.BITRIX_DEAL_PROFILE; else process.env.BITRIX_DEAL_PROFILE = savedProfile; });

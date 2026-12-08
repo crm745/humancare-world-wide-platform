@@ -1,8 +1,9 @@
-/* global describe, test, expect, beforeEach, jest */
+/* global describe, test, expect, beforeAll, beforeEach, afterAll, jest */
 // approveRequest: the Admin approval opens the Case (when there is none), copies the approved documents to it, marks the
 // request approved, records the approval, and records the Bitrix Deal link and Deal-creation event, all in ONE transaction.
 // No database and no network: Prisma is mocked and its $transaction runs the callback against an in-memory world that
 // really rolls back when the callback throws.
+const { useProductionData } = require('./helpers/private-charter');
 jest.mock('../../src/db/prisma', () => ({ prisma: { $transaction: jest.fn() } }));
 jest.mock('../../src/middleware/upload.middleware', () => ({ UPLOAD_DIR: require('os').tmpdir() }));
 jest.mock('../../src/integrations/clamav/clamav', () => ({}));
@@ -48,7 +49,7 @@ function setUp({ request = inReview, documents = [goodDocument], caseRecord = nu
     },
     requestDocument: { findMany: jest.fn(async () => world.documents.map((d) => ({ ...d }))), update: w('requestDocument.update', () => ({})) },
     document: { create: w('document.create', () => ({ id: 91 })) },
-    requestEvent: { create: w('requestEvent.create', ({ data }) => { (world.events = world.events || []).push(data.action); return {}; }) },
+    requestEvent: { findMany: async () => [], create: w('requestEvent.create', ({ data }) => { (world.events = world.events || []).push(data.action); return {}; }) },
     caseStageEvent: { create: w('caseStageEvent.create', () => ({})) },
     auditLog: { create: w('auditLog.create', ({ data }) => { (world.audit = world.audit || []).push(data); return {}; }) },
     bitrixDealLink: {
@@ -79,6 +80,7 @@ function setUp({ request = inReview, documents = [goodDocument], caseRecord = nu
   return tx;
 }
 
+useProductionData({ beforeAll, afterAll });
 beforeEach(() => jest.clearAllMocks());
 
 describe('approving a request that has no Case yet (the normal case now)', () => {
@@ -281,5 +283,100 @@ describe('the document copied into the Case', () => {
       await expect(approveRequest({ requestId: 61, adminId: 3 })).rejects.toMatchObject({ publicCode: 'approval_blocked' });
       expect(tx.document.create).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('Private Charter Run ID binding at approval (checked under the row lock)', () => {
+  const { BINDING_ENV, bindingEvents } = require('./helpers/private-charter');
+  const KEYS = ['NODE_ENV', 'BITRIX_PRODUCTION_DATA_ENABLED', 'DATABASE_URL', 'BITRIX_PRIVATE_CHARTER_RUN_SECRET', 'BITRIX_PRIVATE_CHARTER_TEST_OWNER_IDS'];
+  let saved;
+  beforeEach(() => { saved = KEYS.map((k) => [k, process.env[k]]); });
+  afterEach(() => { for (const [k, v] of saved) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
+
+  const approve = (over = {}) => approveRequest({ requestId: 61, adminId: 3, ...over });
+  const world61 = (events, options) => {
+    const tx = setUp(options);
+    tx.requestEvent.findMany = jest.fn(async () => events);
+    return tx;
+  };
+  const refused = async (code, who = {}) => {
+    await expect(approve(who)).rejects.toMatchObject({ statusCode: 409, publicCode: code });
+    expect(outcome).toBe('rolled back');
+    expect(writes).toEqual([]); // no Case, no Deal link, no Deal event
+  };
+  const actors = [['an Admin', {}], ['the system (automatic approval)', { adminId: null, actorType: 'system' }]];
+
+  describe.each(actors)('by %s', (_name, who) => {
+    test('outside a production-data environment: a missing binding is refused', async () => {
+      Object.assign(process.env, BINDING_ENV);
+      delete process.env.BITRIX_PRODUCTION_DATA_ENABLED;
+      process.env.NODE_ENV = 'test';
+      const tx = world61([]);
+      await refused('run_binding_required', who);
+      expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.requestEvent.findMany.mock.invocationCallOrder[0]); // lock first
+    });
+
+    test('a binding that cannot be verified is refused, in production too', async () => {
+      process.env.BITRIX_PRIVATE_CHARTER_RUN_SECRET = BINDING_ENV.BITRIX_PRIVATE_CHARTER_RUN_SECRET;
+      const forged = bindingEvents(inReview, { ...process.env, BITRIX_PRIVATE_CHARTER_RUN_SECRET: 'x'.repeat(40) });
+      world61(forged);
+      await refused('run_binding_invalid', who);
+    });
+
+    test('a valid binding is approved', async () => {
+      Object.assign(process.env, BINDING_ENV, { NODE_ENV: 'test' });
+      delete process.env.BITRIX_PRODUCTION_DATA_ENABLED;
+      process.env.NON_PRODUCTION_CASE_REFERENCE_BASE = '8100000000';
+      world61(bindingEvents(inReview, process.env));
+      await expect(approve(who)).resolves.toMatchObject({ alreadyApproved: false, case: { referenceNumber: 'CASE-8100000071' } });
+      expect(outcome).toBe('committed');
+      delete process.env.NON_PRODUCTION_CASE_REFERENCE_BASE;
+    });
+
+    test('outside production, a new Case is refused without a reference base and everything rolls back', async () => {
+      Object.assign(process.env, BINDING_ENV, { NODE_ENV: 'test' });
+      delete process.env.BITRIX_PRODUCTION_DATA_ENABLED;
+      delete process.env.NON_PRODUCTION_CASE_REFERENCE_BASE;
+      world61(bindingEvents(inReview, process.env));
+      await expect(approve(who)).rejects.toMatchObject({ statusCode: 503, publicCode: 'case_reference_base_missing' });
+      expect(outcome).toBe('rolled back');
+      expect(writes).toEqual([]);
+    });
+
+    test('an existing Case keeps its reference, whatever the numbering configuration', async () => {
+      Object.assign(process.env, BINDING_ENV, { NODE_ENV: 'test' });
+      delete process.env.BITRIX_PRODUCTION_DATA_ENABLED;
+      delete process.env.NON_PRODUCTION_CASE_REFERENCE_BASE;
+      world61(bindingEvents(inReview, process.env), { caseRecord: { id: 71, serviceRequestId: 61, referenceNumber: 'CASE-1071' } });
+      await expect(approve(who)).resolves.toMatchObject({ case: { referenceNumber: 'CASE-1071' } });
+    });
+  });
+
+  test('production: a designated test owner needs a binding, an ordinary patient does not, and the name plays no part', async () => {
+    process.env.BITRIX_PRIVATE_CHARTER_TEST_OWNER_IDS = '5, 7';
+    world61([]);
+    await refused('run_binding_required');
+    world61([], { request: { ...inReview, userId: 8, patientName: 'E2E-TEST Patient' } });
+    await expect(approve()).resolves.toMatchObject({ alreadyApproved: false });
+  });
+
+  test('production: an unreadable test owner list refuses every unbound request', async () => {
+    process.env.BITRIX_PRIVATE_CHARTER_TEST_OWNER_IDS = '7;8';
+    world61([]);
+    await refused('test_owner_list_invalid');
+  });
+
+  test('a request that is already approved is answered as before, without a binding', async () => {
+    process.env.NODE_ENV = 'test';
+    world61([], { request: { ...inReview, reviewStatus: 'approved' }, caseRecord: { id: 71, serviceRequestId: 61, referenceNumber: 'CASE-1071' } });
+    await expect(approve()).resolves.toMatchObject({ alreadyApproved: true });
+    expect(writes).toEqual([]);
+  });
+
+  test.each(['commercialair_stretcher', 'commercialair_wheelchair'])('%s needs no binding and none is looked up', async (serviceKey) => {
+    process.env.NODE_ENV = 'test';
+    const tx = world61([], { request: { ...inReview, serviceKey } });
+    await approve().catch((err) => expect(String(err.publicCode)).not.toMatch(/run_binding|test_owner/));
+    expect(tx.requestEvent.findMany).not.toHaveBeenCalled();
   });
 });

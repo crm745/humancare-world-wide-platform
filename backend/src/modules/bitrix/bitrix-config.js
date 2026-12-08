@@ -75,6 +75,13 @@ function isQuotationSyncActive(env = process.env) {
   return isQuotationSyncRequested(env) && isPrivateCharterDealWorkerActive(env);
 }
 
+// Automatic publication of Private Charter quotations in PRODUCTION. A switch of its own, OFF unless it says exactly
+// BITRIX_PRIVATE_CHARTER_AUTO_PUBLISH_ENABLED=true. It is only read under NODE_ENV=production; what else must be true is decided in
+// quotations/quotation-auto-publish.config.js. A bad value disables only this and never stops a process.
+function isPrivateCharterAutoPublishRequested(env = process.env) {
+  return env.BITRIX_PRIVATE_CHARTER_AUTO_PUBLISH_ENABLED === 'true';
+}
+
 // ---- which Bitrix24 portal may be contacted ----------------------------------------------------------------------------
 // BITRIX_ALLOWED_PORTAL_HOST is a bare host name (no scheme, path or wildcard), for example "sandbox.example.bitrix24.in".
 // The host of BITRIX24_WEBHOOK_URL must equal it EXACTLY, or nothing is sent. In a test environment (NODE_ENV=test) the
@@ -177,6 +184,7 @@ module.exports = {
   isCommercialDealKey,
   isQuotationSyncRequested,
   isQuotationSyncActive,
+  isPrivateCharterAutoPublishRequested,
   bitrixConfigurationProblems,
   assertBitrixConfiguration,
   bitrixRateLimitSettings,

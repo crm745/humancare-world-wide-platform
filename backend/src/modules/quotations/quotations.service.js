@@ -8,8 +8,9 @@
 //                it needs a fresh scan, confirmation, publication and a fresh patient acceptance)
 //
 // RULES THAT ARE NEVER BROKEN HERE
-//   * accepted and rejected versions are immutable: no action changes them (an accepted live version may only be superseded by a NEWER published
-//     version, which sets supersededAt / supersededById / liveSlot and nothing else);
+//   * accepted and rejected versions are immutable: no action changes or replaces them. Once a quotation is accepted, or the Case has an invoice or a
+//     payment, nothing more is published or replaced via Admin new-version (the two *-quotation-protection.js modules). For Commercial, Bitrix sync is
+//     also blocked; for Private Charter, new Bitrix quotation drafts still synchronize as unpublished drafts without replacing the accepted quotation;
 //   * any change after publication is a NEW version (the sync creates it, or new-version below);
 //   * every action runs in ONE transaction that first locks the Case row (SELECT ... FOR UPDATE, the same lock the sync takes), then re-reads the
 //     quotation, then writes with a compare-and-set on (id, status, revision). The caller states the REVISION it looked at: if the version changed
@@ -17,14 +18,17 @@
 //   * a repeated confirm / publish / withdraw is a no-op that returns the current state (no second audit row, no second notification);
 //   * every action writes an append-only audit row in the same transaction; reading the PDF writes one too;
 //   * no invoice and no payment is created here (an invoice is created only when the patient ACCEPTS), nothing is written to Bitrix (the one read is the
-//     live Deal check before a person publishes a Commercial quotation, quotation-deal-check.js), and the database
+//     live Deal check before a person publishes a quotation, quotation-deal-check.js), and the database
 //     CHECKs of case_quotations (clean scan before confirmation, money pair, slots, decision, supersession) are a second line of defence.
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { quotationCaseProblem } = require('./quotation-eligibility');
-const { checkCommercialDealNow } = require('./quotation-deal-check');
+const { checkCommercialDealNow, checkPrivateCharterDealNow } = require('./quotation-deal-check');
+const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { commercialProtection, PROTECTIONS } = require('./commercial-quotation-protection');
+const { privateCharterProtection, PROTECTIONS: PRIVATE_CHARTER_PROTECTIONS } = require('./private-charter-quotation-protection');
+const { QUOTATION_SYNC_EVENT } = require('../bitrix/quotation-outbox');
 const { isCommercialDealKey } = require('../bitrix/bitrix-config');
 const { isUnderDealReview, isReviewStatus } = require('../../common/constants/deal-review.constants');
 const { createQuotationStorage, sha256Of } = require('../bitrix/quotation-storage');
@@ -120,7 +124,7 @@ function readinessBlockers(q, caseClosed) {
 }
 
 /** What the Admin Portal may offer for one version. `isHead`: highest version number; `hasWorking`: the Case has a draft or confirmed version;
- * `protection`: null, or why a Commercial Case takes no publication and no new version (commercial-quotation-protection.js). */
+ * `protection`: null, or why the Case takes no publication and no new version (the two *-quotation-protection.js modules). */
 function quotationActions(q, { isHead, hasWorking, caseClosed, protection = null }) {
   const blockers = readinessBlockers(q, caseClosed);
   return {
@@ -252,8 +256,12 @@ function audit(ctx, action, q, caseRecord, actor, { reasonCode, before, after } 
 // Commercial (Stretcher / Wheelchair): the confirmation and publication rows say exactly which document and money they covered, plus what was verified
 // live (`evidence`: the sweep's, or this service's own check of a person's publication; no HTTP request can pass it). Private Charter rows are unchanged.
 const isCommercialCase = (caseRecord) => isCommercialDealKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey);
-const protectionOf = async (db, caseRecord) => (isCommercialCase(caseRecord) ? commercialProtection(db, caseRecord.id) : null);
-// Refuses a publication or a new version of a protected Commercial Case, whoever asks.
+const isPrivateCharterCase = (caseRecord) => Boolean(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey === PRIVATE_CHARTER_KEY);
+const protectionOf = async (db, caseRecord) => {
+  if (isCommercialCase(caseRecord)) return commercialProtection(db, caseRecord.id);
+  return isPrivateCharterCase(caseRecord) ? privateCharterProtection(db, caseRecord.id) : null;
+};
+// Refuses a publication or a new version of a protected Case, whoever asks.
 async function assertNotProtected(db, caseRecord) {
   const protection = await protectionOf(db, caseRecord);
   if (protection) throw conflict(protection.code, protection.message);
@@ -266,29 +274,44 @@ function commercialFacts(q, caseRecord, evidence) {
   };
 }
 
-// A Commercial publication (and an automatic confirmation) re-reads the review state under the Case lock (a locking read: a review may have just opened).
+// A Commercial or Private Charter publication (by a person or automatic), and an automatic confirmation, re-reads the review state under the Case lock (a
+// locking read: a review may have just opened). Private Charter: a link that has meanwhile disappeared or been left in "error" is refused too.
 async function assertNotUnderReview(tx, caseRecord) {
-  if (!isCommercialCase(caseRecord)) return;
+  if (!isCommercialCase(caseRecord) && !isPrivateCharterCase(caseRecord)) return;
   const [link] = (await tx.$queryRaw`SELECT sync_status AS syncStatus FROM bitrix_deal_links WHERE case_id = ${caseRecord.id} FOR UPDATE`) || [];
-  if (isUnderDealReview(caseRecord) || isReviewStatus(link && link.syncStatus)) throw conflict('case_under_review', 'This Case is under review, so its quotation cannot be published.');
+  if (isUnderDealReview(caseRecord) || isReviewStatus(link && link.syncStatus)) throw conflict('case_under_review', DEAL_REFUSALS.case_under_review);
+  if (isPrivateCharterCase(caseRecord) && (!link || link.syncStatus === 'error')) throw conflict('deal_link_unresolved', DEAL_REFUSALS.deal_link_unresolved);
 }
 
-// A PERSON's publication of a Commercial quotation gets the same live Deal check as the automatic one, before the transaction (no network call is made while
-// the Case is locked). Resolves { revision, facts }, or null when there is nothing to check here (the transaction then gives its own refusal).
+// A Private Charter version is not published while a change Bitrix24 reported for the Case is still waiting to be synchronized: what is stored may be stale.
+async function assertNoPendingSync(tx, caseRecord) {
+  if (!isPrivateCharterCase(caseRecord)) return;
+  const waiting = await tx.integrationOutbox.findFirst({ where: { caseId: caseRecord.id, eventType: QUOTATION_SYNC_EVENT, status: { in: ['pending', 'processing'] } }, select: { id: true } });
+  if (waiting) throw conflict('quotation_sync_pending', 'A change of this quotation in Bitrix24 is still being synchronized, so it was not published. Wait a moment, reload and look again.');
+}
+
+// A PERSON's publication of a Commercial or Private Charter quotation gets a live Deal check before the transaction (no network call is made while the Case is
+// locked). Resolves { revision, facts }, or null when there is nothing to check here (the transaction then gives its own refusal).
 const DEAL_REFUSALS = {
   bitrix_unavailable: 'Bitrix24 could not be read, so the quotation was not published. Try again.',
   stage_not_quoted: 'The Deal is not in the stage "Quoted".',
+  stage_not_eligible: 'The Deal is not in a stage that takes a quotation.',
+  deal_closed: 'The Bitrix24 Deal is closed (won or lost), so the quotation was not published.',
   bitrix_content_differs: 'The file, amount or currency in Bitrix24 differs from this version. Wait for the synchronization and look again.',
   case_under_review: 'This Case is under review, so its quotation cannot be published.',
+  deal_identity_mismatch: 'The Bitrix24 Deal is not verified as this patient\'s Deal, so the quotation was not published.',
+  deal_link_unresolved: 'The link between this Case and its Bitrix24 Deal is unresolved, so the quotation was not published. It must be checked first.',
 };
+const needsLiveCheck = (caseRecord) => isCommercialCase(caseRecord) || isPrivateCharterCase(caseRecord);
 async function liveDealCheck(ctx, quotationId, revision) {
   const q = await ctx.prisma.caseQuotation.findUnique({ where: { id: quotationId } });
   if (!q || q.status !== 'confirmed' || q.revision !== revision) return null;
   const caseRecord = await loadCase(ctx.prisma, q.caseId);
-  if (!isCommercialCase(caseRecord)) return null;
-  await assertNotProtected(ctx.prisma, caseRecord);
+  if (!needsLiveCheck(caseRecord)) return null;
+  await assertNotProtected(ctx.prisma, caseRecord); // a protected Case is refused without a call to Bitrix24; asked again under the lock
+  const commercial = isCommercialCase(caseRecord);
   if (isUnderDealReview(caseRecord)) throw conflict('case_under_review', DEAL_REFUSALS.case_under_review);
-  const result = await checkCommercialDealNow(ctx, q, caseRecord);
+  const result = commercial ? await checkCommercialDealNow(ctx, q, caseRecord) : await checkPrivateCharterDealNow(ctx, q);
   if (result.problem) throw conflict(result.problem, DEAL_REFUSALS[result.problem] || 'The Bitrix24 Deal does not match this quotation, so it was not published.');
   return { revision: q.revision, facts: result.facts };
 }
@@ -335,21 +358,20 @@ async function publishQuotation({ quotationId, adminId, adminRole, revision, val
     if (q.status !== 'confirmed') throw conflict('quotation_not_publishable', `Only a confirmed quotation can be published (this one is ${q.status}).`);
     expectRevision(q, expected);
     assertReady(q, caseRecord);
-    // A person's Commercial publication is only of the exact revision whose Deal was just read.
-    if (!admin.automation && isCommercialCase(caseRecord) && (!verified || verified.revision !== q.revision)) throw conflict('quotation_changed', 'The quotation changed while it was being checked. Reload it and look again.');
+    // A person's publication is only of the exact revision whose Deal was just read.
+    if (!admin.automation && needsLiveCheck(caseRecord) && (!verified || verified.revision !== q.revision)) throw conflict('quotation_changed', 'The quotation changed while it was being checked. Reload it and look again.');
     await assertNotUnderReview(tx, caseRecord);
+    await assertNoPendingSync(tx, caseRecord);
     await assertFileIntact(ctx, q);
 
-    // The Case's previous live version is replaced by this one: a published one becomes superseded. Private Charter only: an accepted one keeps its status
-    // and only records what replaced it (accepted versions are otherwise immutable). A Commercial accepted version is never replaced.
+    // The Case's previous live version is replaced by this one: a published one becomes superseded. An accepted one is never replaced.
     const live = await tx.caseQuotation.findFirst({ where: { caseId: caseRecord.id, liveSlot: 1 } });
     if (live && live.id !== q.id) {
       // What the transaction itself sees (assertNotProtected above; an acceptance committed meanwhile also fails the compare-and-set below).
-      if (live.status === 'accepted' && isCommercialCase(caseRecord)) throw conflict('accepted_quotation_immutable', PROTECTIONS.accepted_quotation_immutable);
-      const supersededStatus = live.status === 'published' ? 'superseded' : live.status;
-      await casUpdate(tx, live, { status: supersededStatus, supersededAt: ctx.now(), supersededById: q.id, liveSlot: null });
+      if (live.status === 'accepted') throw conflict('accepted_quotation_immutable', (isCommercialCase(caseRecord) ? PROTECTIONS : PRIVATE_CHARTER_PROTECTIONS).accepted_quotation_immutable);
+      await casUpdate(tx, live, { status: 'superseded', supersededAt: ctx.now(), supersededById: q.id, liveSlot: null });
       await appendAuditLog(tx, audit(ctx, 'quotation.superseded', live, caseRecord, admin, {
-        reasonCode: 'newer_version_published', before: { status: live.status }, after: { status: supersededStatus, supersededById: q.id },
+        reasonCode: 'newer_version_published', before: { status: live.status }, after: { status: 'superseded', supersededById: q.id },
       }));
     }
     await casUpdate(tx, q, { status: 'published', workingSlot: null, liveSlot: 1, publishedByAdminId: admin.adminId, publishedAt: ctx.now(), validUntil: until });

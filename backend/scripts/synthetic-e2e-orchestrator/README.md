@@ -28,6 +28,8 @@ npm run e2e:synthetic
 ```
 Options: `--headless`, `--gate-only`, `--reuse-web-build <dir>`, `--recover` (terminates only this tool's own orphaned API/worker from a crashed run), `--cleanup <runId> [--apply]` (dry-run unless `--apply`; never deletes audit rows). `--spawn-worker`, `--web-url`, `--api-url` were removed.
 
+**Private Charter approval needs** `BITRIX_PRIVATE_CHARTER_RUN_SECRET` and `NON_PRODUCTION_CASE_REFERENCE_BASE` in `backend/.env` (preflight refuses without them). After the clean scan the run binds `RUN-<runId>` to its own request.
+
 ### `--gate-only` (isolation check, no patient)
 ```powershell
 npm run e2e:synthetic -- --gate-only --reuse-web-build "$env:TEMP\hc-web-verify"
@@ -58,3 +60,31 @@ Layers, in the order they apply:
 
 ## Tests
 `npm run test:synthetic-orchestrator` (standalone `node:test`, `tests/isolation/synthetic-*.node-test.js`). Local mock endpoints only (`127.0.0.1`, `127.0.0.2` as the "Bitrix" stand-in, `*.test`/`*.invalid` names): no database, no firewall change, no real Bitrix, no live journey. Never `npm test` for this feature.
+
+## Private Charter local run (fake Bitrix and Razorpay)
+Run from `backend/` in Git Bash. Needs a disposable MySQL on 127.0.0.1:3307 and ClamAV with signatures under 7 days old; both live in `.synthetic-e2e-runs/` (gitignored).
+```bash
+E2E="$(pwd -W)/.synthetic-e2e-runs"
+# each of these two in its own terminal
+"/c/Program Files/MySQL/MySQL Server 26.7/bin/mysqld.exe" --no-defaults --datadir="$E2E/mysql-e2e/data" --port=3307 --bind-address=127.0.0.1 --mysqlx=OFF --console
+"/c/Program Files/ClamAV/clamd.exe" --foreground --config-file="$E2E/clamav/clamd.conf"
+# update signatures when stale, then run
+"/c/Program Files/ClamAV/freshclam.exe" --config-file="$E2E/clamav/freshclam.conf"
+PC_E2E_DATABASE_URL="mysql://pc_e2e:pc_e2e_local@127.0.0.1:3307/humancare_dev" npm run e2e:private-charter
+```
+After a schema change: `npx prisma generate`, and `npx prisma migrate deploy` with `DATABASE_URL` set to the disposable database.
+
+## Private Charter manual testing with the mobile app
+`private-charter/manual.js` keeps fake Bitrix, fake Razorpay and the isolated API (`127.0.0.1:4401`) running until Ctrl+C. Start MySQL (3307) and ClamAV as above, then from `backend/` in PowerShell:
+```powershell
+$env:PC_E2E_DATABASE_URL = "mysql://pc_e2e:pc_e2e_local@127.0.0.1:3307/humancare_dev"
+node scripts/synthetic-e2e-orchestrator/private-charter/manual.js --phone +91XXXXXXXXXX
+```
+* `--phone` (repeatable) is a Firebase **test** number; without it `phone-pool.local.json` is used. Only Private Charter requests those accounts create after the run started are processed.
+* `--resume <runId>` continues a run (its requests, fake Deals and uploads, kept under `.synthetic-e2e-runs/<runId>/`).
+* Commands at the `manual>` prompt: `status`, `quote [request] [--amount n]`, `pay [request]`, `won [request]`, `final [request]`, `quit`. A quotation publishes about 2 minutes after `quote`.
+* Mobile app (`apps/mobile`): `$env:EXPO_PUBLIC_API_URL = "http://10.0.2.2:4401"` (emulator) or `http://127.0.0.1:4401` with `adb reverse tcp:4401 tcp:4401` (USB phone), then `npx expo start --dev-client --clear`. Without the variable `apps/mobile/.env` points the app at **production**.
+* Safety: the database server's data directory must be under `.synthetic-e2e-runs/`. The one external request is an anonymous GET of Google's public Firebase certificates before the network guard is installed (if phone verification starts failing after some hours, restart with `--resume`). The hosted Checkout page is replaced by a "payment disabled" page. Any other outbound attempt is blocked and stops processing.
+* Not isolated: the app itself still talks to Firebase for the OTP. Sign in with the mobile number; email codes are never shown.
+
+Tests: `node --test tests/isolation/private-charter-manual.node-test.js` and `npx jest --config jest.safe.config.js private-charter-e2e-driver`.

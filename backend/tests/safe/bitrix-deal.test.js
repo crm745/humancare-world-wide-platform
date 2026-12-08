@@ -364,6 +364,60 @@ describe('finding a Deal by its reference', () => {
     expect((await find(reply(200, { result: [deal(1, { CATEGORY_ID: '12' })] }))).status).toBe('uncertain');
     expect((await find(reply(200, { result: [deal(1, { [FIELD.REFERENCE]: REF.toLowerCase() }), deal(2)] }))).dealIds).toEqual(['2']);
   });
+  // Private Charter looks for the reference in every category, and its answer must prove it is complete.
+  describe('anyCategory: the answer must be provably complete', () => {
+    const search = (body) => findDealsByReference(REF, { env: ENV_ON, fetchImpl: fetchReturning(reply(200, body)), anyCategory: true });
+
+    test('sends no category filter', async () => {
+      const fetchImpl = fetchReturning(reply(200, { result: [], total: 0 }));
+      await findDealsByReference(REF, { env: ENV_ON, fetchImpl, anyCategory: true });
+      expect(JSON.parse(fetchImpl.mock.calls[0][1].body).filter).toEqual({ [`=${FIELD.REFERENCE}`]: REF });
+    });
+
+    test('a matching total gives none, single (in any category) or multiple', async () => {
+      expect(await search({ result: [], total: 0 })).toEqual({ status: 'none', dealIds: [] });
+      expect(await search({ result: [deal(5, { CATEGORY_ID: '12' })], total: 1 })).toEqual({ status: 'single', dealIds: ['5'], stageId: 'C38:NEW' });
+      expect(await search({ result: [deal(5), deal(6)], total: 2 })).toMatchObject({ status: 'multiple', dealIds: ['5', '6'] });
+    });
+
+    test.each([
+      ['missing', undefined, 'total_invalid'], ['null', null, 'total_invalid'], ['an empty string', '', 'total_invalid'], ['a digit string', '1', 'total_invalid'],
+      ['text', 'many', 'total_invalid'], ['a boolean', true, 'total_invalid'], ['a list', [], 'total_invalid'], ['an object', {}, 'total_invalid'],
+      ['negative', -1, 'total_invalid'], ['fractional', 1.5, 'total_invalid'], ['not a safe integer', 2 ** 53, 'total_invalid'],
+      ['more than returned', 3, 'truncated'],
+    ])('total %s: uncertain, with or without Deals', async (_name, total, reason) => {
+      const body = total === undefined ? {} : { total };
+      expect(await search({ result: [deal(5)], ...body })).toEqual({ status: 'uncertain', dealIds: [], reason });
+      expect(await search({ result: [], ...body })).toEqual({ status: 'uncertain', dealIds: [], reason });
+    });
+
+    test('a total smaller than the number of Deals returned is inconsistent', async () => {
+      expect(await search({ result: [deal(5), deal(6)], total: 1 })).toEqual({ status: 'uncertain', dealIds: [], reason: 'total_inconsistent' });
+      expect(await search({ result: [deal(5)], total: 0 })).toEqual({ status: 'uncertain', dealIds: [], reason: 'total_inconsistent' });
+    });
+
+    test('a next page is refused whatever the total says', async () => {
+      expect(await search({ result: [deal(5)], total: 1, next: 50 })).toEqual({ status: 'uncertain', dealIds: [], reason: 'truncated' });
+    });
+
+    test.each([
+      ['another reference', deal(6, { [FIELD.REFERENCE]: 'OTHER' })],
+      ['a different-case reference', deal(6, { [FIELD.REFERENCE]: REF.toLowerCase() })],
+      ['a padded reference', deal(6, { [FIELD.REFERENCE]: ` ${REF}` })],
+      ['no reference', deal(6, { [FIELD.REFERENCE]: undefined })],
+      ['no usable ID', deal(6, { ID: '007' })],
+      ['an empty entry', null],
+      ['the same Deal again', deal(5)],
+    ])('one good Deal next to one with %s: uncertain, nothing is silently dropped', async (_name, other) => {
+      expect(await search({ result: [deal(5), other], total: 2 })).toEqual({ status: 'uncertain', dealIds: [], reason: 'filter_not_honoured' });
+    });
+
+    test('the category-filtered search is as before: no total needed, a stray Deal is left out', async () => {
+      expect(await find(reply(200, { result: [] }))).toEqual({ status: 'none', dealIds: [] });
+      expect(await find(reply(200, { result: [deal(1, { [FIELD.REFERENCE]: 'OTHER' }), deal(2)], total: 'x' }))).toMatchObject({ status: 'single', dealIds: ['2'] });
+    });
+  });
+
   test('a lookup is not made for a missing or padded reference', async () => {
     const fetchImpl = jest.fn();
     expect((await findDealsByReference(' HC ', { env: ENV_ON, fetchImpl })).status).toBe('uncertain');

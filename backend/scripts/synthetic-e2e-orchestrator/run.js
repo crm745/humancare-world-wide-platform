@@ -35,8 +35,10 @@ function parseArgs(argv) {
     else if (a === '--cleanup') o.cleanup = argv[++i];
     else if (a === '--apply') o.apply = true;
     else if (a === '--gate-only') o.gateOnly = true;
-    // Commercial Airlines (commercial/run.js). Without these options the Private Charter run is exactly what it was.
-    else if (['--travel-type', '--resume-deal', '--resume-run', '--cleanup-record', '--confirm'].includes(a)) {
+    else if (a === '--private-charter') o.privateCharter = true;
+    else if (a === '--pc-prerequisites') o.pcPrerequisites = true;
+    // Commercial Airlines (commercial/run.js) and Private Charter fake E2E (private-charter/run.js). Without these options the existing keys are unchanged.
+    else if (['--travel-type', '--resume-deal', '--resume-run', '--cleanup-record', '--confirm', '--continue-request', '--resume-private-charter', '--patient-name'].includes(a)) {
       const value = argv[++i];
       if (!value || value.startsWith('--')) throw new Error(`${a} needs a value`);
       o[a.slice(2).replace(/-(\w)/g, (_m, c) => c.toUpperCase())] = value;
@@ -84,6 +86,16 @@ async function main() {
   // Commercial Airlines has its own sequence; it never loads backend/.env into this process.
   if (opts.travelType || opts.resumeDeal || opts.resumeRun || opts.cleanupRecord) return require('./commercial/run').main(opts, { runsDir: RUNS_DIR, locksDir: LOCKS_DIR, loadPhonePool });
 
+  // Private Charter fake E2E / continuation driver.
+  if (opts.privateCharter || opts.continueRequest || opts.resumePrivateCharter || opts.pcPrerequisites) {
+    const forwarded = [];
+    if (opts.pcPrerequisites) forwarded.push('--prerequisites');
+    if (opts.continueRequest) forwarded.push('--continue-request', String(opts.continueRequest));
+    if (opts.resumePrivateCharter) forwarded.push('--resume', opts.resumePrivateCharter);
+    if (opts.patientName) forwarded.push('--patient-name', opts.patientName);
+    return require('./private-charter/run').main(forwarded);
+  }
+
   if (opts.recover) {
     const processGuard = require('./processGuard');
     const r = processManager.recoverOrphans(RUNS_DIR, 'none', { listNodeProcesses: processGuard.listNodeProcesses });
@@ -118,6 +130,13 @@ async function main() {
   }
 }
 
+// The existing operator script, called in this process with this run's own request. Its signed row is what approval and Deal creation require.
+async function bindRunId({ prisma, requestId, ownerId, runId, env = process.env }) {
+  const { run, OPT_IN } = require('../private-charter-run-bind');
+  const result = await run({ argv: [String(requestId), '--owner-id', String(ownerId), '--run-id', `RUN-${runId}`], env: { ...env, [OPT_IN]: 'true' }, prisma });
+  if (!result.ok) throw new Error(`Run ID binding refused: ${result.code}`);
+}
+
 function defaultDeps() {
   const processGuard = require('./processGuard');
   const config = require('./config');
@@ -136,6 +155,7 @@ function defaultDeps() {
     waitForCleanScan: require('./waitForScan').waitForCleanScan,
     waitForApproval: require('./waitForApproval').waitForApproval,
     resolveEligibleAdminId: require('./adminResolver').resolveEligibleAdminId,
+    bindRunId,
     issueMarker: require('./issueMarker').issueMarker,
     verifyOutcome: require('./verify').verifyOutcome,
     exit: (code) => process.exit(code),
@@ -286,7 +306,8 @@ async function orchestrate(prisma, opts, context, overrides = {}) {
     };
     ctx.scan = await d.waitForCleanScan(prisma, submission.requestId, { onTick: guardTick });
 
-    // 7. signed synthetic marker (existing script) -> existing engine approves via the dedicated worker
+    // 7. Run ID binding (outside production approval refuses without one), then the signed synthetic marker (existing script) -> existing engine approves
+    await d.bindRunId({ prisma, requestId: submission.requestId, ownerId: request.userId, runId });
     const adminId = await d.resolveEligibleAdminId(prisma);
     ctx.marker = d.issueMarker({ requestId: submission.requestId, ownerId: request.userId, adminId, runId, documents: ctx.scan.length });
     ctx.approval = await d.waitForApproval(prisma, submission.requestId, { onTick: guardTick });
@@ -313,7 +334,7 @@ async function orchestrate(prisma, opts, context, overrides = {}) {
 }
 
 // Assigned before main() starts: commercial/run.js requires this module back while main() is running.
-module.exports = { parseArgs, loadPhonePool, orchestrate, runGateOnly, resolvePortalAddresses, RUNS_DIR };
+module.exports = { bindRunId, parseArgs, loadPhonePool, orchestrate, runGateOnly, resolvePortalAddresses, RUNS_DIR };
 
 if (require.main === module) {
   main().then((code) => process.exit(typeof code === 'object' ? code.exitCode : code), (err) => { console.error(`fatal: ${err.message}`); process.exit(2); });

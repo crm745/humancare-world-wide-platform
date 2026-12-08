@@ -17,6 +17,10 @@ const { activationCutoffFor, cutoffConfig } = require('./commercial-activation-c
 
 // A manual-review marker, in last_error (the status vocabulary is fixed by M6, so "ambiguous" stays the status).
 const MANUAL_REVIEW_PREFIX = 'manual_review_required';
+// last_error of a Private Charter event that was NOT sent because Bitrix24 already had a Deal with its reference: recovery may adopt that Deal.
+const PRECHECK_REFERENCE_EXISTS = 'precheck:reference_exists';
+// Private Charter: manual review of a Deal that WAS created (its ID is on the link) but could not be verified when read back.
+const READBACK_REVIEW = 'readback';
 const MAX_ERROR_LENGTH = 500;
 // The visible name prefix of the synthetic E2E orchestrator's identity. Its requests are approved and given a Case and an outbox event (so the whole
 // approval path is exercised), but that identity must NEVER be dispatched to a live Bitrix24 portal: the candidate queries below never offer such an
@@ -419,5 +423,5 @@ async function recoverExpiredLeases(db, { maxClaims, caseIds, eventIds }) {
 
 module.exports = {
   normalizeCaseIds, normalizeEventIds, MAX_SCOPE_CASES, SCOPED_CANDIDATES_SQL, COMMERCIAL_SCOPED_CANDIDATES_SQL, SYNTHETIC_IDENTITY_PREFIX,
-  commercialDealEligibilityProblem, findCandidateIds, claim, markExternalCallStarted, writeResult, writeRetry, recoverExpiredLeases, cleanError, MANUAL_REVIEW_PREFIX,
+  commercialDealEligibilityProblem, PRECHECK_REFERENCE_EXISTS, READBACK_REVIEW, findCandidateIds, claim, markExternalCallStarted, writeResult, writeRetry, recoverExpiredLeases, cleanError, MANUAL_REVIEW_PREFIX,
 };

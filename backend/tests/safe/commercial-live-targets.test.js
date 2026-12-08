@@ -58,8 +58,8 @@ describe('the environment', () => {
     refused({ BITRIX_PRODUCTION_DATA_ENABLED: 'true' });
   });
 
-  test('humancare_production on the confirmed RDS host remains classified as production when configured', () => {
-    const rdsEnv = { DATABASE_URL: 'mysql://u:p@humancare-production.cjoqmsqaqtj3.ap-southeast-2.rds.amazonaws.com:3306/humancare_production' };
+  test('humancare_production on a remote database host remains classified as production when configured', () => {
+    const rdsEnv = { DATABASE_URL: 'mysql://u:p@production-db.example.invalid:3306/humancare_production' };
     expect(targets(rdsEnv)).toEqual([TARGET]);
     expect(isTarget({}, rdsEnv)).toBe(true);
   });

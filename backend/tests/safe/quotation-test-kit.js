@@ -26,7 +26,7 @@ function makeWorld(over = {}) {
   return {
     clock: new Date('2030-01-02T10:00:00Z').getTime(),
     caseRecord: { id: 3037, referenceNumber: REF, status: 'in_progress', serviceRequestId: 4672 },
-    request: { id: 4672, userId: 55, serviceKey: 'privatecharter', reviewStatus: 'approved', bitrixLeadId: null },
+    request: { id: 4672, userId: 55, serviceKey: 'privatecharter', reviewStatus: 'approved', bitrixLeadId: null, patientName: 'Asha Rao', patientContact: '+971501234567' },
     // Push device registry and delivery rows (what enqueuePushDeliveries reads and writes), and the patient's notification preferences by user id.
     devices: [], deliveries: [], prefs: {},
     notifications: [], admins: [{ id: 7, name: 'Asha Admin', status: 'active', role: 'admin' }, { id: 8, name: 'Ravi Super', status: 'active', role: 'superadmin' }, { id: 9, name: 'Old Admin', status: 'disabled', role: 'admin' }], pushes: [],
@@ -77,6 +77,21 @@ function attachInvoices(db, world) {
   return db;
 }
 
+// Makes the fake Bitrix hold exactly the newest CONFIRMED version (file, bytes' checksum, amount, currency), which a person's publication verifies live.
+// Whatever a test puts in `state.deal` for other fields (stage, name, reference) still applies.
+function mirrorQuotation(rig) {
+  const version = () => [...rig.world.quotations].reverse().find((q) => q.status === 'confirmed');
+  const { getDeal, getDealFileField, downloadBitrixFile } = rig.api;
+  rig.api.getDeal = jest.fn(async (...args) => {
+    const read = await getDeal(...args);
+    const q = version();
+    return !q || read.status !== 'ok' ? read : { ...read, deal: { ...read.deal, [FILE_FIELD]: { id: q.bitrixFileId }, [AMOUNT_FIELD]: q.bitrixAmountRaw, [CURRENCY_FIELD]: q.bitrixCurrencyRaw } };
+  });
+  rig.api.getDealFileField = jest.fn(async (...args) => (version() ? { status: 'ok', file: { id: version().bitrixFileId } } : getDealFileField(...args)));
+  rig.api.downloadBitrixFile = jest.fn(async (...args) => (version() ? { sha256: version().sha256 } : downloadBitrixFile(...args)));
+  return rig;
+}
+
 function makePrisma(world) {
   let chain = Promise.resolve();
   const uniq = (row, ignoreId) => {
@@ -87,6 +102,9 @@ function makePrisma(world) {
     }
   };
   const db = {
+    // Read only, for the quotation protections: nothing can create an invoice or a payment through this client (attachInvoices adds the invoice writes).
+    invoice: { findFirst: jest.fn(async ({ where }) => world.invoices.find((x) => matches(x, where)) || null) },
+    payment: { findFirst: jest.fn(async ({ where }) => (world.payments || []).find((x) => matches(x, where)) || null) },
     bitrixDealLink: { findUnique: jest.fn(async () => ({ ...world.link, case: { ...world.caseRecord, serviceRequest: { ...world.request } } })) },
     caseQuotation: {
       findFirst: jest.fn(async ({ where: full }) => {
@@ -121,6 +139,7 @@ function makePrisma(world) {
       }),
     },
     integrationOutbox: {
+      findFirst: jest.fn(async ({ where }) => world.events.find((e) => matches(e, where)) || null),
       create: jest.fn(async ({ data }) => {
         if (world.events.some((e) => e.idempotencyKey === data.idempotencyKey)) { const e = new Error('unique'); e.code = 'P2002'; throw e; }
         const event = { id: world.nextEventId, status: 'pending', attempts: 0, nextAt: 0, lockedBy: null, lockedUntil: null, lastError: null, caseId: data.caseId, idempotencyKey: data.idempotencyKey, eventType: data.eventType, entityType: data.entityType, payload: data.payload };
@@ -131,7 +150,11 @@ function makePrisma(world) {
     },
     // What the central notification core reads to check ownership (it is called with the same client as the publication).
     serviceRequest: { findUnique: jest.fn(async ({ where }) => (where.id === world.request.id ? { id: world.request.id, userId: world.request.userId } : null)) },
-    case: { findUnique: jest.fn(async ({ where }) => (where.id === world.caseRecord.id ? { id: world.caseRecord.id, serviceRequestId: world.caseRecord.serviceRequestId } : null)), findFirst: jest.fn(async ({ where }) => {
+    requestEvent: { findMany: jest.fn(async () => world.runEvents || []) }, // Private Charter Run ID bindings: none unless a test adds one
+    case: { findUnique: jest.fn(async ({ where, include }) => {
+      if (where.id !== world.caseRecord.id) return null;
+      return include && include.serviceRequest ? { ...world.caseRecord, serviceRequest: { ...world.request } } : { id: world.caseRecord.id, serviceRequestId: world.caseRecord.serviceRequestId };
+    }), findFirst: jest.fn(async ({ where }) => {
       const c = world.caseRecord;
       const keyed = where.id !== undefined || where.referenceNumber !== undefined || where.serviceRequestId !== undefined;
       const match = keyed
@@ -230,12 +253,18 @@ const dealBody = ({ fileId = 65834, amount, currency = '', stage = 'C38:NEW', re
   ...(amount === undefined ? {} : { [AMOUNT_FIELD]: amount }), [CURRENCY_FIELD]: currency,
 });
 
+// The patient's identity as the request's own Deal carries it (both pipelines' fields), which Private Charter verification compares.
+const identityFields = (request) => ({
+  UF_CRM_1775637288921: request.patientName, UF_CRM_PHONE_MOBILE: request.patientContact,
+  UF_CRM_1795169868: request.patientName, UF_CRM_1795171315: request.patientContact,
+});
+
 // Fake Bitrix: reads only. `state.deal` / `state.pdf` can be changed between passes.
-function makeApi(state) {
+function makeApi(state, world) {
   const calls = [];
   return {
     calls, BitrixDealCallError,
-    getDeal: jest.fn(async () => { calls.push('crm.deal.get'); if (state.dealError) return { status: state.dealError }; return { status: 'ok', deal: state.deal }; }),
+    getDeal: jest.fn(async () => { calls.push('crm.deal.get'); if (state.dealError) return { status: state.dealError }; return { status: 'ok', deal: { ...(world && identityFields(world.request)), ...state.deal } }; }),
     getDealFileField: jest.fn(async () => { calls.push('crm.item.get'); const id = state.deal[FILE_FIELD] ? String(state.deal[FILE_FIELD].id) : null; return { status: 'ok', file: id ? { id } : null }; }),
     downloadBitrixFile: jest.fn(async () => {
       calls.push('download');
@@ -253,7 +282,7 @@ function makeRig(over = {}) {
   const state = { deal: dealBody(), pdf: pdf('one') };
   const log = { error: jest.fn(), warn: jest.fn(), info: jest.fn(), log: jest.fn() };
   const rig = {
-    world, root, state, log, prisma: makePrisma(world), store: makeStore(world), api: makeApi(state), storage: createLocalStorage({ root }),
+    world, root, state, log, prisma: makePrisma(world), store: makeStore(world), api: makeApi(state, world), storage: createLocalStorage({ root }),
     ctx: (extra = {}) => ({ prisma: rig.prisma, store: rig.store, api: rig.api, storage: rig.storage, env: ENV_ON, log, workerId: 'w1', now: () => new Date(world.clock), ...extra }),
     filesOnDisk: () => {
       const out = [];
@@ -266,4 +295,4 @@ function makeRig(over = {}) {
   return rig;
 }
 
-module.exports = { ENV_ON, REF, DEAL, REF_FIELD, FILE_FIELD, AMOUNT_FIELD, CURRENCY_FIELD, pdf, sha, makeWorld, makePrisma, attachInvoices, makeStore, addEvent, dealBody, makeApi, makeRig, matches };
+module.exports = { mirrorQuotation, ENV_ON, REF, DEAL, REF_FIELD, FILE_FIELD, AMOUNT_FIELD, CURRENCY_FIELD, pdf, sha, makeWorld, makePrisma, attachInvoices, makeStore, addEvent, dealBody, identityFields, makeApi, makeRig, matches };

@@ -89,10 +89,16 @@ Names only. Real values go in the deployment secret store or the server's enviro
 - [ ] The backlog has been reviewed before a Deal switch is turned on. Commercial Deal events are recorded when a request is saved even while the switch is off, and the waiting ones are sent afterwards.
 - [ ] Automatic quotation detection is planned with **both** `STAGE_SYNC` and `QUOTATION` on: detection happens while inbound Deal events are processed.
 - [ ] The start-up log shows no `[ALERT] Bitrix24 ... configuration` line. A bad Commercial setting disables that service or capability without stopping the process.
-- [ ] `BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM`: Stretcher only. In production-data mode, a NEW Stretcher Deal is created only for a request whose
-  `created_at` is on/after this exact UTC instant (`YYYY-MM-DDTHH:mm:ss.sssZ`). Missing or invalid FAILS CLOSED (no new Stretcher Deal is created);
-  an already-ambiguous event is still looked up/reconciled regardless. Do not set it until the business owner has confirmed the exact activation
-  time, and confirm every request that must stay untouched has an earlier `created_at`.
+- [ ] `BITRIX_COMMERCIAL_STRETCHER_LIVE_FROM`: Stretcher only, separate from the Wheelchair cutoff. In production-data mode it controls BOTH new
+  Stretcher Deal creation AND automatic Stretcher medical report sharing: each applies only to a request whose `created_at` is on/after this instant.
+  It turns neither of them on; their own switches are still needed. If production already has a value, leave it unchanged. Otherwise do not set it
+  until the business owner has confirmed the exact activation time, and confirm every request that must stay untouched has an earlier `created_at`.
+  - Exact format: `YYYY-MM-DDTHH:mm:ss.sssZ`, for example (shape only) `2030-01-31T09:30:00.000Z`. UTC with a capital `Z`, and exactly three
+    millisecond digits. No offset such as `+05:30`, no spaces, and the date and time must exist.
+  - Missing or invalid FAILS CLOSED: no new Stretcher Deal is created and no Stretcher report is shared automatically. The API and worker still
+    start and log an `[ALERT] Bitrix24 Commercial configuration` line naming the variable.
+  - It does not stop the lookup of an already-ambiguous Deal creation, does not restrict manual Admin document sharing, and does not withdraw
+    existing shares.
 
 ### Wheelchair document auto-share activation
 
@@ -102,10 +108,41 @@ Both switches default to off. Wheelchair Deal creation and Wheelchair document a
 - [ ] `BITRIX_COMMERCIAL_DOCUMENTS_ENABLED=true` (shared with Stretcher: turning it on affects both), `BITRIX_SYNC_ENABLED=true` and `BITRIX_DEAL_PROFILE=actual`.
 - [ ] `BITRIX_PRODUCTION_DATA_ENABLED=true` (with `NODE_ENV=production` and a non-development database); without it only `E2E-TEST` records are processed.
 - [ ] The designated Admin exists, has role `admin` and status `active`, and is neither disabled nor locked (checked read-only; it is re-checked on every sweep).
-- [ ] The backlog of eligible, unshared Wheelchair Medical Reports (clean scan, patient upload, open Case with an actual Deal) has been inspected BEFORE activation. There is no activation cutoff: the first sweeps share every such report, up to 20 per 30-second pass.
+- [ ] `BITRIX_COMMERCIAL_WHEELCHAIR_LIVE_FROM` holds a valid activation cutoff (format under "Wheelchair activation cutoff" below). In production-data mode, automatic sharing considers only requests whose `created_at` is on/after it; while it is missing or invalid, nothing is shared automatically.
+- [ ] The backlog of eligible, unshared Wheelchair Medical Reports (clean scan, patient upload, open request and Case with an actual Deal, request created on/after the cutoff) has been inspected BEFORE activation. The first sweeps share every such report, up to 20 per 30-second pass.
 - [ ] A staging test with a synthetic (`E2E-TEST`) Wheelchair request passed: one clean report shared once, a revoked share not recreated, Stretcher unaffected.
 - [ ] Only then set the two Wheelchair variables above (approval required).
 - **Rollback:** set `BITRIX_COMMERCIAL_WHEELCHAIR_DOCUMENT_AUTO_SHARE_ENABLED` to anything other than `true` and restart only the relevant worker, after approval. Shares already created stay; revoke them through the Admin route if needed.
+
+### Wheelchair activation cutoff
+
+- [ ] `BITRIX_COMMERCIAL_WHEELCHAIR_LIVE_FROM`: required in production for new Wheelchair Deal creation and for Wheelchair document auto-sharing. It is separate from the Stretcher cutoff. If production already has a value, leave it unchanged; otherwise the business owner confirms the activation time before it is set.
+  - Exact format: `YYYY-MM-DDTHH:mm:ss.sssZ`, for example (shape only) `2030-01-31T09:30:00.000Z`. UTC with a capital `Z`, and exactly three millisecond digits. No offset such as `+05:30`, no spaces, and the date and time must exist.
+  - It is compared with the request's `created_at`: on/after is eligible, earlier is not.
+  - Missing or invalid FAILS CLOSED: no new Wheelchair Deal is created and no Wheelchair report is shared automatically. The API and worker still start and log an `[ALERT] Bitrix24 Commercial configuration` line naming the variable.
+  - It does not stop the lookup of an already-ambiguous Deal creation, does not restrict manual Admin document sharing, and does not withdraw existing shares.
+
+### Private Charter Deal switches
+
+These share the server's environment with Commercial. Each is on only when exactly `true`.
+
+| Setting | Turns on |
+|---|---|
+| `PRIVATE_CHARTER_REVIEW_WORKFLOW` | The Admin review workflow; approval opens the Case and queues the Deal |
+| `BITRIX_PRIVATE_CHARTER_DEAL_ENABLED` | Private Charter Deal processing. Needs `BITRIX_SYNC_ENABLED=true` and the review workflow. While it is on, Private Charter creates no Bitrix24 Lead |
+| `BITRIX_QUOTATION_SYNC_ENABLED` | Private Charter quotation synchronization (stored as unpublished drafts). Needs the Deal switch above |
+
+- [ ] The values match what is intended for Private Charter. The API and the worker **refuse to start** if the Deal switch is on without `BITRIX_SYNC_ENABLED=true` and the review workflow, or if quotation synchronization is on without the Deal switch.
+- [ ] `BITRIX_PRIVATE_CHARTER_AUTO_PUBLISH_ENABLED` stays unset or `false` until manual live end-to-end verification of Private Charter has succeeded (business decision).
+- [ ] Test accounts (optional): in production-data mode a request needs a signed Run ID binding only if its owner's user id is listed in `BITRIX_PRIVATE_CHARTER_TEST_OWNER_IDS` (comma separated; a list with an invalid entry refuses **every** unbound request). A binding needs the same `BITRIX_PRIVATE_CHARTER_RUN_SECRET` (32 characters or more) in the API and the worker. See `.env.example`.
+
+### Case numbering
+
+This applies to new `CASE-` references: Private Charter approval and corporate submission. Commercial requests are not affected; their Cases copy the request's `REQ-` reference.
+
+- [ ] `NON_PRODUCTION_CASE_REFERENCE_BASE` is **unset** in production. With any non-blank value, new `CASE-` Cases are refused (`case_reference_base_forbidden_in_production`).
+- [ ] Production numbering (`CASE-<1000 + case id>`) is in effect: `NODE_ENV=production`, `BITRIX_PRODUCTION_DATA_ENABLED=true`, and `DATABASE_URL` names a database that is not marked as development, test, staging, QA or E2E. Without these, production numbers are not used, and `humancare_production` refuses new `CASE-` Cases.
+- [ ] The API start-up log shows no `[ALERT] Case creation is refused` line.
 
 ### Quotation configuration
 
@@ -117,7 +154,7 @@ The switch is still off by default. **While it is off, or its configuration is w
 - [ ] `QUOTATION_AUTO_PUBLISH_FROM`: ISO 8601 UTC cutoff; older quotations are never touched.
 - [ ] `QUOTATION_AUTO_PUBLISH_ADMIN_ID`: an existing, active account of role `admin` (not `superadmin`). Automatic publication is recorded as the system acting under this account. If the account stops being usable, nothing is published.
 - [ ] `QUOTATION_AUTO_PUBLISH_SETTLE_SECONDS` (optional; default and minimum 120).
-- [ ] In production it also needs `NODE_ENV=production`, `BITRIX_PRODUCTION_DATA_ENABLED=true` and a non-development database. Private Charter is never auto-published in production.
+- [ ] In production it also needs `NODE_ENV=production`, `BITRIX_PRODUCTION_DATA_ENABLED=true` and a non-development database. Private Charter is auto-published in production only with its own switch, `BITRIX_PRIVATE_CHARTER_AUTO_PUBLISH_ENABLED` (off by default), and its own cutoff, `BITRIX_PRIVATE_CHARTER_AUTO_PUBLISH_FROM`. It also requires `BITRIX_PRODUCTION_DATABASE_NAME` (no default), which `DATABASE_URL` and `SELECT DATABASE()` must both match exactly; Commercial does not use it. It likewise requires `BITRIX_PRODUCTION_DATABASE_HOST=<production-database-hostname>` (bare hostname, no default). Configure the real hostname directly in the production server's environment, never in Git; it must match the host in `DATABASE_URL`. This checks the configured connection target, not the server reached over the network. A refusal is logged as `Private Charter automatic publication refused: <code>`. See `.env.example`.
 
 **What is checked before a Commercial quotation is published automatically**
 
@@ -129,7 +166,7 @@ The Case and Deal checks run before confirmation **and again immediately before 
 
 **Manual publication** of a Commercial quotation stays optional and makes the same live Deal check and Deal review check. It needs the API process to have the Bitrix24 settings and `BITRIX_COMMERCIAL_QUOTATION_ENABLED`; without them, or while Bitrix24 cannot be read, it is refused.
 
-**Accepted quotations and invoices (Commercial).** Once the patient has accepted a quotation, or the Case has an invoice, **no version of that Case can be published, automatically or by hand, and no new version can be created**. The accepted version is never replaced or superseded. A newer file from Bitrix24 is still stored, as a draft that cannot be published. **There is no amendment workflow:** a change after acceptance, including a genuine price change, cannot be made in the application.
+**Accepted quotations and invoices (Commercial).** Once the patient has accepted a quotation, or the Case has an invoice, **no version of that Case can be published, automatically or by hand, and no new version can be created**. The accepted version is never replaced or superseded. A changed file, amount or currency from Bitrix24 is **not stored**: synchronization creates no version and updates none (an existing draft stays as it was). The sync event is completed with `accepted_quotation_immutable` or `case_has_invoice` and audited as `quotation.sync_blocked_by_protection`; a file downloaded for that check is removed unless a version already refers to it. **There is no amendment workflow:** a change after acceptance, including a genuine price change, cannot be made in the application.
 
 **Blocked drafts do not hold up newer ones.** The sweep takes 10 quotations per travel type per pass. A version that can never be published at its current revision (accepted quotation, invoice, refunded Case, a confirmation made by a person) and any closed Case take no place. A new revision is looked at afresh.
 
@@ -174,8 +211,8 @@ Recorded, not fixed. Fixing any of them needs separate authorization.
 | 10 | **Refund review is not cleared (accepted):** a refunded Case stays under review permanently. There is no refund reconciliation or clearing workflow, and none is planned here. |
 | 11 | **No person checks a Commercial PDF before the patient sees it.** The checks cover integrity, malware, amount, currency and the Deal's state, not whether the document is the right one for this patient or agrees with the amount field. |
 | 12 | **SHA-256 proves the stored file, not the Bitrix file:** it shows the stored PDF is unchanged since download. A replacement in Bitrix24 is recognised by its new file ID. |
-| 13 | **A short window remains:** a change made in Bitrix24 after the last read and before the publication is saved is not seen by that publication. The next synchronization stores it as a new version. |
-| 14 | **No revision after acceptance or invoice:** such a version cannot be published by anyone, and there is no amendment workflow (section 3). |
+| 13 | **A short window remains:** a change made in Bitrix24 after the last read and before the publication is saved is not seen by that publication. The next synchronization stores it as a new version, unless the Case by then has an accepted quotation or an invoice. |
+| 14 | **No revision after acceptance or invoice:** no version is created or updated from Bitrix24, none can be published by anyone, and there is no amendment workflow (section 3). |
 | 15 | **Retryable blocks still use sweep places:** 10 older drafts of one travel type that stay blocked for a reason that could be resolved (for example the Deal left "Quoted", a wrong Required Service, or an open Lost or WON review) would delay newer ones until they are resolved or their Cases closed. |
 
 - [ ] Each item above has been read and accepted by the person approving the launch.

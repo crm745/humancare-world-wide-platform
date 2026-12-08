@@ -13,10 +13,10 @@ let rig; let seq;
 const OWNER = 55; // world.request.userId
 const STRANGER = 56;
 
-beforeEach(() => { rig = kit.makeRig(); seq = 0; });
+beforeEach(() => { rig = kit.mirrorQuotation(kit.makeRig()); seq = 0; });
 afterEach(() => rig.cleanup());
 
-const deps = (extra = {}) => ({ prisma: rig.prisma, storage: rig.storage, now: () => new Date(rig.world.clock), log: rig.log, ...extra });
+const deps = (extra = {}) => ({ prisma: rig.prisma, storage: rig.storage, api: rig.api, env: kit.ENV_ON, now: () => new Date(rig.world.clock), log: rig.log, ...extra });
 const row = (id) => rig.world.quotations.find((q) => q.id === id);
 const actions = () => rig.world.audit.map((a) => a.action);
 const HOUR = 3600 * 1000;
@@ -177,7 +177,7 @@ describe('accepting', () => {
       action: 'quotation.accepted', entityType: 'case_quotation', entityId: String(q.id), caseId: 3037, actorType: 'patient', actorId: '55', source: 'mobile_app',
       reasonCode: 'patient_accepted', beforeData: { status: 'published' }, idempotencyKey: `quotation.accepted:${q.id}`,
     });
-    for (const model of ['invoice', 'payment']) expect(rig.prisma[model]).toBeUndefined(); // an invoice is a later step
+    for (const model of ['invoice', 'payment']) expect(Object.keys(rig.prisma[model])).toEqual(['findFirst']); // an invoice is a later step
     expect(rig.prisma.notification.create).not.toHaveBeenCalled();
     expect(rig.prisma.caseQuotation.create).toHaveBeenCalledTimes(1); // only the seed
   });
@@ -342,10 +342,10 @@ describe('the Phase 1 and Phase 2 rules still hold after a patient decision', ()
     const r = await seed(); await reject(r);
     const snapshot = JSON.stringify(rig.world.quotations);
     await rejectsWith(adminCall('confirmQuotation', a), 409, 'quotation_not_draft');
-    await rejectsWith(adminCall('publishQuotation', a), 409, 'new_version_required');
+    await rejectsWith(adminCall('publishQuotation', a), 409, 'accepted_quotation_immutable');
     await rejectsWith(adminCall('withdrawQuotation', a, { reason: 'changed my mind' }), 409, 'quotation_immutable');
     await rejectsWith(adminCall('confirmQuotation', r), 409, 'quotation_not_draft');
-    await rejectsWith(adminCall('publishQuotation', r), 409, 'quotation_not_publishable');
+    await rejectsWith(adminCall('publishQuotation', r), 409, 'accepted_quotation_immutable'); // the Case has an accepted quotation
     await rejectsWith(adminCall('withdrawQuotation', r, { reason: 'changed my mind' }), 409, 'quotation_immutable');
     expect(JSON.stringify(rig.world.quotations)).toBe(snapshot);
   });

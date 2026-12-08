@@ -121,6 +121,7 @@ function makePrisma() {
   };
   return {
     tx,
+    requestEvent: { findMany: jest.fn(async () => []) },
     bitrixDealDocument: {
       findMany: jest.fn(async ({ where }) => [...world.shares.values()].filter((s) => s.dealLinkId === where.dealLinkId).map((s) => ({ ...s }))),
       findUnique: jest.fn(async ({ where }) => withRelations(shareOf(where.id))),
@@ -156,7 +157,7 @@ beforeEach(() => {
   for (const name of ['getDealFiles', 'updateDealFiles']) api[name] = jest.fn(api[name]);
   api.dealFiles.set(DEAL_ID, ['1001', '1002']); // two files Operations added by hand
   // The Deal the safeguards read: this Case's own test-pipeline Deal.
-  api.getDeal = jest.fn(async () => ({ status: 'ok', deal: { ID: DEAL_ID, CATEGORY_ID: '38', UF_CRM_1794548440549: 'CASE-3207', UF_CRM_6A2FB92FE1881: ['2844'] } }));
+  api.getDeal = jest.fn(async () => ({ status: 'ok', deal: { ID: DEAL_ID, CATEGORY_ID: '38', UF_CRM_1794548440549: 'CASE-3207', UF_CRM_6A2FB92FE1881: ['2844'], UF_CRM_1775637288921: 'E2E-TEST Patient' } }));
   notify = jest.fn(async () => true);
   log = { warn: jest.fn(), error: jest.fn(), log: jest.fn() };
   readFile = jest.fn(async () => PDF);
@@ -938,5 +939,45 @@ describe('scope and isolation', () => {
     await run();
     expect(api.isFake).toBe(true);
     expect(api.calls.map((c) => c.method)).toEqual(['crm.item.get', 'crm.item.update', 'crm.item.get']);
+  });
+});
+
+describe('Private Charter identity before a document is removed', () => {
+  const OURS = '7000000001';
+  const arrange = () => {
+    world.shares.set(1, newShare({ status: 'revoking', bitrixFileId: OURS, fileIdsBefore: ['1001', '1002'], tryCount: 2, revokedByAdminId: 3, revokeReason: 'sent by mistake' }));
+    api.dealFiles.set(DEAL_ID, ['1001', OURS]);
+    addEvent({ eventType: realStore.REMOVE_EVENT, entityId: '1:remove:2', payload: { shareId: 1, caseId: 7, tryNumber: 2 } });
+  };
+  const notModified = () => {
+    expect(api.updateDealFiles).not.toHaveBeenCalled();
+    expect(api.dealFiles.get(DEAL_ID)).toEqual(['1001', OURS]);
+    expect(share().status).not.toBe('revoked');
+  };
+
+  test('a matching Deal: only our file is removed', async () => {
+    arrange();
+    await run();
+    expect(api.dealFiles.get(DEAL_ID)).toEqual(['1001']);
+    expect(share().status).toBe('revoked');
+  });
+
+  test('a mismatched Deal goes to a person and its files are not touched', async () => {
+    arrange();
+    api.getDeal.mockResolvedValue({ status: 'ok', deal: { ID: DEAL_ID, CATEGORY_ID: '38', UF_CRM_1794548440549: 'CASE-3207', UF_CRM_1775637288921: 'Priya Nair' } });
+    await run();
+    notModified();
+    expect(share().status).toBe('ambiguous');
+    expect(event(1)).toMatchObject({ status: 'ambiguous', lastError: `${realStore.MANUAL_REVIEW_PREFIX}:deal:patient_name_mismatch` });
+  });
+
+  test('an unreadable Deal is tried again later and its files are not touched', async () => {
+    arrange();
+    api.getDeal.mockResolvedValue({ status: 'uncertain', reason: 'timeout' });
+    await run();
+    notModified();
+    expect(event(1)).toMatchObject({ status: 'completed', lastError: 'deal_unverified:timeout' }); // this try is closed ...
+    expect(share().status).toBe('revoking');
+    expect(world.events.filter((e) => e.eventType === realStore.REMOVE_EVENT && e.status === 'pending')).toHaveLength(1); // ... and the next one is queued
   });
 });

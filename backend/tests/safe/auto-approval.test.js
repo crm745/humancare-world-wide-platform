@@ -12,7 +12,9 @@ const SHA_A = 'a'.repeat(64);
 const PDF_BYTES = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(64, 0x20)]);
 const PNG_BYTES = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64)]);
 const SHA_B = 'b'.repeat(64);
+const { PRODUCTION_DATA, BINDING_ENV, bindingEvents } = require('./helpers/private-charter');
 const ENV_ON = {
+  ...PRODUCTION_DATA,
   PRIVATE_CHARTER_AUTO_APPROVE: 'true', PRIVATE_CHARTER_AUTO_APPROVE_FROM: '2030-01-01T00:00:00Z', PRIVATE_CHARTER_AUTO_APPROVE_ACCEPT_UNVERIFIED_CONTENT: 'true', PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true', BITRIX_DEAL_PROFILE: 'actual',
 };
 const request = (over = {}) => ({
@@ -50,7 +52,7 @@ const TEST_MOBILE = '+917000000001'; // a Firebase TEST number shape: never a re
 const E2E_ENV = {
   PRIVATE_CHARTER_AUTO_APPROVE: 'true', PRIVATE_CHARTER_AUTO_APPROVE_FROM: '2030-01-01T00:00:00Z', PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true', BITRIX_DEAL_PROFILE: 'actual',
   PRIVATE_CHARTER_AUTO_APPROVE_E2E_MODE: 'true', PRIVATE_CHARTER_AUTO_APPROVE_E2E_MOBILES: `${TEST_MOBILE}, +917000000002`,
-  DATABASE_URL: 'mysql://user:pw@localhost:3306/humancare_dev', // NOTE: no PRIVATE_CHARTER_AUTO_APPROVE_ACCEPT_UNVERIFIED_CONTENT: genuine acceptance stays OFF
+  ...BINDING_ENV, DATABASE_URL: 'mysql://user:pw@localhost:3306/humancare_dev', // NOTE: no PRIVATE_CHARTER_AUTO_APPROVE_ACCEPT_UNVERIFIED_CONTENT: genuine acceptance stays OFF
 };
 const e2eVerdict = ({ name = 'E2E-TEST Asha', mobile = TEST_MOBILE, env = E2E_ENV, ...rest } = {}) => evaluate({
   request: request({ patientName: name }), documents: [doc()], eventActions: [], hasCase: false, owner: { mobile }, env, ...rest,
@@ -154,7 +156,7 @@ describe('designated E2E test identity: the engine', () => {
       user: { findUnique: jest.fn(async () => state.owner) },
       serviceRequest: { findUnique: jest.fn(async () => state.request), findMany: jest.fn(async () => [{ id: 401 }]) },
       requestDocument: { findMany: jest.fn(async () => state.documents) },
-      requestEvent: { findMany: jest.fn(async () => []), create: jest.fn(async ({ data }) => { state.created.push(data); return data; }) },
+      requestEvent: { findMany: jest.fn(async ({ where }) => (where.action ? bindingEvents(state.request, E2E_ENV) : [])), create: jest.fn(async ({ data }) => { state.created.push(data); return data; }) },
       case: { findUnique: jest.fn(async () => null) },
     };
     services = {
@@ -291,7 +293,7 @@ describe('the engine', () => {
     prisma = {
       serviceRequest: { findUnique: jest.fn(async () => state.request), findMany: jest.fn(async () => (state.request ? [{ id: state.request.id }] : [])) },
       requestDocument: { findMany: jest.fn(async () => state.documents) },
-      requestEvent: { findMany: jest.fn(async () => state.events), create: jest.fn(async ({ data }) => { state.created.push(data); return data; }) },
+      requestEvent: { findMany: jest.fn(async ({ where }) => (where.action ? [] : state.events)), create: jest.fn(async ({ data }) => { state.created.push(data); return data; }) },
       case: { findUnique: jest.fn(async () => state.caseRecord) },
     };
     services = {
@@ -470,5 +472,84 @@ describe('the engine', () => {
   test('the sweep does nothing when disabled', async () => {
     expect(await build({}).sweep()).toEqual({ processed: 0, results: [] });
     expect(prisma.serviceRequest.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('Private Charter Run ID binding in automatic approval (upload and schedule)', () => {
+  const DESIGNATED = { ...ENV_ON, ...PRODUCTION_DATA, BITRIX_PRIVATE_CHARTER_RUN_SECRET: 's'.repeat(40), BITRIX_PRIVATE_CHARTER_TEST_OWNER_IDS: '5' };
+  const TESTER = 5;
+  const ORDINARY = 6;
+  let rows; let bindings; let prisma; let services; let queries;
+  const engine = (env = DESIGNATED) => createAutoApproval({ env, prisma, services, log: { warn: jest.fn() }, readFile: jest.fn(async () => PDF_BYTES), validateStructure: jest.fn(async () => null) });
+  const add = (id, userId) => rows.push(request({ id, userId, referenceNumber: `REQ-${1000 + id}` }));
+  const rowOf = (id) => rows.find((r) => r.id === id);
+  const bound = (id, env = DESIGNATED) => bindings.set(id, bindingEvents(rowOf(id), env));
+
+  beforeEach(() => {
+    rows = []; bindings = new Map(); queries = [];
+    prisma = {
+      serviceRequest: {
+        findUnique: jest.fn(async ({ where }) => rowOf(where.id) || null),
+        findMany: jest.fn(async (query) => {
+          queries.push(query);
+          const after = query.where.id ? query.where.id.gt : 0;
+          return rows.filter((r) => r.reviewStatus === 'in_review' && r.id > after).sort((a, b) => a.id - b.id).slice(0, query.take);
+        }),
+      },
+      requestDocument: { findMany: jest.fn(async () => [doc()]) },
+      requestEvent: { findMany: jest.fn(async ({ where }) => (where.action ? bindings.get(where.serviceRequestId) || [] : [])), create: jest.fn(async () => ({})) },
+      case: { findUnique: jest.fn(async () => null) },
+    };
+    services = {
+      approvalBlockers,
+      reviewDocument: jest.fn(async () => undefined),
+      approveRequest: jest.fn(async ({ requestId }) => { rowOf(requestId).reviewStatus = 'approved'; return { alreadyApproved: false }; }),
+    };
+  });
+
+  const nothingWritten = () => {
+    expect(services.reviewDocument).not.toHaveBeenCalled();
+    expect(services.approveRequest).not.toHaveBeenCalled();
+    expect(prisma.requestEvent.create).not.toHaveBeenCalled();
+  };
+
+  test.each([
+    ['missing', () => {}, 'run_binding_required'],
+    ['invalid', () => bound(1, { ...DESIGNATED, BITRIX_PRIVATE_CHARTER_RUN_SECRET: 'x'.repeat(40) }), 'run_binding_invalid'],
+  ])('at upload, a %s binding holds the request before anything is written', async (_name, arrange, code) => {
+    add(1, TESTER);
+    arrange();
+    expect(await engine().processRequest(1)).toEqual({ outcome: 'held', code });
+    nothingWritten();
+  });
+
+  test('at upload and on the schedule, a valid binding is approved', async () => {
+    add(1, TESTER); bound(1);
+    expect(await engine().processRequest(1)).toEqual({ outcome: 'approved' });
+    add(2, TESTER); bound(2);
+    expect((await engine().sweep()).results).toEqual([{ requestId: 2, outcome: 'approved' }]);
+  });
+
+  test('the schedule holds missing and invalid bindings: nothing is approved', async () => {
+    add(1, TESTER); add(2, TESTER);
+    bound(2, { ...DESIGNATED, BITRIX_PRIVATE_CHARTER_RUN_SECRET: 'x'.repeat(40) });
+    expect(await engine().sweep()).toEqual({ processed: 0, results: [] });
+    nothingWritten();
+  });
+
+  test('held requests take none of the pass\'s places: ordinary patients behind many of them are still reached, up to the limit', async () => {
+    for (let id = 1; id <= 45; id += 1) add(id, TESTER);
+    for (let id = 46; id <= 70; id += 1) add(id, ORDINARY);
+    const result = await engine().sweep();
+    expect(result.processed).toBe(20);
+    expect(result.results.map((r) => r.requestId)).toEqual(Array.from({ length: 20 }, (_v, i) => 46 + i));
+    expect(result.results.every((r) => r.outcome === 'approved')).toBe(true);
+    expect(queries.map((q) => q.where.id && q.where.id.gt)).toEqual([undefined, 20, 40, 60]);
+  });
+
+  test('outside a production-data environment the schedule approves only bound requests', async () => {
+    const env = { ...ENV_ON, ...BINDING_ENV };
+    add(1, ORDINARY); add(2, ORDINARY); bound(2, env);
+    expect((await engine(env).sweep()).results).toEqual([{ requestId: 2, outcome: 'approved' }]);
   });
 });

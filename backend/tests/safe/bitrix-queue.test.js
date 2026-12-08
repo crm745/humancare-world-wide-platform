@@ -275,7 +275,7 @@ describe('every worker asks the one shared gateway before claiming anything', ()
 
 // ---- the Deal worker through the real API and the gateway (actual profile, Category 0, NEW) --------------------------------------------------
 const REF = 'HC-PC-000123';
-const WORKER_ENV = { ...API_ENV, PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true' };
+const WORKER_ENV = { ...API_ENV, ...require('./helpers/private-charter').PRODUCTION_DATA, PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true' };
 const requestRow = () => ({
   id: 3, serviceKey: 'privatecharter', reviewStatus: 'approved', bitrixLeadId: null, patientName: 'Asha Rao', patientAge: 54, patientGender: 'female', patientContact: '+919812345678',
   travelType: 'patient_transfer', origin: 'Mumbai, Maharashtra, India', destination: 'Smallville', description: 'x', criticalLevel: 'icu', oxygenRequired: false, country: 'IN', preferredDate: new Date('2030-03-05T00:00:00Z'),
@@ -286,6 +286,7 @@ function world({ attempts = 1, gateway, fetchImpl }) {
   const tx = { bitrixDealLink: { update: jest.fn(async ({ data }) => { state.linkUpdates.push(data); }) }, auditLog: { create: jest.fn(async () => undefined) } };
   const prisma = {
     $transaction: jest.fn(async (cb) => cb(tx)),
+    requestEvent: { findMany: jest.fn(async () => []) },
     case: { findUnique: jest.fn(async () => ({ id: 7, referenceNumber: REF, serviceRequestId: 3, patientName: 'Asha Rao', serviceRequest: requestRow(), bitrixDealLink: { id: 1, caseId: 7, bitrixDealId: null, profile: 'actual' } })) },
   };
   const store = {
@@ -299,8 +300,11 @@ function world({ attempts = 1, gateway, fetchImpl }) {
   };
   // the REAL API client, with a stand-in network and the gateway under test
   const realApi = {
-    createDeal: (fields, o) => api.createDeal(fields, { ...o, fetchImpl, gateway }),
-    findDealsByReference: (ref, o) => api.findDealsByReference(ref, { ...o, fetchImpl, gateway }),
+    createDeal: (fields, o) => { state.sent = fields; return api.createDeal(fields, { ...o, fetchImpl, gateway }); },
+    // The read-back after the creation, also outside the gateway.
+    getDeal: async (dealId) => ({ status: 'ok', deal: { ...state.sent, ID: String(dealId) } }),
+    // The lookup before the creation answers "none" without the gateway, so these tests measure the creation call alone.
+    findDealsByReference: async () => ({ status: 'none', dealIds: [] }),
   };
   return { prisma, store, api: realApi, state, gateway };
 }

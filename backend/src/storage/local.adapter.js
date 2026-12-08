@@ -21,6 +21,8 @@ function createLocalAdapter({ root }) {
   }
 
   async function upload(key, body, { maxBytes } = {}) {
+    // Listened to before the first await: the source may fail while the folder is made. The pipeline below still reports that failure.
+    if (body && typeof body.on === 'function') body.on('error', () => {});
     const target = pathOf(key);
     await fs.promises.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
     const temp = `${target}.tmp-${crypto.randomBytes(6).toString('hex')}`;

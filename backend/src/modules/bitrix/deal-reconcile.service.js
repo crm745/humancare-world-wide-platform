@@ -34,6 +34,7 @@ const { assertDealEligible } = require('./deal-outbox');
 const { resolveProfile, referenceFieldOf } = require('./bitrix-profiles');
 const { linkProfileWhere, linkProfileProblem, dealProblem } = require('./bitrix-profile-runtime');
 const bitrixDealApi = require('./bitrix-deal.api');
+const { privateCharterReadProblem } = require('./private-charter-identity');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 
 const BATCH_SIZE = 10;
@@ -117,6 +118,14 @@ async function sweepLinks(ctx, { services, scope, profile, cutoff, enabled, comm
     if (!verified || typeof deal.DATE_MODIFY !== 'string' || Number.isNaN(modified.getTime())) {
       ctx.log.warn(`[deal-reconcile] deal ${link.bitrixDealId}: not verifiable, skipped`);
       continue;
+    }
+    // Private Charter: nothing is queued for a Deal whose identity is not verified. It is looked at again on a later pass.
+    if (!isCommercial) {
+      const identity = await privateCharterReadProblem({ prisma: ctx.prisma, env: ctx.env, profile, caseRecord, dealId: link.bitrixDealId, deal });
+      if (identity) {
+        ctx.log.error(`[ALERT] [deal-reconcile] deal ${link.bitrixDealId}: identity not verified (${identity}), skipped`);
+        continue;
+      }
     }
     const unchanged = link.stageId === deal.STAGE_ID && link.externalModifiedAt && modified.getTime() <= new Date(link.externalModifiedAt).getTime();
     if (unchanged) continue;

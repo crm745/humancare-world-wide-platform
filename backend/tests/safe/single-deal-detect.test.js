@@ -22,11 +22,11 @@ const makeLink = (over = {}) => ({
   id: 1, caseId: 300, bitrixDealId: '5001', profile: 'actual', categoryId: '0', stageId: 'NEW', externalModifiedAt: new Date('2030-01-02T09:00:00Z'), lastAttemptAt: null, syncStatus: 'synced',
   case: {
     id: 300, referenceNumber: 'CASE-1300', status: 'in_progress', charterStage: 'new', stageVersion: 1, serviceRequestId: 900,
-    serviceRequest: { id: 900, serviceKey: 'privatecharter', reviewStatus: 'approved', bitrixLeadId: null, userId: 55 },
+    serviceRequest: { id: 900, serviceKey: 'privatecharter', reviewStatus: 'approved', bitrixLeadId: null, userId: 55, patientName: 'Asha Rao' },
   },
   ...over,
 });
-const makeDeal = (over = {}) => ({ ID: '5001', CATEGORY_ID: '0', STAGE_ID: 'UC_R55CKV', DATE_MODIFY: '2030-01-02T10:00:00+00:00', [ACTUAL_FIELD.CASE_REFERENCE]: 'CASE-1300', ...over });
+const makeDeal = (over = {}) => ({ ID: '5001', CATEGORY_ID: '0', STAGE_ID: 'UC_R55CKV', DATE_MODIFY: '2030-01-02T10:00:00+00:00', [ACTUAL_FIELD.CASE_REFERENCE]: 'CASE-1300', [ACTUAL_FIELD.PATIENT_NAME]: 'Asha Rao', ...over });
 
 beforeEach(() => {
   databaseName = 'humancare_dev';
@@ -38,6 +38,7 @@ beforeEach(() => {
   };
   // Read methods only. A write (create / update / updateMany / $executeRaw) is a TypeError, so "nothing is written" is proved, not assumed.
   prisma = {
+    requestEvent: { findMany: async () => [] },
     $queryRaw: jest.fn(async () => [{ db: databaseName }]),
     bitrixDealLink: {
       findUnique: jest.fn(async ({ where }) => (state.link && state.link.bitrixDealId === where.bitrixDealId ? state.link : null)),

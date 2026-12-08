@@ -14,7 +14,7 @@ const os = require('os');
 const path = require('path');
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
-const { world, db, reset, kit } = require('./quotation-route-kit');
+const { world, db, reset, kit, stubLinkedDeal } = require('./quotation-route-kit');
 const { createLocalStorage } = require('../../src/modules/bitrix/quotation-storage');
 const { app } = require('../../src/app');
 
@@ -43,7 +43,7 @@ afterAll(() => {
   Object.assign(process.env, savedEnv);
   spies.forEach((s) => s.mockRestore());
 });
-beforeEach(() => { reset(); jest.clearAllMocks(); });
+beforeEach(() => { reset(); jest.clearAllMocks(); stubLinkedDeal(); });
 afterEach(async () => { for (const key of written.splice(0)) await storage.remove(key).catch(() => undefined); });
 
 let seq = 0;
@@ -169,8 +169,8 @@ describe('what an Admin and a Superadmin may do', () => {
     expect(JSON.stringify(world.audit)).not.toMatch(/Wrong amount quoted/);
   });
 
-  test('a new version is made from an accepted head only', async () => {
-    const q = await seed({ status: 'accepted', confirmedByAdminId: 7, confirmedAt: new Date(), publishedByAdminId: 7, publishedAt: new Date(), decidedByUserId: 55, decidedAt: new Date() });
+  test('a new version is made from a decided or withdrawn head only (here: rejected)', async () => {
+    const q = await seed({ status: 'rejected', confirmedByAdminId: 7, confirmedAt: new Date(), publishedByAdminId: 7, publishedAt: new Date(), decidedByUserId: 55, decidedAt: new Date(), rejectionReason: 'too high' });
     const res = await as('post', `/admin/quotations/${q.id}/new-version`, ADMIN).send({ revision: 3 });
     expect(res.status).toBe(201);
     expect(res.body.quotation).toMatchObject({ versionNumber: q.versionNumber + 1, status: 'draft', scanStatus: 'pending' });
@@ -188,13 +188,13 @@ describe('blocked actions answer 409 with a code the Portal can show', () => {
     expect(world.quotations[0]).toMatchObject({ status: 'draft', revision: 3 });
   });
 
-  test('an unconfirmed quotation cannot be published; an accepted one needs a new version', async () => {
+  test('an unconfirmed quotation cannot be published; an accepted one is immutable', async () => {
     const draft = await seed();
     expect((await as('post', `/admin/quotations/${draft.id}/publish`, ADMIN).send({ revision: 3 })).body.code).toBe('quotation_not_confirmed');
     const accepted = await seed({ status: 'accepted', confirmedByAdminId: 7, confirmedAt: new Date(), publishedByAdminId: 7, publishedAt: new Date(), decidedByUserId: 55, decidedAt: new Date() });
     const res = await as('post', `/admin/quotations/${accepted.id}/publish`, ADMIN).send({ revision: 3 });
     expect(res.status).toBe(409);
-    expect(res.body.code).toBe('new_version_required');
+    expect(res.body.code).toBe('accepted_quotation_immutable');
     expect(world.notifications).toEqual([]);
   });
 

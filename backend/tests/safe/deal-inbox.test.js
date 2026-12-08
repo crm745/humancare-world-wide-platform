@@ -23,7 +23,9 @@ let clock; let inbox; let world; let mutex; let order;
 
 const dealBody = (over = {}) => ({
   ID: DEAL, CATEGORY_ID: '38', STAGE_ID: 'C38:EXECUTING', DATE_MODIFY: '2030-01-02T10:00:00+00:00', [REF_FIELD]: REF,
-  COMMENTS: 'INTERNAL NOTE do not show', TITLE: REF, ...over,
+  COMMENTS: 'INTERNAL NOTE do not show', TITLE: REF,
+  // The request's own identity, which a Private Charter Deal must carry.
+  UF_CRM_1775637288921: world ? world.serviceRequest.patientName : 'Asha Rao', UF_CRM_PHONE_MOBILE: '+971501234567', ...over,
 });
 const STAGE_TITLE = 'Your case has been updated'; // the catalogue's title for stage_update
 const STAGE_BODY = 'Your case status has been updated.'; // the core's fixed stage_update body
@@ -67,6 +69,7 @@ function makeStore() {
 function makePrisma() {
   const w = () => world;
   const tx = {
+    requestEvent: { findMany: jest.fn(async () => []) },
     $queryRaw: jest.fn(async () => [{ ...w().case }]),
     bitrixDealLink: { findUnique: jest.fn(async () => ({ ...w().link })), update: jest.fn(async ({ data }) => { order.push('link'); w().link = { ...w().link, ...data }; }) },
     caseStageEvent: {
@@ -130,6 +133,7 @@ function makePrisma() {
   };
   return {
     tx,
+    requestEvent: tx.requestEvent,
     bitrixDealLink: {
       findUnique: jest.fn(async () => (world.link && world.link.bitrixDealId === DEAL && world.present !== false
         ? { ...world.link, case: { id: 7, referenceNumber: REF, serviceRequestId: 3, serviceRequest: { ...world.serviceRequest } } } : null)),
@@ -821,5 +825,50 @@ describe('the SQL of the real inbox store', () => {
     expect(realStore.cleanCode('quarantined:unknown_stage')).toBe('quarantined:unknown_stage');
     expect(realStore.cleanCode('bad https://x.invalid/a b')).not.toMatch(/[ /]/);
     expect(realStore.cleanCode('a'.repeat(500))).toHaveLength(200);
+  });
+});
+
+describe('Private Charter identity before stage synchronisation', () => {
+  const caseUntouched = () => {
+    expect(world.case).toEqual(freshWorld().case);
+    expect(world.serviceRequest.status).toBe('submitted');
+    expect(world.link.stageId).toBe('C38:NEW');
+    expect(world.stageEvents).toEqual([]);
+    expect(world.notifications).toEqual([]);
+    expect(world.deliveries).toEqual([]);
+  };
+  const reads = (over) => api.getDeal.mockResolvedValue({ status: 'ok', deal: dealBody(over) });
+
+  test('a matching Deal is applied', async () => {
+    reads({ UF_CRM_PHONE_MOBILE: '00971501234567' });
+    await run();
+    expect(inbox[0]).toMatchObject({ status: 'processed' });
+    expect(world.stageEvents).toHaveLength(1);
+  });
+
+  test.each([
+    ['another patient', { UF_CRM_1775637288921: 'Priya Nair' }, 'patient_name_mismatch'],
+    ['no patient name', { UF_CRM_1775637288921: undefined }, 'patient_name_mismatch'],
+    ['another phone', { UF_CRM_PHONE_MOBILE: '+971509999999' }, 'contact_number_mismatch'],
+    ['a test run\'s Deal', { ORIGINATOR_ID: 'HUMANCARE-E2E-RUN', ORIGIN_ID: 'RUN-X:1' }, 'deal_belongs_to_test_run'],
+  ])('%s: quarantined, with no Case, stage or notification write', async (_name, over, code) => {
+    reads({ STAGE_ID: 'C38:EXECUTING', ...over });
+    await run();
+    expect(inbox[0]).toMatchObject({ status: 'ignored', lastError: `quarantined:identity_${code}` });
+    caseUntouched();
+  });
+
+  test('an unreadable Deal is tried again later and changes nothing', async () => {
+    api.getDeal.mockResolvedValue({ status: 'uncertain', reason: 'timeout' });
+    await run();
+    expect(inbox[0]).toMatchObject({ status: 'received' });
+    caseUntouched();
+  });
+
+  test('a bound request whose secret this process does not have is tried again, not quarantined', async () => {
+    prisma.requestEvent.findMany = jest.fn(async () => [{ id: 1, detail: { v: 1, runId: 'RUN-20261207-001', sig: 'a'.repeat(64) } }]);
+    await run();
+    expect(inbox[0]).toMatchObject({ status: 'received', lastError: expect.stringContaining('run_secret_missing') });
+    caseUntouched();
   });
 });

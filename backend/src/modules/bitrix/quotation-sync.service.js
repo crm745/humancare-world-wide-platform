@@ -12,6 +12,8 @@
 // VERSIONING (quotation-versioning.js, decided under the Case row lock with the head version re-read inside the transaction):
 //   no version yet -> draft v1 | head unpublished (draft/confirmed) and changed -> that version is updated in place
 //   head published/accepted/rejected/withdrawn/superseded and changed -> a NEW draft version | identical content -> nothing.
+//   Private Charter also: the same PDF and money under a new file id or amount text -> the unpublished working version takes the new reference (revision + 1,
+//   its scan kept). A PDF replaced under the same file id is synchronized like any change, and those bytes are held from automatic publication.
 //   EXCEPT a Commercial Case (Stretcher, Wheelchair) with an accepted quotation or an invoice: no version is written at all (commercialProtection(),
 //   checked right after the Case lock); the event completes with the protection code and an audit row. Private Charter is not affected.
 //
@@ -36,9 +38,10 @@ const bitrixDealApi = require('./bitrix-deal.api');
 const defaultStore = require('./quotation-sync.store');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { parseQuotationMoney } = require('./quotation-money');
-const { contentFingerprint, decideVersion } = require('./quotation-versioning');
+const { contentFingerprint, decideVersion, WORKING_STATUSES, REPLACED_IN_PLACE_HOLD, heldContentMark } = require('./quotation-versioning');
 const { readQuotationSignature, sameAsHead, quotationFieldsForProfile, NO_FILE } = require('./quotation-outbox');
 const { createQuotationStorage, keyFor } = require('./quotation-storage');
+const { privateCharterReadProblem } = require('./private-charter-identity');
 const { commercialProtection } = require('../quotations/commercial-quotation-protection');
 
 const LEASE_SECONDS = 120;
@@ -116,6 +119,63 @@ async function retryLater(ctx, claim, code, caseRecord = null) {
   return finish(ctx, claim, { status: 'pending', code, delaySeconds: retryDelay(claim.attempts), outcome: 'retry' });
 }
 
+// ---- Private Charter: the hold on a PDF replaced under the same file id, and a new reference to unchanged content ---------------------------------
+async function isHeld(tx, row) {
+  const marks = await tx.auditLog.findMany({
+    where: { entityType: 'case_quotation', entityId: String(row.id), action: 'quotation.auto_publish_blocked', reasonCode: REPLACED_IN_PLACE_HOLD, correlationId: heldContentMark(row.id, row.sha256) },
+    select: { id: true },
+  });
+  return marks.length > 0;
+}
+
+// Written with the content it holds, in the same transaction, so the sweep can never see one without the other. Once per version and content.
+async function holdForReview(ctx, tx, claim, caseRecord, row) {
+  if (await isHeld(tx, row)) return;
+  const mark = heldContentMark(row.id, row.sha256);
+  await appendAuditLog(tx, {
+    ...quotationAudit('quotation.auto_publish_blocked', claim, caseRecord, row, { reasonCode: REPLACED_IN_PLACE_HOLD }),
+    correlationId: mark,
+    idempotencyKey: `quotation.auto_publish_blocked:${mark}:${REPLACED_IN_PLACE_HOLD}`,
+  });
+  ctx.log.error(`[ALERT] [quotation-sync] quotation ${row.id}: the PDF was replaced under the same Bitrix24 file id; not published automatically, needs manual review.`);
+}
+
+// An unpublished version of this Deal whose stored file id or money text is no longer what the Deal shows.
+const holdsOldReference = (version, claim, signature) => WORKING_STATUSES.has(version.status) && version.bitrixDealId === claim.dealId && !sameAsHead(signature, version);
+
+// The downloaded PDF and the money are exactly the working version's, so only its Bitrix24 reference moves. The caller has verified the Deal's identity and
+// downloaded and checked the file. A published, accepted or rejected version is never touched.
+async function adoptReference(ctx, claim, caseRecord, content, signature) {
+  return ctx.prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM cases WHERE id = ${caseRecord.id} FOR UPDATE`;
+    const written = await ctx.store.writeResult(tx, claim, { status: 'completed', lastError: null });
+    if (written !== 1) throw new LeaseLostError();
+    const head = await tx.caseQuotation.findFirst({ where: { caseId: caseRecord.id }, orderBy: { versionNumber: 'desc' } });
+    if (!head || head.contentFingerprint !== content.fingerprint) throw new ConcurrentChangeError();
+    if (!holdsOldReference(head, claim, signature)) return { outcome: 'unchanged' };
+    // The revision changes, so the sweep's own confirmation would no longer be recognised: that one goes back to draft to be confirmed again. A PERSON's
+    // confirmation stays, so the sweep still leaves it alone.
+    const bySweep = head.status === 'confirmed' && (await tx.auditLog.findMany({
+      where: { entityType: 'case_quotation', entityId: String(head.id), action: 'quotation.confirmed', source: 'quotation_auto', idempotencyKey: `quotation.confirmed:${head.id}:r${head.revision - 1}` },
+      select: { id: true },
+    })).length > 0;
+    const fields = {
+      bitrixFileId: content.fileId, bitrixAmountRaw: content.money.amountRaw, bitrixCurrencyRaw: content.money.currencyRaw, bitrixDealStageId: content.stageId,
+      lastSeenAt: ctx.now(), ...(bySweep && { status: 'draft', confirmedByAdminId: null, confirmedAt: null }),
+    };
+    const { count } = await tx.caseQuotation.updateMany({
+      where: { id: head.id, revision: head.revision, status: { in: [...WORKING_STATUSES] } },
+      data: { ...fields, revision: { increment: 1 } },
+    });
+    if (count !== 1) throw new ConcurrentChangeError();
+    const row = { ...head, ...fields, revision: head.revision + 1 };
+    await appendAuditLog(tx, quotationAudit('quotation.working_version_updated', claim, caseRecord, row, {
+      reasonCode: 'same_content_new_bitrix_reference', before: { status: head.status, bitrixFileId: head.bitrixFileId, sizeBytes: head.sizeBytes }, after: { sha256: head.sha256 },
+    }));
+    return { outcome: 'reference_updated', quotationId: head.id, versionNumber: head.versionNumber };
+  });
+}
+
 // ---- the version write ----------------------------------------------------------------------------------------------------
 async function writeVersion(ctx, claim, link, caseRecord, content) {
   let stagedUnused = false;
@@ -149,6 +209,10 @@ async function writeVersion(ctx, claim, link, caseRecord, content) {
       sizeBytes: content.sizeBytes, sha256: content.sha256, amount: content.money.amount, currency: content.money.currency,
       validationError: content.money.error, lastSeenAt: ctx.now(),
     };
+    // Private Charter: other bytes under the file id the head already has, or held bytes that no person has published yet.
+    const hold = !isCommercialDealKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey) && Boolean(head) && (head.sha256 !== content.sha256
+      ? head.bitrixFileId === content.fileId
+      : !head.publishedAt && await isHeld(tx, head));
     // Commercial publication is automatic, so its trail also names the downloaded file's checksum.
     const proof = isCommercialDealKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey) ? { sha256: content.sha256 } : {};
     if (decision.action === 'create') {
@@ -156,6 +220,7 @@ async function writeVersion(ctx, claim, link, caseRecord, content) {
         data: { caseId: caseRecord.id, dealLinkId: link.id, versionNumber: decision.versionNumber, ...fields, status: 'draft', workingSlot: 1, scanStatus: 'pending', revision: 0 },
       });
       await appendAuditLog(tx, quotationAudit('quotation.version_created', claim, caseRecord, row, { reasonCode: head ? 'content_changed_after_head' : 'first_upload', after: { ...(head && { previousQuotationId: head.id }), ...proof } }));
+      if (hold) await holdForReview(ctx, tx, claim, caseRecord, row);
       return { outcome: 'created', quotationId: row.id, versionNumber: row.versionNumber };
     }
     // update_working: the unpublished working version takes the new content; a confirmed one returns to draft.
@@ -173,6 +238,7 @@ async function writeVersion(ctx, claim, link, caseRecord, content) {
       before: { status: head.status, bitrixFileId: head.bitrixFileId, sizeBytes: head.sizeBytes },
       after: proof,
     }));
+    if (hold) await holdForReview(ctx, tx, claim, caseRecord, row);
     return { outcome: 'updated', quotationId: head.id, versionNumber: head.versionNumber };
   });
 
@@ -182,6 +248,12 @@ async function writeVersion(ctx, claim, link, caseRecord, content) {
     if (!referenced) await storageOf(ctx).remove(content.storageKey, content.storageProvider || 'local').catch(() => undefined);
   }
   return result;
+}
+
+// Was this event queued because the publication check found other bytes under the same file id (quotation-outbox.js)?
+async function asksContentCheck(ctx, claim) {
+  const event = await ctx.prisma.integrationOutbox.findFirst({ where: { id: claim.id }, select: { payload: true } });
+  return Boolean(event && event.payload && event.payload.verifyContent === true);
 }
 
 // ---- one event ------------------------------------------------------------------------------------------------------------
@@ -227,6 +299,12 @@ async function processQuotationEvent(ctx, claim) {
   // Commercial also needs the travel type's own Required Service (Stretcher 2848, Wheelchair 2850).
   const dealIssue = dealProblem(profile, deal, claim.dealId, caseRecord.referenceNumber) || (commercial ? serviceValueProblem(request.serviceKey, deal) : null);
   if (dealIssue) return failDefinitively(ctx, claim, dealIssue, caseRecord);
+  // Private Charter: no file is read, downloaded or stored from a Deal whose identity is not verified (private-charter-identity.js).
+  if (!commercial) {
+    const identity = await privateCharterReadProblem({ prisma: ctx.prisma, env: ctx.env, profile, caseRecord, dealId: claim.dealId, deal });
+    if (identity === 'run_secret_missing') return retryLater(ctx, claim, identity, caseRecord);
+    if (identity) return failDefinitively(ctx, claim, `identity_${identity}`, caseRecord);
+  }
   if (isClosedStage(profile, deal.STAGE_ID)) return complete(ctx, claim, 'deal_closed', 'deal_closed');
 
   const signature = readQuotationSignature(deal, quotationFields);
@@ -239,7 +317,7 @@ async function processQuotationEvent(ctx, claim) {
     ctx.log.error(`[ALERT] Bitrix24 quotation file removed for case ${caseRecord.id} (deal ${claim.dealId}); the stored version is unchanged.`);
     return complete(ctx, claim, 'file_removed', 'file_removed', quotationAudit('quotation.file_removed_in_bitrix', claim, caseRecord, head, { reasonCode: 'file_empty_in_bitrix' }));
   }
-  if (sameAsHead(signature, head)) return complete(ctx, claim, 'unchanged', 'unchanged');
+  if (sameAsHead(signature, head) && (commercial || !(await asksContentCheck(ctx, claim)))) return complete(ctx, claim, 'unchanged', 'unchanged');
 
   // Only now the file itself: the one extra read that carries the download link, then the download.
   const fileRead = await ctx.api.getDealFileField(claim.dealId, quotationFields.FILE, access);
@@ -260,9 +338,23 @@ async function processQuotationEvent(ctx, claim) {
   const storageKey = keyFor(caseRecord.id, claim.id, download.sha256);
   const content = { fileId: signature.fileId, money, fingerprint, storageKey, sizeBytes: download.byteCount, sha256: download.sha256, stageId: typeof deal.STAGE_ID === 'string' ? deal.STAGE_ID.slice(0, 64) : null };
 
-  // The identical content may already be the head (the same PDF uploaded again): nothing to store.
+  const settle = async (write) => {
+    try {
+      return await write();
+    } catch (err) {
+      if (err instanceof LeaseLostError) { ctx.log.warn(`[quotation-sync] event ${claim.id}: lease lost, result not recorded.`); return { outcome: 'lease_lost' }; }
+      if (err instanceof ConcurrentChangeError) return retryLater(ctx, claim, 'concurrent_change', caseRecord);
+      throw err;
+    }
+  };
+
+  // The identical content may already be the head (the same PDF uploaded again): nothing to store. Private Charter's unpublished version still takes the new
+  // file id, or it could never match the Deal again.
   const latest = await ctx.prisma.caseQuotation.findFirst({ where: { caseId: caseRecord.id }, orderBy: { versionNumber: 'desc' } });
-  if (latest && decideVersion(latest, fingerprint).action === 'unchanged') return complete(ctx, claim, 'unchanged', 'unchanged_content');
+  if (latest && decideVersion(latest, fingerprint).action === 'unchanged') {
+    if (commercial || !holdsOldReference(latest, claim, signature)) return complete(ctx, claim, 'unchanged', 'unchanged_content');
+    return settle(() => adoptReference(ctx, claim, caseRecord, content, signature));
+  }
 
   try {
     const put = await storageOf(ctx).putIfAbsent(storageKey, download.bytes, download.sha256);
@@ -272,13 +364,7 @@ async function processQuotationEvent(ctx, claim) {
     return permanent ? failDefinitively(ctx, claim, `storage_${err.code}`, caseRecord) : retryLater(ctx, claim, `storage_${(err && err.code) || 'error'}`, caseRecord);
   }
 
-  try {
-    return await writeVersion(ctx, claim, link, caseRecord, content);
-  } catch (err) {
-    if (err instanceof LeaseLostError) { ctx.log.warn(`[quotation-sync] event ${claim.id}: lease lost, result not recorded.`); return { outcome: 'lease_lost' }; }
-    if (err instanceof ConcurrentChangeError) return retryLater(ctx, claim, 'concurrent_change', caseRecord);
-    throw err;
-  }
+  return settle(() => writeVersion(ctx, claim, link, caseRecord, content));
 }
 
 // One pass. Does nothing at all unless at least one service's quotation processing is on (quotation-eligibility.js).

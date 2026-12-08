@@ -9,4 +9,17 @@ db.adminPasskey = { count: jest.fn(async () => 0) };
 
 const reset = () => { for (const key of Object.keys(world)) delete world[key]; Object.assign(world, kit.makeWorld()); };
 
-module.exports = { world, db, reset, kit };
+// A person's publication verifies the Case's Deal and its file first: stand in for those reads with the request's own Deal holding the confirmed version.
+function stubLinkedDeal() {
+  process.env.BITRIX_DEAL_PROFILE = 'test';
+  const api = require('../../src/modules/bitrix/bitrix-deal.api');
+  const version = () => [...world.quotations].reverse().find((q) => q.status === 'confirmed') || {};
+  jest.spyOn(api, 'getDealFileField').mockImplementation(async () => ({ status: 'ok', file: { id: version().bitrixFileId } }));
+  jest.spyOn(api, 'downloadBitrixFile').mockImplementation(async () => ({ sha256: version().sha256 }));
+  return jest.spyOn(api, 'getDeal').mockImplementation(async () => ({
+    status: 'ok',
+    deal: { ...kit.identityFields(world.request), ...kit.dealBody(), [kit.FILE_FIELD]: { id: version().bitrixFileId }, [kit.AMOUNT_FIELD]: version().bitrixAmountRaw, [kit.CURRENCY_FIELD]: version().bitrixCurrencyRaw },
+  }));
+}
+
+module.exports = { world, db, reset, kit, stubLinkedDeal };

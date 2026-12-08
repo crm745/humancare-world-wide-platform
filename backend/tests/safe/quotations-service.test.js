@@ -9,12 +9,12 @@ const svc = require('../../src/modules/quotations/quotations.service');
 const { pdf, sha } = kit;
 let rig; let seq;
 
-beforeEach(() => { rig = kit.makeRig(); seq = 0; });
+beforeEach(() => { rig = kit.mirrorQuotation(kit.makeRig()); seq = 0; });
 afterEach(() => rig.cleanup());
 
 // A run that may queue push deliveries (a test run, with NODE_ENV=test, deliberately may not: see the "test and synthetic runs" tests below).
 const LIVE_ENV = { NODE_ENV: 'development' };
-const deps = (extra = {}) => ({ prisma: rig.prisma, storage: rig.storage, now: () => new Date(rig.world.clock), env: LIVE_ENV, log: rig.log, ...extra });
+const deps = (extra = {}) => ({ prisma: rig.prisma, storage: rig.storage, api: rig.api, now: () => new Date(rig.world.clock), env: { ...kit.ENV_ON, ...LIVE_ENV }, log: rig.log, ...extra });
 // An active push device of patient 55, registered an hour before the clock (so before any notification this test creates).
 let deviceSeq = 0;
 const addDevice = (over = {}) => { deviceSeq += 1; const d = { id: 100 + deviceSeq, ownerType: 'patient', ownerId: 55, status: 'active', expoPushToken: `ExponentPushToken[device${deviceSeq}secretsecretsecret]`, lastRegisteredAt: new Date(rig.world.clock - 3600 * 1000), ...over }; rig.world.devices.push(d); return d; };
@@ -70,7 +70,7 @@ describe('confirm', () => {
     });
     expect(rig.world.notifications).toEqual([]);
     expect(rig.world.deliveries).toEqual([]);
-    for (const model of ['invoice', 'payment']) expect(rig.prisma[model]).toBeUndefined();
+    for (const model of ['invoice', 'payment']) expect(Object.keys(rig.prisma[model])).toEqual(['findFirst']); // read only: nothing can be created
   });
 
   test('a Superadmin may confirm too, and the role is what is audited', async () => {
@@ -213,16 +213,15 @@ describe('publish', () => {
     expect(rig.world.audit).toEqual([]);
   });
 
-  test('an accepted version cannot be published again: a new version (and a fresh acceptance) is required; rejected, withdrawn and superseded are refused too', async () => {
-    const accepted = await decided('accepted');
-    const beforeAccepted = JSON.stringify(row(accepted.id));
-    const err = await rejectsWith(publishCall(accepted), 409, 'new_version_required');
-    expect(err.message).toMatch(/fresh acceptance/);
-    expect(JSON.stringify(row(accepted.id))).toBe(beforeAccepted);
+  test('rejected and superseded versions cannot be published, nor can an accepted one', async () => {
     for (const status of ['rejected', 'superseded']) {
       const q = await decided(status, status === 'superseded' ? { supersededAt: new Date(), supersededById: 99, liveSlot: null } : {});
       await rejectsWith(publishCall(q), 409, 'quotation_not_publishable');
     }
+    const accepted = await decided('accepted');
+    const beforeAccepted = JSON.stringify(row(accepted.id));
+    await rejectsWith(publishCall(accepted), 409, 'accepted_quotation_immutable');
+    expect(JSON.stringify(row(accepted.id))).toBe(beforeAccepted);
     expect(rig.world.notifications).toEqual([]);
   });
 
@@ -324,17 +323,6 @@ describe('publish', () => {
     expect((await svc.findActivePublishedQuotation(rig.prisma, 3037, new Date(rig.world.clock))).id).toBe(v2.id);
   });
 
-  test('publishing a newer version over an ACCEPTED one keeps it accepted and immutable: only supersededAt, supersededById and liveSlot change', async () => {
-    const v1 = await decided('accepted', { liveSlot: 1 });
-    const before = { ...row(v1.id) };
-    const v2 = await confirmed();
-    await publishCall(v2);
-    const after = row(v1.id);
-    expect(after).toMatchObject({ status: 'accepted', supersededById: v2.id, liveSlot: null });
-    const changed = Object.keys(after).filter((k) => JSON.stringify(after[k]) !== JSON.stringify(before[k])).sort();
-    expect(changed).toEqual(['liveSlot', 'revision', 'supersededAt', 'supersededById']);
-    expect(after).toMatchObject({ decidedByUserId: 55, amount: before.amount, sha256: before.sha256, storageKey: before.storageKey });
-  });
 });
 
 describe('withdraw', () => {
@@ -387,8 +375,8 @@ describe('withdraw', () => {
 });
 
 describe('a new version of an immutable quotation (the only way to publish identical content again)', () => {
-  test('an accepted head gets a NEW draft copy: new key, same bytes, same money, scan pending, nothing confirmed; the accepted version is untouched', async () => {
-    const v1 = await decided('accepted');
+  test('a rejected head gets a NEW draft copy: new key, same bytes, same money, scan pending, nothing confirmed; the old version is untouched', async () => {
+    const v1 = await decided('rejected');
     const before = JSON.stringify(row(v1.id));
     const result = await svc.createNewVersion({ quotationId: v1.id, revision: 3, ...ADMIN }, deps());
     expect(JSON.stringify(row(v1.id))).toBe(before);
@@ -409,7 +397,7 @@ describe('a new version of an immutable quotation (the only way to publish ident
   });
 
   test('refused while the Case already has a working version, from a published or draft source, from an older version, or without a clean file', async () => {
-    const accepted = await decided('accepted');
+    const accepted = await decided('rejected');
     const working = await seed();
     await rejectsWith(svc.createNewVersion({ quotationId: accepted.id, revision: 3, ...ADMIN }, deps()), 409, 'working_version_exists');
     await rejectsWith(svc.createNewVersion({ quotationId: working.id, revision: 3, ...ADMIN }, deps()), 409, 'quotation_not_versionable');
@@ -421,7 +409,7 @@ describe('a new version of an immutable quotation (the only way to publish ident
   });
 
   test('a failure while creating the version leaves no copy behind', async () => {
-    const v1 = await decided('accepted');
+    const v1 = await decided('rejected');
     const before = rig.filesOnDisk();
     rig.prisma.caseQuotation.create.mockRejectedValueOnce(new Error('database down'));
     await expect(svc.createNewVersion({ quotationId: v1.id, revision: 3, ...ADMIN }, deps())).rejects.toThrow('database down');
@@ -523,7 +511,7 @@ describe('what this module must never do', () => {
     const code = (name) => require('fs').readFileSync(require('path').join(__dirname, '../../src/modules/quotations', name), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*)/.test(l)).join('\n');
     const source = code('quotations.service.js');
     // Its only route to Bitrix is the read-only Deal check (before a person publishes a Commercial quotation), which can write nothing.
-    expect(code('quotation-deal-check.js').match(/api[.\w]*\.\w+\(/g)).toEqual(['api.getDeal(']);
+    expect([...new Set(code('quotation-deal-check.js').match(/api[.\w]*\.\w+\(/g))].sort()).toEqual(['api.downloadBitrixFile(', 'api.getDeal(', 'api.getDealFileField(']);
     // The Commercial protection only reads: whether a quotation was accepted and whether an invoice exists.
     expect(code('commercial-quotation-protection.js').match(/db\.\w+\.\w+\(/g)).toEqual(['db.caseQuotation.findFirst(', 'db.invoice.findFirst(']);
     expect(source).not.toMatch(/bitrix-deal\.api|crm\.|createDeal|updateDealFiles|fetch\(/);
@@ -613,7 +601,7 @@ describe('push deliveries of the quotation notification', () => {
       addDevice();
       const enqueuePush = jest.fn();
       const q = await confirmed();
-      await svc.publishQuotation({ quotationId: q.id, revision: 3, ...ADMIN }, deps({ env, enqueuePush }));
+      await svc.publishQuotation({ quotationId: q.id, revision: 3, ...ADMIN }, deps({ env: { ...kit.ENV_ON, ...env }, enqueuePush }));
       expect(rig.world.notifications).toHaveLength(1);
       expect(enqueuePush).not.toHaveBeenCalled();
       expect(rig.world.deliveries).toEqual([]);
@@ -622,7 +610,13 @@ describe('push deliveries of the quotation notification', () => {
     test('by default (no env given) a jest run queues nothing', async () => {
       addDevice();
       const q = await confirmed();
-      await svc.publishQuotation({ quotationId: q.id, revision: 3, ...ADMIN }, { prisma: rig.prisma, storage: rig.storage, now: () => new Date(rig.world.clock), log: rig.log });
+      const saved = process.env.BITRIX_DEAL_PROFILE;
+      process.env.BITRIX_DEAL_PROFILE = 'test'; // the Deal identity check needs the pipeline named
+      try {
+        await svc.publishQuotation({ quotationId: q.id, revision: 3, ...ADMIN }, { prisma: rig.prisma, storage: rig.storage, api: rig.api, now: () => new Date(rig.world.clock), log: rig.log });
+      } finally {
+        if (saved === undefined) delete process.env.BITRIX_DEAL_PROFILE; else process.env.BITRIX_DEAL_PROFILE = saved;
+      }
       expect(rig.world.notifications).toHaveLength(1);
       expect(rig.world.deliveries).toEqual([]);
     });

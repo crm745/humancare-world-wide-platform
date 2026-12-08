@@ -135,7 +135,10 @@ async function createDeal(fields, options) {
 // Bitrix's filter is only a request; every returned Deal is re-checked here for category and exact reference.
 // The pipeline searched is options.profile ({ categoryId, referenceField }, a profile object of bitrix-profiles.js); with none it is the Test
 // Pipeline (Category 38), exactly as before. A profile that is not usable (a category that is not a whole number, a reference field that is neither
-// UF_CRM_ user field; the Deal title is never accepted) is refused without a call. A Deal of another category is never matched.
+// UF_CRM_ user field; the Deal title is never accepted) is refused without a call. A Deal of another category is never matched, unless
+// options.anyCategory (Private Charter) asks for the reference in EVERY category: then a moved Deal counts. Such an answer must also PROVE it is
+// complete: "total" a whole number that is not negative and equals the number of Deals returned, and EVERY returned entry a distinct Deal with a
+// usable ID and exactly this reference. Anything else is "uncertain" (an empty list without a usable total is never "none"; nothing is dropped).
 async function findDealsByReference(reference, options) {
   if (typeof reference !== 'string' || reference === '' || reference !== reference.trim()) {
     return { status: 'uncertain', dealIds: [], reason: 'reference_invalid' };
@@ -144,10 +147,11 @@ async function findDealsByReference(reference, options) {
   if (!Number.isInteger(wanted.categoryId) || wanted.categoryId < 0 || !/^UF_CRM_[A-Za-z0-9_]{1,60}$/.test(String(wanted.referenceField))) {
     return { status: 'uncertain', dealIds: [], reason: 'profile_invalid' };
   }
+  const anyCategory = Boolean(options && options.anyCategory);
   let data;
   try {
     data = await post('crm.deal.list', {
-      filter: { CATEGORY_ID: wanted.categoryId, [`=${wanted.referenceField}`]: reference },
+      filter: { ...(!anyCategory && { CATEGORY_ID: wanted.categoryId }), [`=${wanted.referenceField}`]: reference },
       select: ['ID', 'CATEGORY_ID', 'STAGE_ID', wanted.referenceField],
       order: { ID: 'ASC' },
       start: 0,
@@ -157,13 +161,19 @@ async function findDealsByReference(reference, options) {
   }
   if (!Array.isArray(data.result)) return { status: 'uncertain', dealIds: [], reason: 'unexpected_shape' };
   if (data.next !== undefined && data.next !== null) return { status: 'uncertain', dealIds: [], reason: 'truncated' };
+  if (anyCategory) {
+    // The number itself, never a conversion of it: Number(null), Number('') and Number([]) are all 0.
+    if (!Number.isSafeInteger(data.total) || data.total < 0) return { status: 'uncertain', dealIds: [], reason: 'total_invalid' };
+    if (data.total !== data.result.length) return { status: 'uncertain', dealIds: [], reason: data.total > data.result.length ? 'truncated' : 'total_inconsistent' };
+  }
 
   const verified = new Map(); // exact Deal ID -> its stage
   for (const deal of data.result) {
     const id = deal && exactDealId(deal.ID);
-    if (id !== null && id !== undefined && String(deal.CATEGORY_ID) === String(wanted.categoryId) && deal[wanted.referenceField] === reference) verified.set(id, typeof deal.STAGE_ID === 'string' ? deal.STAGE_ID : null);
+    if (id !== null && id !== undefined && (anyCategory || String(deal.CATEGORY_ID) === String(wanted.categoryId)) && deal[wanted.referenceField] === reference) verified.set(id, typeof deal.STAGE_ID === 'string' ? deal.STAGE_ID : null);
   }
   if (data.result.length > 0 && verified.size === 0) return { status: 'uncertain', dealIds: [], reason: 'filter_not_honoured' };
+  if (anyCategory && verified.size !== data.result.length) return { status: 'uncertain', dealIds: [], reason: 'filter_not_honoured' };
   const dealIds = [...verified.keys()];
   if (dealIds.length === 0) return { status: 'none', dealIds };
   return { status: dealIds.length === 1 ? 'single' : 'multiple', dealIds, stageId: dealIds.length === 1 ? verified.get(dealIds[0]) : null };

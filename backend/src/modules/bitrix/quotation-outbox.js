@@ -107,7 +107,31 @@ async function detectAndEnqueueQuotationSync(db, caseRecord, deal, profile = nul
   }
 }
 
+/**
+ * Private Charter: the file under the SAME Bitrix24 file id was downloaded and holds other bytes than `version`. Detection above cannot see that (the
+ * file id, amount and currency are unchanged), so this queues a synchronization that downloads and compares whatever they say. It writes no quotation:
+ * every check of the synchronization, the scan and the publication still applies. One event per version revision and observed content.
+ */
+async function enqueueQuotationContentCheck(db, version, profile, observedSha256) {
+  const signature = { fileId: version.bitrixFileId, amountRaw: version.bitrixAmountRaw ?? null, currencyRaw: version.bitrixCurrencyRaw ?? null };
+  const key = quotationSyncKey(version.caseId, version.versionNumber, signature, version.revision);
+  try {
+    await db.integrationOutbox.create({
+      data: {
+        eventType: QUOTATION_SYNC_EVENT, entityType: QUOTATION_ENTITY_TYPE, entityId: String(version.bitrixDealId), caseId: version.caseId,
+        idempotencyKey: `${key}:content:${String(observedSha256).slice(0, 16)}`,
+        payload: { caseId: version.caseId, dealId: String(version.bitrixDealId), fileId: signature.fileId, profile: profile.name, verifyContent: true },
+        status: 'pending', nextAttemptAt: new Date(),
+      },
+    });
+    return { queued: true, reason: 'queued' };
+  } catch (err) {
+    if (err && err.code === 'P2002') return { queued: false, reason: 'already_queued' };
+    throw err;
+  }
+}
+
 module.exports = {
   QUOTATION_SYNC_EVENT, QUOTATION_ENTITY_TYPE, QUOTATION_FIELD, CLOSED_STAGES, NO_FILE, quotationFieldsOf, quotationFieldsForProfile,
-  readQuotationSignature, sameAsHead, quotationSyncKey, detectAndEnqueueQuotationSync,
+  readQuotationSignature, sameAsHead, quotationSyncKey, detectAndEnqueueQuotationSync, enqueueQuotationContentCheck,
 };

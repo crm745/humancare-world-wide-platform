@@ -38,7 +38,7 @@ const REQUIRED_SERVICE = 'UF_CRM_6A2FB92FE1881';
 const REFERENCE_FIELD = 'UF_CRM_1795176618';
 
 // ---- in-memory world -------------------------------------------------------------------------------------------------------------------------
-let events; let cases; let log; let prisma; let store; let api; let queries;
+let events; let cases; let log; let prisma; let store; let api; let queries; let made;
 
 const refOf = (id) => `HC-${id}`;
 // One event with its Case, request and link. Event id = Case id = request id.
@@ -134,6 +134,7 @@ beforeEach(() => {
       }),
     },
     serviceRequest: { count: jest.fn(async ({ where }) => [...cases.values()].filter((c) => c.serviceRequest.patientName === where.patientName).length) },
+    requestEvent: { findMany: jest.fn(async () => []) }, // no Run ID binding: configured production needs none
   };
   store = {
     MANUAL_REVIEW_PREFIX: realStore.MANUAL_REVIEW_PREFIX,
@@ -150,10 +151,11 @@ beforeEach(() => {
     writeRetry: jest.fn(async (_db, c, { lastError }) => { Object.assign(eventOf(c.id), { status: 'pending', lastError, callStartedAt: null }); return 1; }),
   };
   let dealId = 500;
+  made = new Map(); // dealId -> the fields sent, which is what a read-back returns
   api = {
-    createDeal: jest.fn(async () => ({ dealId: String((dealId += 1)) })),
+    createDeal: jest.fn(async (fields) => { dealId += 1; made.set(String(dealId), fields); return { dealId: String(dealId) }; }),
     findDealsByReference: jest.fn(async () => ({ status: 'none', dealIds: [] })),
-    getDeal: jest.fn(async (dealId) => ({ status: 'ok', deal: { ID: String(dealId) } })), // read before a real production patient's Deal is adopted
+    getDeal: jest.fn(async (dealId) => ({ status: 'ok', deal: { ...made.get(String(dealId)), ID: String(dealId) } })), // read before a real production patient's Deal is adopted
   };
 });
 
@@ -577,7 +579,7 @@ describe('fair processing', () => {
 
   test.each([
     ['a mapping problem', () => { cases.get(2).serviceRequest.patientContact = '98765'; }],
-    ['a definitive refusal', () => { api.createDeal.mockImplementation(async (fields) => { if (fields[REFERENCE_FIELD] === refOf(2)) throw new BitrixDealCallError('definitive', 'bitrix_error', 'x'); return { dealId: fields[REFERENCE_FIELD].slice(3) }; }); }],
+    ['a definitive refusal', () => { api.createDeal.mockImplementation(async (fields) => { if (fields[REFERENCE_FIELD] === refOf(2)) throw new BitrixDealCallError('definitive', 'bitrix_error', 'x'); made.set(fields[REFERENCE_FIELD].slice(3), fields); return { dealId: fields[REFERENCE_FIELD].slice(3) }; }); }],
     ['an unexpected error', () => { const find = prisma.case.findUnique.getMockImplementation(); prisma.case.findUnique.mockImplementation(async (q) => { if (q.where.id === 2) throw new Error('db'); return find(q); }); }],
   ])('%s in Stretcher leaves Private Charter and Wheelchair processing', async (_name, arrange) => {
     oneOfEach();

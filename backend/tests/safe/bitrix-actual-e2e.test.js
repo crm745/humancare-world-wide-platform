@@ -21,9 +21,13 @@ const inboxStore = require('../../src/modules/bitrix/deal-inbox.store');
 const api = require('../../src/modules/bitrix/bitrix-deal.api');
 
 const REF = 'HC-PC-000123';
+const { PRODUCTION_DATA } = require('./helpers/private-charter');
 const SWITCHES = { BITRIX_SYNC_ENABLED: 'true', BITRIX_PRIVATE_CHARTER_DEAL_ENABLED: 'true', PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true' };
-const ENV_ACTUAL = { ...SWITCHES, BITRIX_DEAL_PROFILE: 'actual' };
-const ENV_TEST = { ...SWITCHES, BITRIX_DEAL_PROFILE: 'test' };
+const ENV_ACTUAL = { ...SWITCHES, ...PRODUCTION_DATA, BITRIX_DEAL_PROFILE: 'actual' };
+const ENV_TEST = { ...SWITCHES, ...PRODUCTION_DATA, BITRIX_DEAL_PROFILE: 'test' };
+// The patient on the request, and as both pipelines' Deal fields hold them.
+const PATIENT = { patientName: 'Asha Rao', patientContact: '+919812345678' };
+const DEAL_PATIENT = { [ACTUAL_FIELD.PATIENT_NAME]: PATIENT.patientName, [ACTUAL_FIELD.CONTACT_NUMBER]: PATIENT.patientContact, UF_CRM_1775637288921: PATIENT.patientName, UF_CRM_PHONE_MOBILE: PATIENT.patientContact };
 const quiet = () => ({ warn: jest.fn(), error: jest.fn(), log: jest.fn(), info: jest.fn() });
 
 // ================================================================ Deal creation (worker) ======================================================
@@ -43,6 +47,7 @@ function workerWorld({ payload, link = {}, fromStatus = 'pending', callStarted =
   };
   const prisma = {
     $transaction: jest.fn(async (callback) => callback(tx)),
+    requestEvent: { findMany: jest.fn(async () => []) },
     case: {
       findUnique: jest.fn(async () => ({
         id: 7, referenceNumber: REF, serviceRequestId: 3, patientName: 'Asha Rao', serviceRequest: requestRow(request),
@@ -61,7 +66,17 @@ function workerWorld({ payload, link = {}, fromStatus = 'pending', callStarted =
   };
   const bitrix = {
     createDeal: jest.fn(async () => ({ dealId: '48213' })),
-    findDealsByReference: jest.fn(async () => ({ status: 'single', dealIds: ['48213'], stageId: 'NEW' })),
+    // Nothing exists before a first creation; afterwards the reconciliation finds this Case's Deal.
+    findDealsByReference: jest.fn(async () => (fromStatus === 'pending' && callStarted == null ? { status: 'none', dealIds: [] } : { status: 'single', dealIds: ['48213'], stageId: 'NEW' })),
+    getDeal: jest.fn(async () => ({
+      status: 'ok',
+      deal: {
+        ID: '48213', CATEGORY_ID: payload.profile === 'actual' ? '0' : '38', [ACTUAL_FIELD.CASE_REFERENCE]: REF, UF_CRM_1794548440549: REF,
+        [ACTUAL_FIELD.PATIENT_NAME]: 'Asha Rao', UF_CRM_1775637288921: 'Asha Rao',
+        [ACTUAL_FIELD.CONTACT_NUMBER]: requestRow(request).patientContact, UF_CRM_PHONE_MOBILE: requestRow(request).patientContact,
+        ...(payload.profile !== 'actual' && { UF_CRM_6A2FB92FE1881: [2844] }),
+      },
+    })),
   };
   return { prisma, store, bitrix, state };
 }
@@ -137,14 +152,14 @@ describe('reconciliation after an uncertain create looks only in the profile\'s 
   test('actual: the lookup carries the actual category and the dedicated Case Reference field, and the Deal is linked as actual', async () => {
     const world = workerWorld({ payload: { caseId: 7, profile: 'actual' }, link: { profile: 'actual' }, fromStatus: 'ambiguous', callStarted: 1 });
     await runWorker(world, ENV_ACTUAL);
-    expect(world.bitrix.findDealsByReference).toHaveBeenCalledWith(REF, { env: ENV_ACTUAL, profile: ACTUAL_PROFILE });
+    expect(world.bitrix.findDealsByReference).toHaveBeenCalledWith(REF, { env: ENV_ACTUAL, profile: ACTUAL_PROFILE, anyCategory: true });
     expect(world.bitrix.createDeal).not.toHaveBeenCalled();
     expect(world.state.linkUpdates[0]).toMatchObject({ bitrixDealId: '48213', categoryId: '0', profile: 'actual' });
   });
   test('test: the lookup call is exactly what it always was', async () => {
     const world = workerWorld({ payload: { caseId: 7, profile: 'test' }, link: { profile: 'test' }, fromStatus: 'ambiguous', callStarted: 1 });
     await runWorker(world, ENV_TEST);
-    expect(world.bitrix.findDealsByReference).toHaveBeenCalledWith(REF, { env: ENV_TEST });
+    expect(world.bitrix.findDealsByReference).toHaveBeenCalledWith(REF, { env: ENV_TEST, anyCategory: true });
   });
 });
 
@@ -184,7 +199,7 @@ describe('findDealsByReference: profile-specific category and reference field, n
 function inboxWorld({ env = ENV_ACTUAL, linkProfile = 'actual', deal = {}, caseStatus = 'submitted', caseStage = null }) {
   const caseRecord = {
     id: 7, referenceNumber: REF, status: caseStatus, serviceRequestId: 3,
-    serviceRequest: { id: 3, userId: 9, serviceKey: 'privatecharter', reviewStatus: 'approved', bitrixLeadId: null },
+    serviceRequest: { id: 3, userId: 9, serviceKey: 'privatecharter', reviewStatus: 'approved', bitrixLeadId: null, ...PATIENT },
   };
   const link = { id: 1, caseId: 7, bitrixDealId: '555', profile: linkProfile, stageId: null, externalModifiedAt: null, case: caseRecord };
   const state = { notifications: [], caseUpdates: [], requestUpdates: [], stageEvents: [], results: [], audit: [], linkUpdates: [] };
@@ -209,13 +224,13 @@ function inboxWorld({ env = ENV_ACTUAL, linkProfile = 'actual', deal = {}, caseS
     invoice: { findMany: jest.fn(async () => [{ id: 1, amount: '100.000', payments: [{ kind: 'payment', status: 'completed', amount: '100.000' }] }]) },
   };
   const prisma = {
-    $transaction: jest.fn(async (callback) => callback(tx)), bitrixDealLink: { findUnique: jest.fn(async () => link) },
+    $transaction: jest.fn(async (callback) => callback(tx)), bitrixDealLink: { findUnique: jest.fn(async () => link) }, requestEvent: { findMany: jest.fn(async () => []) },
     user: { findUnique: jest.fn(async () => ({ pushToken: null })) },
   };
   const store = { writeResult: jest.fn(async (_db, _claim, result) => { state.results.push(result); return 1; }) };
   const bitrix = {
     getDeal: jest.fn(async () => ({
-      status: 'ok', deal: { ID: '555', CATEGORY_ID: '0', UF_CRM_1795176618: REF, STAGE_ID: 'UC_R55CKV', DATE_MODIFY: '2030-01-10T10:00:00+05:30', ...deal },
+      status: 'ok', deal: { ID: '555', CATEGORY_ID: '0', UF_CRM_1795176618: REF, STAGE_ID: 'UC_R55CKV', DATE_MODIFY: '2030-01-10T10:00:00+05:30', ...DEAL_PATIENT, ...deal },
     })),
   };
   const ctx = { prisma, store, api: bitrix, env, log: quiet(), enqueuePush: jest.fn(async () => ({ enqueued: 0, alreadyQueued: 0, skipped: 'no_active_devices' })), lostReasonField: 'UF_CRM_1788858985323', workerId: 'w' };
@@ -320,13 +335,14 @@ describe('inbound stage processing: cross-profile', () => {
 function reconcileWorld({ profile = 'actual', link = {}, deal = {} }) {
   const row = {
     id: 1, bitrixDealId: '555', stageId: 'NEW', externalModifiedAt: new Date('2030-01-01T00:00:00Z'), profile,
-    case: { id: 7, referenceNumber: REF, status: 'submitted', serviceRequestId: 3, serviceRequest: { id: 3, serviceKey: 'privatecharter', reviewStatus: 'approved', bitrixLeadId: null } }, ...link,
+    case: { id: 7, referenceNumber: REF, status: 'submitted', serviceRequestId: 3, serviceRequest: { id: 3, serviceKey: 'privatecharter', reviewStatus: 'approved', bitrixLeadId: null, ...PATIENT } }, ...link,
   };
   const prisma = {
     bitrixDealLink: { findMany: jest.fn(async () => [row]), update: jest.fn(async () => undefined) },
     integrationInbox: { create: jest.fn(async () => undefined) },
+    requestEvent: { findMany: jest.fn(async () => []) },
   };
-  const bitrix = { getDeal: jest.fn(async () => ({ status: 'ok', deal: { ID: '555', CATEGORY_ID: '0', UF_CRM_1795176618: REF, STAGE_ID: 'UC_R55CKV', DATE_MODIFY: '2030-01-10T10:00:00+05:30', ...deal } })) };
+  const bitrix = { getDeal: jest.fn(async () => ({ status: 'ok', deal: { ID: '555', CATEGORY_ID: '0', UF_CRM_1795176618: REF, STAGE_ID: 'UC_R55CKV', DATE_MODIFY: '2030-01-10T10:00:00+05:30', ...DEAL_PATIENT, ...deal } })) };
   return { prisma, bitrix };
 }
 const reconcile = (world, env) => reconcileDeals({ prisma: world.prisma, api: world.bitrix, env, log: quiet(), now: () => Date.parse('2030-01-10T12:00:00Z') });

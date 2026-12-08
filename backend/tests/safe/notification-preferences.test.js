@@ -52,6 +52,7 @@ jest.mock('../../src/db/prisma', () => ({
   },
 }));
 
+const { stripComments } = require('./helpers/strip-comments');
 const express = require('express');
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
@@ -319,8 +320,7 @@ describe('in-app preference and the patient list', () => {
 
 describe('scope', () => {
   test('the preferences service does not touch the notification core, deliveries, devices or push', () => {
-    const src = require('fs').readFileSync(require.resolve('../../src/modules/notifications/notification-preferences.service.js'), 'utf8')
-      .split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+    const src = stripComments(require('fs').readFileSync(require.resolve('../../src/modules/notifications/notification-preferences.service.js'), 'utf8'));
     expect([...src.matchAll(/require\(([^)]+)\)/g)].map((m) => m[1])).toEqual(["'../../db/prisma'"]);
     expect(src).not.toMatch(/notificationDelivery|notificationDevice|sendExpoPush|fetch\(|corporate/i);
   });

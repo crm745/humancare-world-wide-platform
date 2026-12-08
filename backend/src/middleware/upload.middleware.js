@@ -61,7 +61,9 @@ async function removeStaleStagedUploads({ now = Date.now(), maxAgeMs = STALE_STA
       if (now - (await fs.promises.stat(file)).mtimeMs < maxAgeMs) continue;
       await fs.promises.rm(file, { force: true });
       removed += 1;
-    } catch { /* gone or unreadable: nothing to do */ }
+    } catch (err) {
+      if (err.code !== 'ENOENT') console.error(`[upload] a stale temporary file could not be removed (${err.code || 'unknown error'}).`);
+    }
   }
   return removed;
 }

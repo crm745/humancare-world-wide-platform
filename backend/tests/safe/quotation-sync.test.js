@@ -70,9 +70,9 @@ describe('the first upload', () => {
     expect(rows()[0]).toMatchObject({ amount: null, currency: null, validationError: 'amount_precision', bitrixAmountRaw: '10.001', status: 'draft', confirmedByAdminId: null });
   });
 
-  test('nothing else is created: no invoice or payment model is even reachable from the fake, and no notification is written', async () => {
+  test('nothing else is created: the fake offers no way to write an invoice or payment, and no notification is written', async () => {
     await firstSync();
-    for (const model of ['invoice', 'payment']) expect(rig.prisma[model]).toBeUndefined();
+    for (const model of ['invoice', 'payment']) expect(Object.keys(rig.prisma[model])).toEqual(['findFirst']);
     expect(rig.prisma.notification.create).not.toHaveBeenCalled(); // a sync result is never announced to the patient
     expect(rig.prisma.user.findUnique).not.toHaveBeenCalled();
   });
@@ -92,15 +92,16 @@ describe('repeated syncs create no duplicates', () => {
     expect(rig.world.events).toHaveLength(1);
   });
 
-  test('the same PDF uploaded again under a new Bitrix file id stores nothing new and does not loop', async () => {
+  test('the same PDF uploaded again under a new Bitrix file id stores nothing new, takes the new id and does not loop', async () => {
     await firstSync();
     rig.state.deal = dealBody({ fileId: 70001 });
     expect((await detect()).queued).toBe(true);
     const result = await pass();
-    expect(result.results[0]).toMatchObject({ outcome: 'unchanged', code: 'unchanged_content' });
+    expect(result.results[0]).toMatchObject({ outcome: 'reference_updated', versionNumber: 1 });
     expect(rows()).toHaveLength(1);
+    expect(rows()[0].bitrixFileId).toBe('70001');
     expect(rig.filesOnDisk()).toHaveLength(1);
-    expect(await detect()).toEqual({ queued: false, reason: 'already_queued' }); // same observation: refused by the unique key
+    expect(await detect()).toEqual({ queued: false, reason: 'unchanged' });
   });
 
   test('a retry of the same event after a crash reuses the same stored object: one row, one file', async () => {
@@ -368,5 +369,34 @@ describe('scope and switches', () => {
     expect(rig.store.findCandidateIds).not.toHaveBeenCalled();
     expect(rig.api.getDeal).not.toHaveBeenCalled();
     expect(rig.prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('Private Charter identity before a quotation is retrieved', () => {
+  const untouched = () => {
+    expect(rig.api.getDealFileField).not.toHaveBeenCalled();
+    expect(rig.api.downloadBitrixFile).not.toHaveBeenCalled();
+    expect(rows()).toEqual([]);
+    expect(rig.filesOnDisk()).toEqual([]);
+    expect(rig.world.notifications).toEqual([]);
+  };
+
+  test.each([
+    ['another patient', { UF_CRM_1775637288921: 'Priya Nair' }, 'patient_name_mismatch'],
+    ['another phone', { UF_CRM_PHONE_MOBILE: '+971509999999' }, 'contact_number_mismatch'],
+  ])('%s: the event fails and no file is read', async (_name, over, code) => {
+    await detect();
+    rig.state.deal = { ...rig.state.deal, ...over };
+    await pass();
+    expect(event(464)).toMatchObject({ status: 'failed', lastError: expect.stringContaining(`identity_${code}`) });
+    untouched();
+  });
+
+  test('an unreadable Deal is tried again later and no file is read', async () => {
+    await detect();
+    rig.state.dealError = 'uncertain';
+    await pass();
+    expect(event(464)).toMatchObject({ status: 'pending' });
+    untouched();
   });
 });

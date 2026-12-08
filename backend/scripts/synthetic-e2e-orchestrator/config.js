@@ -13,6 +13,8 @@ const processGuard = require('./processGuard');
 const { LIMITS: MARKER_LIMITS, databaseOfUrl, secretOf } = require('../../src/common/safety/synthetic-e2e-marker');
 const { webhookHost } = require('../../src/modules/bitrix/bitrix-config');
 const { isLoopbackDatabase } = require('./childEnv');
+const { SECRET_VARIABLE: RUN_SECRET_VARIABLE, secretOf: runSecretOf } = require('../../src/modules/bitrix/private-charter-identity');
+const { caseNumbering } = require('../../src/common/safety/case-reference');
 
 const BACKEND_ROOT = path.resolve(__dirname, '..', '..');
 const ENV_FILE = path.join(BACKEND_ROOT, '.env');
@@ -41,6 +43,16 @@ function checkConfigAtRest(envFileValues) {
   else if (!isLoopbackDatabase(envFileValues.DATABASE_URL)) problems.push('DATABASE_URL does not point at a loopback host');
   if (!envFileValues.FIREBASE_SERVICE_ACCOUNT_PATH) problems.push('FIREBASE_SERVICE_ACCOUNT_PATH is not set at rest');
   if (problems.length) throw new PreflightError(`config-at-rest check failed: ${problems.join('; ')}`, 'config_at_rest_failed');
+}
+
+// What a Private Charter approval needs outside production (private-charter-identity.js, case-reference.js). Without it the run would fail only after the
+// synthetic patient and request exist.
+function checkApprovalConfig(envFileValues) {
+  const problems = [];
+  if (!runSecretOf(envFileValues)) problems.push(`${RUN_SECRET_VARIABLE} is not set (or too short) at rest`);
+  const { problem } = caseNumbering({ ...envFileValues, NODE_ENV: 'development' });
+  if (problem) problems.push(problem);
+  if (problems.length) throw new PreflightError(`approval configuration check failed: ${problems.join('; ')}`, 'approval_config_failed');
 }
 
 // ---- live database identity, proven transitively (not merely asserted) ------------------------------
@@ -125,6 +137,7 @@ function checkBitrixSourceUnchanged() {
 async function runPreflight({ prisma }) {
   const envFileValues = readDotEnvFile();
   checkConfigAtRest(envFileValues);
+  checkApprovalConfig(envFileValues);
   checkBitrixSourceUnchanged();
   checkGeneralWorkerAbsent();
   checkNoDedicatedWorkerRunning();
@@ -137,6 +150,6 @@ async function runPreflight({ prisma }) {
 
 module.exports = {
   PreflightError, BACKEND_ROOT, ENV_FILE, BITRIX_MODULE_DIR,
-  readDotEnvFile, checkConfigAtRest, checkDatabaseIdentity, checkClamAvReachable,
+  readDotEnvFile, checkConfigAtRest, checkApprovalConfig, checkDatabaseIdentity, checkClamAvReachable,
   checkGeneralWorkerAbsent, checkNoDedicatedWorkerRunning, scanBitrixSourceForProxyPatterns, checkBitrixSourceUnchanged, runPreflight,
 };

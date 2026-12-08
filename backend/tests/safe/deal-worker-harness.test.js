@@ -10,6 +10,7 @@ const { runDealWorker } = require('../../src/modules/bitrix/deal-worker.service'
 const api = require('../../src/modules/bitrix/bitrix-deal.api');
 const { bitrixHostProblem, bitrixConfigurationProblems } = require('../../src/modules/bitrix/bitrix-config');
 
+const { PRODUCTION_DATA } = require('./helpers/private-charter');
 const ENV_ON = { BITRIX_DEAL_PROFILE: 'test', BITRIX_SYNC_ENABLED: 'true', BITRIX_PRIVATE_CHARTER_DEAL_ENABLED: 'true', PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true' };
 const SANDBOX = 'sandbox-portal.bitrix24.in';
 const LIVE = 'live-portal.bitrix24.in';
@@ -346,7 +347,7 @@ describe('a scoped worker pass handles only the scoped Case', () => {
     created = [];
     log = { warn: jest.fn(), error: jest.fn(), log: jest.fn() };
     const tx = { bitrixDealLink: { update: jest.fn(async () => ({})) }, auditLog: { create: jest.fn(async () => ({})) } };
-    prisma = { $transaction: jest.fn(async (callback) => callback(tx)), case: { findUnique: jest.fn(async ({ where }) => caseRow(where.id)) } };
+    prisma = { $transaction: jest.fn(async (callback) => callback(tx)), case: { findUnique: jest.fn(async ({ where }) => caseRow(where.id)) }, requestEvent: { findMany: jest.fn(async () => []) } };
     fakeStore = {
       MANUAL_REVIEW_PREFIX: store.MANUAL_REVIEW_PREFIX,
       recoverExpiredLeases: jest.fn(async () => ({})),
@@ -360,13 +361,13 @@ describe('a scoped worker pass handles only the scoped Case', () => {
     fakeApi = harness.makeFakeBitrixApi();
   });
 
-  const run = (extra = {}) => runDealWorker({ prisma, store: fakeStore, api: fakeApi, env: harness.workerEnv({}, { live: false }), log, workerId: 'w', scope: { caseIds: [7] }, ...extra });
+  const run = (extra = {}) => runDealWorker({ prisma, store: fakeStore, api: fakeApi, env: harness.workerEnv(PRODUCTION_DATA, { live: false }), log, workerId: 'w', scope: { caseIds: [7] }, ...extra });
 
   test('claims and creates the Deal for the scoped Case only; the other pending events, including 411, are never offered, claimed or touched', async () => {
     expect(await run()).toEqual({ active: true, claimed: 1 });
     expect(fakeStore.claim).toHaveBeenCalledTimes(1);
     expect(fakeStore.claim.mock.calls[0][1].id).toBe(301);
-    expect(fakeApi.calls.map((c) => c.reference)).toEqual(['CASE-7']);
+    expect(fakeApi.calls.map((c) => [c.method, c.reference])).toEqual([['crm.deal.list', 'CASE-7'], ['crm.deal.add', 'CASE-7'], ['crm.deal.get', undefined]]); // looked up, created, read back
     expect(events.find((e) => e.id === 301).status).toBe('completed');
     expect(events.find((e) => e.id === 411)).toEqual({ id: 411, caseId: 2203, status: 'pending' });
     expect(events.find((e) => e.id === 305)).toEqual({ id: 305, caseId: 8, status: 'pending' });

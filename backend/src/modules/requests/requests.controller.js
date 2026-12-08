@@ -1,4 +1,3 @@
-const fs = require('fs');
 const {
   createRequest,
   findRequestByClientRequestId,
@@ -8,6 +7,7 @@ const {
 } = require('./requests.service');
 const { addDocumentToCase, findCaseDocumentByClientUploadId } = require('../documents/documents.service');
 const { ingestUpload, validateUpload, discardStored } = require('../../storage/ingest');
+const { discardTempFile } = require('../../storage/temp-file');
 const { AREAS } = require('../../storage/keys');
 const { toSafeDocument } = require('../documents/document-response');
 const { addPatientDocument, scanRequestDocument, toUploadResponse } = require('../request-review/request-review.service');
@@ -337,7 +337,7 @@ async function uploadRequestDocument(req, res, next) {
   // storage service (ingestUpload) or the review service has taken it over: both always remove the temporary file themselves, and from then on an OBJECT in storage is what a row refers to.
   // That object is cleaned up where it is made (legacy path: below, only when no row refers to it; review path: request-review.service.js addPatientDocument).
   let fileOwned = false;
-  const discardFile = () => (req.file ? fs.promises.rm(req.file.path, { force: true }).catch(() => {}) : Promise.resolve());
+  const discardFile = () => (req.file ? discardTempFile(req.file.path) : Promise.resolve());
   const releaseUnlessStored = async () => {
     if (fileOwned || !req.file) return;
     await discardFile();

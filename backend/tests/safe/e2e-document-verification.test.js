@@ -211,7 +211,9 @@ describe('the fixture CLI', () => {
 
 // ---- the engine: contentVerified only from a real verification result ------------------------------------------------------------------------
 const FROM = '2030-01-01T00:00:00Z';
+const { BINDING_ENV, bindingEvents } = require('./helpers/private-charter');
 const E2E_ENV = {
+  ...BINDING_ENV,
   PRIVATE_CHARTER_AUTO_APPROVE: 'true', PRIVATE_CHARTER_AUTO_APPROVE_FROM: FROM, PRIVATE_CHARTER_REVIEW_WORKFLOW: 'true', BITRIX_DEAL_PROFILE: 'actual',
   PRIVATE_CHARTER_AUTO_APPROVE_E2E_MODE: 'true', PRIVATE_CHARTER_AUTO_APPROVE_E2E_MOBILES: '+917000000001', DATABASE_URL: 'mysql://u:p@localhost:3306/humancare_dev',
 };
@@ -235,7 +237,7 @@ describe('engine integration', () => {
       user: { findUnique: jest.fn(async () => state.owner) },
       serviceRequest: { findUnique: jest.fn(async () => state.request) },
       requestDocument: { findMany: jest.fn(async () => state.documents) },
-      requestEvent: { findMany: jest.fn(async () => []), create: jest.fn(async ({ data }) => { state.created.push(data); return data; }) },
+      requestEvent: { findMany: jest.fn(async ({ where }) => (where.action ? bindingEvents(state.request, E2E_ENV) : [])), create: jest.fn(async ({ data }) => { state.created.push(data); return data; }) },
       case: { findUnique: jest.fn(async () => null) },
     };
     services = { approvalBlockers, reviewDocument: jest.fn(async () => undefined), approveRequest: jest.fn(async () => ({ alreadyApproved: false })) };

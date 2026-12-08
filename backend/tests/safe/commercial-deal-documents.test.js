@@ -110,6 +110,7 @@ const tx = {
 const db = {
   $transaction: async (callback) => callback(tx),
   $queryRaw: async () => [{ db: 'humancare_dev' }],
+  requestEvent: { findMany: async () => [] }, // no Private Charter run binding
   adminUser: { findUnique: async () => ({ id: 2, role: 'admin', status: 'active', disabledAt: null, lockedUntil: null }) },
   requestDocument: { findMany: async () => [] },
   document: {
@@ -636,13 +637,17 @@ describe('Private Charter Required Service compatibility', () => {
     expect(audits('bitrix.deal.document.attached')[0].afterData).toMatchObject({ requestDocumentId: 31 });
   });
 
-  test.each([
-    ['another Required Service value', { [SERVICE_FIELD]: ['9999'] }, {}],
-    ['no recorded uploader', {}, { uploadedByUserId: null }],
-  ])('%s does not stop a Private Charter share, as before', async (_name, deal, document) => {
-    privateCharter(deal, document);
+  test('no recorded uploader does not stop a Private Charter share, as before', async () => {
+    privateCharter({}, { uploadedByUserId: null });
     await run(PC_ON);
     expect(share().status).toBe('attached');
+  });
+
+  test('another Required Service value stops a Private Charter share before anything is uploaded', async () => {
+    privateCharter({ [SERVICE_FIELD]: ['9999'] });
+    await run(PC_ON);
+    expect(share()).toMatchObject({ status: 'failed', lastError: 'deal:service_value_mismatch' });
+    expect(updates()).toBe(0);
   });
 
   test('an unreadable file list during a Private Charter reconciliation schedules a new attempt, as before', async () => {

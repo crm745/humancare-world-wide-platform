@@ -36,7 +36,7 @@ function build(key = S, { request = {}, caseRecord = {}, link = {} } = {}) {
   const reference = key === PC ? 'CASE-1007' : 'REQ-1061';
   world = {
     key,
-    request: { id: 61, userId: 12, serviceKey: key, referenceNumber: 'REQ-1061', status: 'submitted', reviewStatus: key === PC ? 'approved' : null, bitrixLeadId: null, patientName: 'E2E-TEST Asha', ...request },
+    request: { id: 61, userId: 12, serviceKey: key, referenceNumber: 'REQ-1061', status: 'submitted', reviewStatus: key === PC ? 'approved' : null, bitrixLeadId: null, patientName: 'E2E-TEST Asha', patientContact: '+971501234567', ...request },
     caseRecord: { id: 7, referenceNumber: reference, serviceRequestId: 61, status: 'submitted', charterStage: null, stageVersion: 0, closedAt: null, ...caseRecord },
     link: { id: 5, caseId: 7, bitrixDealId: DEAL, categoryId: '0', profile: 'actual', stageId: 'NEW', externalModifiedAt: null, syncStatus: 'synced', lastError: null, ...link },
     deal: { ID: DEAL, CATEGORY_ID: '0', [REFERENCE_FIELD]: reference, [SERVICE_FIELD]: [VALUE[key]], STAGE_ID: 'NEW', DATE_MODIFY: '2030-01-02T10:00:00Z' },
@@ -66,6 +66,7 @@ const tx = {
 };
 const db = {
   $transaction: async (callback) => callback(tx),
+  requestEvent: { findMany: async () => [] },
   bitrixDealLink: {
     findUnique: async ({ where }) => (where.bitrixDealId === world.link.bitrixDealId ? { ...world.link, case: caseWithRelations() } : null),
     findMany: jest.fn(async () => [{ ...world.link, case: caseWithRelations() }]),
@@ -80,7 +81,7 @@ const store = {
   claim: async (_db, { id, workerId }) => { const e = world.inbox[id - 1]; e.status = 'processing'; e.attempts += 1; return { id, workerId, attempts: e.attempts, dealId: e.dealId }; },
   writeResult: async (_db, claim, { status, lastError = null }) => { Object.assign(world.inbox[claim.id - 1], { status, lastError }); return 1; },
 };
-const api = { getDeal: jest.fn(async () => ({ status: 'ok', deal: { ...world.deal } })) };
+const api = { getDeal: jest.fn(async () => ({ status: 'ok', deal: { UF_CRM_1795169868: world.request.patientName, UF_CRM_1795171315: world.request.patientContact, ...world.deal } })) };
 const SUPER = { id: 3, role: 'superadmin' };
 const run = (env = envFor(world.key)) => runInboxWorker({ prisma: db, store, api, env, log, workerId: 'w', enqueuePush: jest.fn() });
 const queue = () => { world.inbox.push({ id: world.inbox.length + 1, status: 'received', attempts: 0, dealId: DEAL, lastError: null }); };
@@ -166,9 +167,11 @@ describe('Private Charter: inbound stages are applied as before', () => {
     expect(world.caseRecord.status).toBe(status);
   });
 
-  test('the Required Service of the Deal is not checked inbound', async () => {
+  test("a Deal carrying another service's Required Service is quarantined: the Case is not changed", async () => {
     world.deal[SERVICE_FIELD] = ['2848'];
-    expect((await move('UC_R55CKV')).status).toBe('processed');
+    expect(await move('UC_R55CKV')).toMatchObject({ status: 'ignored', lastError: 'quarantined:identity_service_value_mismatch' });
+    expect(world.caseRecord).toMatchObject({ charterStage: null, stageVersion: 0 });
+    expect(world.notifications).toEqual([]);
   });
 });
 

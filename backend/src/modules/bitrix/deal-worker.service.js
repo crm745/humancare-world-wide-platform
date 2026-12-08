@@ -15,6 +15,10 @@
 //   pending event, no earlier call  -> build the payload (a mapping problem is a definitive failure, nothing
 //                                      sent) -> set external_call_started_at (fenced) -> ONE crm.deal.add ->
 //                                      record the result with a fenced write.
+//   Private Charter                    before that call the Run ID binding must be in order where one is required and the
+//                                      reference clearly absent from EVERY category. The created Deal is read back; a Deal
+//                                      that cannot be verified keeps its ID and goes to manual review. A Deal is adopted
+//                                      only after its identity is verified (private-charter-identity.js).
 //   ambiguous event (outcome of an earlier call unknown) -> NEVER crm.deal.add again: search Category 38 for the
 //                                      exact Primary Deal Reference.
 //   Bitrix is never called inside a database transaction.
@@ -63,6 +67,7 @@ const SERVICE_KEY = PRIVATE_CHARTER_QUEUE;
 // backoff and jitter. After this many deliveries it is dead-lettered: status 'failed' with a dead_letter: reason, which the existing failure alert
 // (deal-failure-alerts.js) raises and a superadmin resolves with the existing deal-recovery route.
 const MAX_DELIVERY_ATTEMPTS = 8;
+const { PRECHECK_REFERENCE_EXISTS, READBACK_REVIEW } = defaultStore;
 const RECONCILE_FIRST_DELAY_SECONDS = 60;
 const RECONCILE_INTERVAL_SECONDS = 5 * 60;
 // How long reconciliation keeps looking before it gives up and asks a person. The length is a business decision
@@ -74,6 +79,8 @@ class LeaseLostError extends Error {
 }
 const { isGuardedRecord, e2eRecordProblem, e2eRunProblem, e2eDealProblem, expectedPatientName, needsAdoptionCheck, adoptionProblem } = require('./commercial-e2e-identity');
 const LIVE_TARGET_SERVICE_KEY = 'commercialair_stretcher';
+const { readRunBinding, requireRunBinding, runDealFields, privateCharterDealProblem } = require('./private-charter-identity');
+const { FIELD } = require('./bitrix-deal');
 
 const makeWorkerId = () => `${os.hostname()}:${process.pid}:${crypto.randomBytes(4).toString('hex')}`.slice(0, 64);
 
@@ -187,6 +194,13 @@ async function retryLater(ctx, claim, kind, err) {
 // What every Deal API call is made with. A Commercial call names its service, so the API checks that service's switch and not Private Charter's.
 const callOptions = (ctx, claim) => ({ env: ctx.env, ...(isCommercialDealKey(claim.serviceKey) && { serviceKey: claim.serviceKey }) });
 
+// The reference lookup. The test pipeline is searched with its defaults, the other profile with its own category and reference field. Private Charter
+// searches EVERY category, so a Deal that was moved is still found.
+function lookupReference(ctx, claim, reference) {
+  const options = { ...callOptions(ctx, claim), ...(claim.profile.name !== PROFILE_TEST && { profile: claim.profile }), ...(claim.serviceKey === PRIVATE_CHARTER_KEY && { anyCategory: true }) };
+  return ctx.api.findDealsByReference(reference, options);
+}
+
 // SAFEGUARD for a guarded Commercial E2E record (commercial-e2e-identity.js): a Deal is created only when the lookup of the reference clearly answers
 // "none". A match, several matches, or an unreadable, failed or timed-out lookup refuses. null when creation may go on, otherwise the reason.
 async function preCreateProblem(ctx, claim, caseRecord) {
@@ -197,6 +211,26 @@ async function preCreateProblem(ctx, claim, caseRecord) {
   const status = found && found.status;
   if (status === 'none') return null;
   return status === 'single' || status === 'multiple' ? 'e2e_precheck:reference_exists' : 'e2e_precheck:lookup_not_conclusive';
+}
+
+// PRIVATE CHARTER, before any call evidence: crm.deal.add is sent only when the lookup of the reference clearly answers "none".
+//   a Deal with this reference  -> failed; a person adopts it (identity verified) or requeues once Bitrix24 is corrected.
+//   no clear answer             -> the event stays pending and is looked up again later; after MAX_DELIVERY_ATTEMPTS it fails (requeue).
+// null when creation may go on, otherwise { done } with what was recorded.
+async function privateCharterPreCreate(ctx, claim, caseRecord) {
+  let found = null;
+  try {
+    found = await lookupReference(ctx, claim, caseRecord.referenceNumber);
+  } catch { /* a lookup that threw proves nothing */ }
+  const status = found && found.status;
+  if (status === 'none') return null;
+  if (status === 'single' || status === 'multiple') return { done: await failDefinitively(ctx, claim, PRECHECK_REFERENCE_EXISTS) };
+  // A lookup our own gateway refused says nothing about the portal, so it never counts toward the limit.
+  if (!(found && found.reason === 'gate_closed') && claim.attempts >= MAX_DELIVERY_ATTEMPTS) {
+    return { done: await failDefinitively(ctx, claim, 'precheck:lookup_not_conclusive') };
+  }
+  const reason = 'retry:precheck:lookup_not_conclusive';
+  return { done: await safeRecord(ctx, claim, { status: 'pending', lastError: reason, delaySeconds: backoffSeconds(claim.attempts), link: { syncStatus: 'pending', lastError: reason } }) };
 }
 
 async function revalidateLiveTargetBeforeCall(ctx, claim, initialCase, initialRequest) {
@@ -277,6 +311,15 @@ async function createFlow(ctx, claim, caseRecord) {
     throw err;
   }
 
+  let run = null;
+  if (claim.serviceKey === PRIVATE_CHARTER_KEY) {
+    run = await requireRunBinding(ctx.prisma, request, ctx.env);
+    if (run.status === 'invalid') return failDefinitively(ctx, claim, `run_binding:${run.code}`);
+    fields = { ...fields, ...runDealFields(run) };
+    const refused = await privateCharterPreCreate(ctx, claim, caseRecord);
+    if (refused) return refused.done;
+  }
+
   // Before any call evidence: a refusal here means crm.deal.add was never sent.
   if (guarded) {
     const refused = await preCreateProblem(ctx, claim, caseRecord);
@@ -314,13 +357,46 @@ async function createFlow(ctx, claim, caseRecord) {
     const code = err instanceof bitrixDealApi.BitrixDealCallError ? err.message : 'unexpected_error_during_call';
     return markAmbiguous(ctx, claim, code, RECONCILE_FIRST_DELAY_SECONDS);
   }
+  if (claim.serviceKey === PRIVATE_CHARTER_KEY) {
+    const problem = await readBackProblem(ctx, claim, { caseRecord: activeCase, dealId: created.dealId, fields, run });
+    if (problem) return createdForReview(ctx, claim, activeCase, created.dealId, problem);
+  }
   return complete(ctx, claim, activeCase, created.dealId, claim.profile.newStageId, false);
 }
 
+// PRIVATE CHARTER, after crm.deal.add: the new Deal is read back and judged like any other, and it must hold the Required Service that was sent.
+// null or a short code. Never throws: the Deal exists, so its ID must be recorded whatever happens here.
+async function readBackProblem(ctx, claim, { caseRecord, dealId, fields, run }) {
+  try {
+    const read = await ctx.api.getDeal(dealId, callOptions(ctx, claim));
+    if (!read || read.status !== 'ok') return read && read.status === 'not_found' ? 'deal_not_found' : 'deal_unreadable';
+    const problem = privateCharterDealProblem({ profile: claim.profile, caseRecord, dealId, deal: read.deal, run });
+    if (problem) return problem;
+    const held = [].concat(read.deal[FIELD.REQUIRED_SERVICE] ?? []).map(String);
+    return [].concat(fields[FIELD.REQUIRED_SERVICE] ?? []).some((value) => !held.includes(String(value))) ? 'service_value_missing' : null;
+  } catch {
+    return 'deal_unreadable';
+  }
+}
+
+// The created Deal's ID stays on the link and the event goes to a person (adopt_deal, deal-recovery.service.js). With the ID recorded, no path creates another.
+async function createdForReview(ctx, claim, caseRecord, dealId, problem) {
+  const text = `${ctx.store.MANUAL_REVIEW_PREFIX}:${READBACK_REVIEW}:${problem}`;
+  const { link, audit } = completion(claim, caseRecord, dealId, claim.profile.newStageId, false);
+  ctx.log.error(`[deal-worker] event ${claim.id} (case ${claim.caseId}): Deal ${dealId} was created but not verified (${problem}).`);
+  try {
+    return await safeRecord(ctx, claim, {
+      status: 'ambiguous', lastError: text, delaySeconds: RECONCILE_INTERVAL_SECONDS,
+      link: { ...link, syncStatus: 'error', lastError: text }, audit: { ...audit, reasonCode: 'deal_created_unverified' },
+    });
+  } catch (err) {
+    if (err && err.code === 'P2002') return manualReview(ctx, claim, 'deal_id_already_linked');
+    throw err;
+  }
+}
+
 async function reconcileFlow(ctx, claim, caseRecord) {
-  // The test pipeline is searched exactly as before; the other profile passes its own category and reference field.
-  const options = callOptions(ctx, claim);
-  const found = await ctx.api.findDealsByReference(caseRecord.referenceNumber, claim.profile.name === PROFILE_TEST ? options : { ...options, profile: claim.profile });
+  const found = await lookupReference(ctx, claim, caseRecord.referenceNumber);
   claim.lookupFailed = !['single', 'multiple', 'none'].includes(found.status);
   if (found.status === 'single') {
     // A matching reference never authorizes adopting a Deal for a guarded record: it is read back and verified first.
@@ -336,6 +412,22 @@ async function reconcileFlow(ctx, claim, caseRecord) {
         return over ? manualReview(ctx, claim, 'deal_unreadable_after_waiting_period') : markAmbiguous(ctx, claim, 'reconciling:deal_unreadable', RECONCILE_INTERVAL_SECONDS);
       }
       if (problem) return manualReview(ctx, claim, problem);
+    }
+    // Private Charter: the Deal is read back and its identity verified. The reference alone never authorizes adopting it.
+    if (claim.serviceKey === PRIVATE_CHARTER_KEY) {
+      const dealId = found.dealIds[0];
+      const run = await readRunBinding(ctx.prisma, request, ctx.env);
+      let read = null;
+      if (run.status !== 'invalid') {
+        try { read = await ctx.api.getDeal(dealId, callOptions(ctx, claim)); } catch { /* handled as unreadable */ }
+      }
+      if (!read || read.status !== 'ok') {
+        const code = run.status === 'invalid' ? run.code : 'deal_unreadable';
+        const over = claim.secondsSinceCall == null || claim.secondsSinceCall >= RECONCILIATION_WINDOW_SECONDS;
+        return over ? manualReview(ctx, claim, `${code}_after_waiting_period`) : markAmbiguous(ctx, claim, `reconciling:${code}`, RECONCILE_INTERVAL_SECONDS);
+      }
+      const problem = privateCharterDealProblem({ profile: claim.profile, caseRecord, dealId, deal: read.deal, run });
+      if (problem) return manualReview(ctx, claim, `identity:${problem}`);
     }
     if (isGuardedRecord(request, ctx.env)) {
       // Without this run's identity nothing is read or adopted and the event is left as it is.

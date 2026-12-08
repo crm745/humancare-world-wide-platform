@@ -140,7 +140,7 @@ describe('Deal verification', () => {
 
 // ---- the environment ---------------------------------------------------------------------------------------------------------------------------
 describe('the E2E-TEST marker and what counts as production', () => {
-  const PROD = { NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@humancare-production.cjoqmsqaqtj3.ap-southeast-2.rds.amazonaws.com:3306/humancare_production' };
+  const PROD = { NODE_ENV: 'production', BITRIX_PRODUCTION_DATA_ENABLED: 'true', DATABASE_URL: 'mysql://u:p@production-db.example.invalid:3306/humancare_production' };
 
   test('production needs NODE_ENV, the explicit switch AND a database that is not a development one', () => {
     expect(marker.isProductionDataEnvironment(PROD)).toBe(true);
@@ -290,6 +290,7 @@ describe('the document worker applies the safeguards before it reads or writes a
       api: { getDeal: wrap('getDeal'), getDealFiles: wrap('getDealFiles'), updateDealFiles: wrap('updateDealFiles') },
       prisma: {
         $transaction: jest.fn(async (callback) => callback(tx)),
+        requestEvent: { findMany: jest.fn(async () => []) },
         bitrixDealDocument: { findUnique: jest.fn(async () => world.share), update: tx.bitrixDealDocument.update, findMany: jest.fn(async () => [{ ...world.share }]) },
         integrationOutbox: { count: jest.fn(async () => 0) },
       },
@@ -305,10 +306,16 @@ describe('the document worker applies the safeguards before it reads or writes a
   const nothingTouched = () => { expect(ctx.readFile).not.toHaveBeenCalled(); expect(calls).toEqual([]); };
   const onlyVerified = () => { expect(ctx.readFile).not.toHaveBeenCalled(); expect(calls).toEqual(['crm.deal.get']); };
 
-  test('Private Charter attaches as before: the Deal itself is not read first, and none of the Commercial safeguards apply', async () => {
-    await setUp(PC, { over: { request: { patientName: 'Asha Rao', bitrixLeadId: 4 }, document: { uploadedByUserId: null } }, deal: { [REFERENCE_FIELD]: 'CASE-0000' } });
-    expect(calls).toEqual(['crm.item.get', 'crm.item.update', 'crm.item.get']);
+  test('Private Charter verifies the Deal first, and none of the Commercial safeguards apply', async () => {
+    await setUp(PC, { over: { request: { patientName: 'Asha Rao', bitrixLeadId: 4 }, document: { uploadedByUserId: null } }, deal: { UF_CRM_1795169868: 'Asha Rao' } });
+    expect(calls).toEqual(['crm.deal.get', 'crm.item.get', 'crm.item.update', 'crm.item.get']);
     expect(world.share).toMatchObject({ status: 'attached', bitrixFileId: '77' });
+  });
+
+  test('Private Charter: a Deal with another Case reference gets no file', async () => {
+    await setUp(PC, { over: { request: { patientName: 'Asha Rao' } }, deal: { UF_CRM_1795169868: 'Asha Rao', [REFERENCE_FIELD]: 'CASE-0000' } });
+    onlyVerified();
+    expect(world.share).toMatchObject({ status: 'failed', lastError: 'deal:reference_mismatch' });
   });
 
   test('Private Charter still needs an approved request and a clean, unrejected file', async () => {

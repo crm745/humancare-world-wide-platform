@@ -64,13 +64,14 @@ describe('the jobs', () => {
 });
 
 describe('the inbound Deal processor (which the reconciliation job also feeds)', () => {
-  const REQUEST = { id: 4672, serviceKey: 'privatecharter', reviewStatus: 'approved', bitrixLeadId: null };
+  const REQUEST = { id: 4672, serviceKey: 'privatecharter', reviewStatus: 'approved', bitrixLeadId: null, patientName: 'Asha Rao' };
   const CASE = { id: 3037, referenceNumber: kit.REF, serviceRequestId: 4672, status: 'in_progress', serviceRequest: REQUEST };
-  const unknownStageDeal = { ...kit.dealBody(), STAGE_ID: 'C38:NOT_A_STAGE' }; // quarantined AFTER the quotation check: proves it is stage-independent
+  const unknownStageDeal = { ...kit.dealBody(), ...kit.identityFields(REQUEST), STAGE_ID: 'C38:NOT_A_STAGE' }; // quarantined AFTER the quotation check: proves it is stage-independent
 
   function setup(env, { enqueueError = null } = {}) {
     const tx = { auditLog: { create: jest.fn(async () => ({})) } };
     const prisma = {
+      requestEvent: { findMany: async () => [] },
       bitrixDealLink: { findUnique: jest.fn(async () => ({ id: 1173, caseId: 3037, bitrixDealId: kit.DEAL, case: CASE })) },
       caseQuotation: { findFirst: jest.fn(async () => null) },
       integrationOutbox: { create: jest.fn(async () => { if (enqueueError) throw enqueueError; return {}; }) },

@@ -31,7 +31,7 @@ let world; let log;
 function build(key = S) {
   const reference = key === PC ? 'CASE-1007' : 'REQ-1061';
   world = {
-    request: { id: 61, userId: 12, serviceKey: key, referenceNumber: 'REQ-1061', status: 'submitted', reviewStatus: key === PC ? 'approved' : null, bitrixLeadId: null, patientName: 'E2E-TEST Asha' },
+    request: { id: 61, userId: 12, serviceKey: key, referenceNumber: 'REQ-1061', status: 'submitted', reviewStatus: key === PC ? 'approved' : null, bitrixLeadId: null, patientName: 'E2E-TEST Asha', patientContact: '+971501234567' },
     caseRecord: { id: 7, referenceNumber: reference, serviceRequestId: 61, status: 'in_progress', charterStage: 'invoice', stageVersion: 2, closedAt: null },
     link: { id: 5, caseId: 7, bitrixDealId: DEAL, categoryId: '0', profile: 'actual', stageId: 'UC_VVQPQB', externalModifiedAt: null, syncStatus: 'synced' },
     deal: { ID: DEAL, CATEGORY_ID: '0', UF_CRM_1795176618: reference, UF_CRM_6A2FB92FE1881: [VALUE[key]], STAGE_ID: 'WON', DATE_MODIFY: '2030-01-02T10:00:00Z' },
@@ -64,6 +64,7 @@ const tx = {
 };
 let chain = Promise.resolve();
 const db = {
+  requestEvent: { findMany: async () => [] },
   $transaction: (callback) => { const run = chain.then(() => callback(tx)); chain = run.then(() => undefined, () => undefined); return run; },
   bitrixDealLink: { findUnique: async () => ({ ...world.link, case: withRelations() }) },
   auditLog: tx.auditLog,
@@ -76,7 +77,7 @@ const store = {
   claim: async (_db, { id, workerId }) => { const e = world.inbox[id - 1]; e.status = 'processing'; e.attempts += 1; return { id, workerId, attempts: e.attempts, dealId: DEAL }; },
   writeResult: async (_db, claim, { status, lastError = null }) => { Object.assign(world.inbox[claim.id - 1], { status, lastError }); return 1; },
 };
-const api = { getDeal: async () => ({ status: 'ok', deal: { ...world.deal } }) };
+const api = { getDeal: async () => ({ status: 'ok', deal: { UF_CRM_1795169868: world.request.patientName, UF_CRM_1795171315: world.request.patientContact, ...world.deal } }) };
 const last = () => world.inbox[world.inbox.length - 1];
 async function move(stageId) {
   world.minute += 1;

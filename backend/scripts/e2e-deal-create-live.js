@@ -1,3 +1,7 @@
+// *** RETIRED (2026-12-07). main() refuses at once: no environment is loaded, no database is opened and Bitrix24 is not contacted. ***
+// Its guarded client allows only crm.deal.add, while the Deal worker now looks the reference up first, requires a Run ID binding and reads the created Deal
+// back (modules/bitrix/private-charter-identity.js). For development work use scripts/dispatch-deal-event.js or scripts/e2e-worker.js (the real worker).
+//
 // A ONE-SHOT, controlled LIVE Bitrix24 Deal creation for ONE fixed Case in the test database (humancare_test).
 // NOT src/worker.js and NOT e2e-worker.js (that one refuses the live portal on purpose). It never starts a scheduled job, never
 // runs the document, Lead, inbox, reconcile or scan jobs, and it never offers any event except the one named below.
@@ -133,6 +137,8 @@ async function snapshot(db) {
 }
 
 async function main(argv) {
+  throw refuse('this script is RETIRED. Nothing was run.');
+  // eslint-disable-next-line no-unreachable
   const options = parseArgs(argv);
   const env = applyIsolatedEnv(); // validates the test environment before Prisma is loaded
 

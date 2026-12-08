@@ -40,6 +40,7 @@ function createS3Adapter({ config, client, uploader, fallbackClient }) {
     const meter = createMeter(maxBytes);
     const source = Buffer.isBuffer(body) ? Readable.from([body]) : body;
     source.on('error', (err) => meter.destroy(err));
+    meter.on('error', () => {}); // whoever reads the body gets the error too; this covers an upload that failed before reading it
     const metered = source.pipe(meter);
     try {
       const params = { Bucket, Key: key, Body: metered, ServerSideEncryption: 'AES256', ...(contentType && { ContentType: contentType }), ...(metadata && { Metadata: metadata }) };

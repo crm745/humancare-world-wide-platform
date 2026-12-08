@@ -12,10 +12,10 @@ const NOW = Date.UTC(2030, 0, 10, 12, 0, 0);
 
 const mkLink = (n, over = {}) => ({
   id: n, caseId: 100 + n, bitrixDealId: String(5000 + n), stageId: 'C38:NEW', externalModifiedAt: new Date('2030-01-01T00:00:00Z'), lastAttemptAt: null,
-  case: { id: 100 + n, referenceNumber: `HC-PC-${n}`, serviceRequestId: n, serviceRequest: { id: n, serviceKey: 'privatecharter', reviewStatus: 'in_review', bitrixLeadId: null } },
+  case: { id: 100 + n, referenceNumber: `HC-PC-${n}`, serviceRequestId: n, serviceRequest: { id: n, serviceKey: 'privatecharter', reviewStatus: 'in_review', bitrixLeadId: null, patientName: 'Asha Rao' } },
   ...over,
 });
-const mkDeal = (link, over = {}) => ({ ID: link.bitrixDealId, CATEGORY_ID: '38', STAGE_ID: 'C38:EXECUTING', DATE_MODIFY: '2030-01-05T10:00:00+00:00', [REF_FIELD]: link.case.referenceNumber, ...over });
+const mkDeal = (link, over = {}) => ({ ID: link.bitrixDealId, CATEGORY_ID: '38', STAGE_ID: 'C38:EXECUTING', DATE_MODIFY: '2030-01-05T10:00:00+00:00', [REF_FIELD]: link.case.referenceNumber, UF_CRM_1775637288921: 'Asha Rao', ...over });
 
 let links; let queued; let prisma; let api; let log;
 const run = (extra = {}) => reconcileDeals({ prisma, api, env: ENV_ON, log, now: () => NOW, ...extra });
@@ -23,6 +23,7 @@ const run = (extra = {}) => reconcileDeals({ prisma, api, env: ENV_ON, log, now:
 beforeEach(() => {
   links = [mkLink(1)]; queued = new Set();
   prisma = {
+    requestEvent: { findMany: async () => [] },
     bitrixDealLink: { findMany: jest.fn(async () => links), update: jest.fn(async () => ({})) },
     integrationInbox: {
       create: jest.fn(async ({ data }) => {
@@ -147,12 +148,38 @@ describe('bounded and gentle', () => {
   });
   test('it never writes a Case, creates a Deal, Lead or Case, or touches anything but the link marker and the inbox', async () => {
     expect(Object.keys(api)).toEqual(['getDeal']);
-    expect(Object.keys(prisma).sort()).toEqual(['bitrixDealLink', 'integrationInbox']);
+    expect(Object.keys(prisma).sort()).toEqual(['bitrixDealLink', 'integrationInbox', 'requestEvent']); // requestEvent: the Run ID binding, read only
     expect(Object.keys(prisma.bitrixDealLink).sort()).toEqual(['findMany', 'update']);
   });
   test('logs hold only the Deal ID and a code', async () => {
     api.getDeal.mockResolvedValue({ status: 'ok', deal: mkDeal(links[0], { [REF_FIELD]: 'x', TITLE: 'Asha Rao' }) });
     await run();
     expect(log.warn.mock.calls.map((c) => c[0]).join('\n')).not.toMatch(/Asha|HC-PC/);
+  });
+});
+
+describe('Private Charter identity before a missed webhook is queued', () => {
+  const reads = (over) => api.getDeal.mockImplementation(async () => ({ status: 'ok', deal: mkDeal(links[0], over) }));
+
+  test('a matching Deal is queued', async () => {
+    expect(await run()).toMatchObject({ checked: 1, queued: 1 });
+  });
+
+  test.each([
+    ['another patient', { UF_CRM_1775637288921: 'Priya Nair' }],
+    ['no patient name', { UF_CRM_1775637288921: undefined }],
+  ])('%s: nothing is queued and an alert is logged without patient data', async (_name, over) => {
+    reads(over);
+    expect(await run()).toMatchObject({ checked: 1, queued: 0 });
+    expect(prisma.integrationInbox.create).not.toHaveBeenCalled();
+    const logged = log.error.mock.calls.map((c) => c[0]).join('\n');
+    expect(logged).toContain('[ALERT]');
+    expect(logged).not.toMatch(/Asha|Priya/);
+  });
+
+  test('an unreadable Deal queues nothing', async () => {
+    api.getDeal.mockResolvedValue({ status: 'uncertain', reason: 'timeout' });
+    expect(await run()).toMatchObject({ queued: 0 });
+    expect(prisma.integrationInbox.create).not.toHaveBeenCalled();
   });
 });

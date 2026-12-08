@@ -31,6 +31,9 @@ function classifyFailure(lastError) {
   else if (text.startsWith('not_eligible')) { category = 'eligibility'; detail = 'not_eligible'; }
   else if (text === 'deal_link_missing') { category = 'eligibility'; detail = 'deal_link_missing'; }
   else if (text.startsWith('lease_expired')) { category = 'lease'; detail = text; }
+  // Private Charter, nothing sent: the pre-creation lookup, or the test-run binding.
+  else if (text.startsWith('precheck:')) { category = 'precheck'; detail = text.slice('precheck:'.length); }
+  else if (text.startsWith('run_binding:')) { category = 'run_binding'; detail = text.slice('run_binding:'.length); }
   // Bitrix24 refused to run the call and every retry (with backoff) was used up: the queue's dead letter. A superadmin resolves it with deal-recovery.
   else if (text.startsWith('dead_letter:')) { category = 'dead_letter'; detail = text.slice('dead_letter:'.length); }
   else if (text.startsWith('Bitrix24 Deal call:')) {

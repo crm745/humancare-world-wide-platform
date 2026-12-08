@@ -22,6 +22,7 @@ const { keyFromStoredReference } = require('../../storage/keys');
 const { storageFor } = require('../../storage');
 const { hashStream } = require('../../storage/meter');
 const { quarantineTempFile, isS3Mode } = require('../../storage/quarantine');
+const { discardTempFile: remove } = require('../../storage/temp-file');
 
 const ENGINE = clamav.ENGINE || 'clamav';
 
@@ -32,8 +33,6 @@ const ENGINE = clamav.ENGINE || 'clamav';
 const QUARANTINE_DIR = path.join(UPLOAD_DIR, 'quarantine');
 const QUARANTINE_DIR_MODE = 0o700;
 const QUARANTINE_FILE_MODE = 0o600;
-
-const remove = (file) => fs.promises.rm(file, { force: true }).catch(() => {});
 
 // Takes an infected upload away, for the record. If that cannot be done the file is deleted instead: an infected file must not stay where it was.
 async function quarantine(file, signature) {
