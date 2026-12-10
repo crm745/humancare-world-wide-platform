@@ -31,7 +31,14 @@ function dateOnly(value, code, label) {
   return date.toISOString().slice(0, 10);
 }
 
-const URGENCY_LABEL = Object.freeze({ critical: 'Critical', urgent: 'Urgent', routine: 'Routine' });
+const URGENCY_LABEL = Object.freeze({ critical_6h: 'Critical (within 6h)', urgent_24h: 'Urgent (24h)', planned: 'Planned' });
+const E164 = /^\+[1-9]\d{6,14}$/;
+// A valid date as YYYY-MM-DD, or undefined (an optional value that cannot be read is left out rather than refused).
+function optionalDate(value) {
+  if (value == null || value === '') return undefined;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString().slice(0, 10);
+}
 
 // The "HMR Details" text. Labelled lines, in a fixed order; a value that is not there leaves its line out.
 function hmrDetailsText(caseRecord, request, dateOfDeath) {
@@ -48,7 +55,7 @@ function hmrDetailsText(caseRecord, request, dateOfDeath) {
     ['Destination', text(request.destination)],
     ['Country', text(request.country)],
     ['Contact Number', text(request.patientContact)],
-    ['Preferred Date', dateOnly(request.preferredDate, 'date_invalid', 'Preferred date')],
+    ['Preferred Date', optionalDate(request.preferredDate)], // optional: an unreadable value is left out, never a refusal
     ['Urgency', URGENCY_LABEL[request.urgency]],
     ['Additional Details', text(userDetailsOf(request.description))],
   ];
@@ -66,6 +73,10 @@ function individualFields(caseRecord, request) {
     [ACTUAL_FIELD.GENDER]: gender && own(ACTUAL_OPTIONS.GENDER, gender) ? ACTUAL_OPTIONS.GENDER[gender] : undefined,
     [ACTUAL_FIELD.ORIGIN_CITY]: text(request.origin),
     [ACTUAL_FIELD.DESTINATION_CITY]: text(request.destination),
+    // Shared Deal fields of the same type (string / string E.164 / date), as the Private Charter mapper writes them.
+    [ACTUAL_FIELD.COUNTRY]: text(request.country),
+    [ACTUAL_FIELD.CONTACT_NUMBER]: typeof request.patientContact === 'string' && E164.test(request.patientContact.trim()) ? request.patientContact.trim() : undefined,
+    [ACTUAL_FIELD.PREFERRED_DATE]: optionalDate(request.preferredDate),
     [HMR_FIELD.TRANSFER_SCOPE]: option(HMR_OPTIONS.TRANSFER_SCOPE, request.transferScope),
     [HMR_FIELD.TRANSPORT_MODE]: option(HMR_OPTIONS.TRANSPORT_MODE, request.transportMode),
     [HMR_FIELD.RELATIONSHIP]: option(HMR_OPTIONS.RELATIONSHIP, request.deceasedRelation),

@@ -173,7 +173,8 @@ const HMR_OPTIONS = Object.freeze({
   TRANSFER_SCOPE: Object.freeze({ domestic: 7238, international: 7240 }),
   TRANSPORT_MODE: Object.freeze({ private_charter: 7242, commercial_air_cargo: 7244, ground_transportation: 7246 }),
   RELATIONSHIP: Object.freeze({ father: 7248, mother: 7250, spouse: 7252, son: 7254, daughter: 7256, brother: 7258, sister: 7260, other: 7262 }),
-  TREATMENT_URGENCY: Object.freeze({ critical: 7264, urgent: 7266, routine: 7268 }), // Critical within 6h | Urgent 24h | Planned
+  // The STORED urgency values (request.constants URGENCY): critical_6h | urgent_24h | planned
+  TREATMENT_URGENCY: Object.freeze({ critical_6h: 7264, urgent_24h: 7266, planned: 7268 }), // Critical within 6h | Urgent 24h | Planned
 });
 const HMR_PROFILE = Object.freeze({
   name: PROFILE_HMR,
