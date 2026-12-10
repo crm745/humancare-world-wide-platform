@@ -18,6 +18,7 @@ const { DealMappingError, FIELD } = require('./bitrix-deal');
 const { HMR_PROFILE, HMR_FIELD, HMR_OPTIONS, ACTUAL_FIELD, ACTUAL_OPTIONS, PROFILE_HMR } = require('./bitrix-profiles');
 const { mortalRequiredServiceOption, isMortalDealKey } = require('./bitrix-config');
 const { SCOPES, MODES, userDetailsOf } = require('../requests/mortal-remains.validation');
+const { parsePhoneNumberFromString } = require('libphonenumber-js');
 
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const text = (value) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined);
@@ -32,7 +33,13 @@ function dateOnly(value, code, label) {
 }
 
 const URGENCY_LABEL = Object.freeze({ critical_6h: 'Critical (within 6h)', urgent_24h: 'Urgent (24h)', planned: 'Planned' });
-const E164 = /^\+[1-9]\d{6,14}$/;
+function phoneE164(value) {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+
+  const phone = parsePhoneNumberFromString(value.trim());
+
+  return phone && phone.isValid() ? phone.format('E.164') : undefined;
+}
 // A valid date as YYYY-MM-DD, or undefined (an optional value that cannot be read is left out rather than refused).
 function optionalDate(value) {
   if (value == null || value === '') return undefined;
@@ -75,7 +82,7 @@ function individualFields(caseRecord, request) {
     [ACTUAL_FIELD.DESTINATION_CITY]: text(request.destination),
     // Shared Deal fields of the same type (string / string E.164 / date), as the Private Charter mapper writes them.
     [ACTUAL_FIELD.COUNTRY]: text(request.country),
-    [ACTUAL_FIELD.CONTACT_NUMBER]: typeof request.patientContact === 'string' && E164.test(request.patientContact.trim()) ? request.patientContact.trim() : undefined,
+    [ACTUAL_FIELD.CONTACT_NUMBER]: phoneE164(request.patientContact),
     [ACTUAL_FIELD.PREFERRED_DATE]: optionalDate(request.preferredDate),
     [HMR_FIELD.TRANSFER_SCOPE]: option(HMR_OPTIONS.TRANSFER_SCOPE, request.transferScope),
     [HMR_FIELD.TRANSPORT_MODE]: option(HMR_OPTIONS.TRANSPORT_MODE, request.transportMode),
