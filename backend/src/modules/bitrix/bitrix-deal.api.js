@@ -105,6 +105,12 @@ async function exchange(method, payload, { env = process.env, fetchImpl = (...ar
   if (method === 'crm.deal.get' && status === 400 && data === null && typeof text === 'string' && text.trim().toLowerCase() === 'not found') {
     throw Object.assign(new BitrixDealCallError('definitive', 'bitrix_error', `HTTP ${status} NOT_FOUND: Not found`), { httpStatus: status, bitrixCode: 'NOT_FOUND' });
   }
+  // Production also answers a missing Deal with HTTP 400 and JSON { "error": "", "error_description": "Not found" } (an EMPTY error, so the check above does not fire).
+  // Only this exact shape for crm.deal.get is a missing Deal; any other description or status keeps the generic handling.
+  if (method === 'crm.deal.get' && status === 400 && data && typeof data === 'object' && !Array.isArray(data) && data.error === ''
+    && typeof data.error_description === 'string' && data.error_description.trim().toLowerCase() === 'not found') {
+    throw Object.assign(new BitrixDealCallError('definitive', 'bitrix_error', `HTTP ${status} NOT_FOUND: Not found`), { httpStatus: status, bitrixCode: 'NOT_FOUND' });
+  }
   if (!res.ok) throw Object.assign(new BitrixDealCallError('definitive', 'http_error', `HTTP ${status}`), { httpStatus: status });
   if (data === null || typeof data !== 'object') throw new BitrixDealCallError('ambiguous', 'unreadable_response');
   if (data.result === undefined || data.result === null) throw new BitrixDealCallError('ambiguous', 'no_result');
