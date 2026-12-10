@@ -163,6 +163,17 @@ const HMR_FIELD = Object.freeze({
   DATE_OF_DEATH: 'UF_CRM_1796809189',
   HMR_DETAILS: 'UF_CRM_1796809262',
   SUPPORTING_DOCUMENTS: 'UF_CRM_1796809334', // file, MULTIPLE
+  TRANSFER_SCOPE: 'UF_CRM_1796800831', // list
+  TRANSPORT_MODE: 'UF_CRM_1796801008', // list
+  RELATIONSHIP: 'UF_CRM_1796801238', // list
+  TREATMENT_URGENCY: 'UF_CRM_1796802319', // list
+});
+// Verified enum option ids of the four HMR list fields (keyed by the request's stored values). A value with no entry is not sent.
+const HMR_OPTIONS = Object.freeze({
+  TRANSFER_SCOPE: Object.freeze({ domestic: 7238, international: 7240 }),
+  TRANSPORT_MODE: Object.freeze({ private_charter: 7242, commercial_air_cargo: 7244, ground_transportation: 7246 }),
+  RELATIONSHIP: Object.freeze({ father: 7248, mother: 7250, spouse: 7252, son: 7254, daughter: 7256, brother: 7258, sister: 7260, other: 7262 }),
+  TREATMENT_URGENCY: Object.freeze({ critical: 7264, urgent: 7266, routine: 7268 }), // Critical within 6h | Urgent 24h | Planned
 });
 const HMR_PROFILE = Object.freeze({
   name: PROFILE_HMR,
@@ -259,7 +270,7 @@ function assertDisjoint() {
 assertDisjoint();
 
 module.exports = {
-  PROFILE_HMR, HMR_PROFILE, HMR_STAGES, HMR_FIELD, ALL_PROFILES,
+  PROFILE_HMR, HMR_PROFILE, HMR_STAGES, HMR_FIELD, HMR_OPTIONS, ALL_PROFILES,
   PROFILE_TEST, PROFILE_ACTUAL, PROFILES, TEST_PROFILE, ACTUAL_PROFILE, ACTUAL_STAGES, COMMERCIAL_STAGES, ACTUAL_FIELD, ACTUAL_QUOTATION_FIELD, quotationFieldsOf, quotationFieldsForProfile, ACTUAL_OPTIONS,
   ACTUAL_CRITICAL_LEVEL_MULTIPLE,
   lookupActualStage, ACTUAL_STAGE_LOST, commercialStageRank, commercialKeyRank, documentsConfig, referenceFieldOf, activeProfileName, resolveProfile, profileForCategory, stampProfile, eventProfileProblem, assertDisjoint,

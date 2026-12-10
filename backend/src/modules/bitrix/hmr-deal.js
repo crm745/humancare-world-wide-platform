@@ -11,10 +11,11 @@
 //                                                    location, destination, country, contact number, preferred date, urgency and the user's own details
 // The Supporting Documents field (UF_CRM_1796809334) is NEVER written here: files are attached later by the document sharing, one explicit Admin authorization each.
 // Medical History is never used for HMR. Also sent as individual fields (see individualFields): Patient Name, Patient Age, Gender, Origin City, Destination City.
-// Urgency and Transport Mode have no verified compatible enum options, so they travel only in HMR Details.
+// Also: Transfer Scope, Transport Mode, Relationship and Treatment Urgency, as the verified HMR list options (HMR_OPTIONS). "Friend" has no Relationship option,
+// so it stays only in HMR Details.
 // Missing optional values are left out (Bitrix reads an explicit null as "clear"). A value that cannot be mapped throws DealMappingError, before any call.
 const { DealMappingError, FIELD } = require('./bitrix-deal');
-const { HMR_PROFILE, HMR_FIELD, ACTUAL_FIELD, ACTUAL_OPTIONS, PROFILE_HMR } = require('./bitrix-profiles');
+const { HMR_PROFILE, HMR_FIELD, HMR_OPTIONS, ACTUAL_FIELD, ACTUAL_OPTIONS, PROFILE_HMR } = require('./bitrix-profiles');
 const { mortalRequiredServiceOption, isMortalDealKey } = require('./bitrix-config');
 const { SCOPES, MODES, userDetailsOf } = require('../requests/mortal-remains.validation');
 
@@ -56,8 +57,6 @@ function hmrDetailsText(caseRecord, request, dateOfDeath) {
 
 // Individual Deal fields that are compatible with HMR. Each is optional: a missing or unusable value is simply left out (it is still in HMR Details).
 // Reused from the shared Deal fields: Patient Name, Patient Age, Gender (its option ids belong to the field itself), Origin City, Destination City.
-// NOT mapped (no verified HMR option ids; the value stays only in HMR Details): Urgency -> Treatment Urgency / Critical Level (options are ICU, Ventilated,
-// Tracheostomy, ECMO: not urgency levels) and Transport Mode -> Travel Type (options are Patient Transfer / Organ Transfer: no HMR transport equivalent).
 function individualFields(caseRecord, request) {
   const gender = typeof request.patientGender === 'string' ? request.patientGender.trim().toLowerCase() : undefined;
   const age = Number.isInteger(request.patientAge) && request.patientAge >= 1 && request.patientAge <= 120 ? request.patientAge : undefined;
@@ -67,7 +66,17 @@ function individualFields(caseRecord, request) {
     [ACTUAL_FIELD.GENDER]: gender && own(ACTUAL_OPTIONS.GENDER, gender) ? ACTUAL_OPTIONS.GENDER[gender] : undefined,
     [ACTUAL_FIELD.ORIGIN_CITY]: text(request.origin),
     [ACTUAL_FIELD.DESTINATION_CITY]: text(request.destination),
+    [HMR_FIELD.TRANSFER_SCOPE]: option(HMR_OPTIONS.TRANSFER_SCOPE, request.transferScope),
+    [HMR_FIELD.TRANSPORT_MODE]: option(HMR_OPTIONS.TRANSPORT_MODE, request.transportMode),
+    [HMR_FIELD.RELATIONSHIP]: option(HMR_OPTIONS.RELATIONSHIP, request.deceasedRelation),
+    [HMR_FIELD.TREATMENT_URGENCY]: option(HMR_OPTIONS.TREATMENT_URGENCY, request.urgency),
   };
+}
+
+// A verified enum option id for a stored value (trimmed, lower-cased), or undefined (the field is then left out).
+function option(map, value) {
+  const key = typeof value === 'string' ? value.trim().toLowerCase() : undefined;
+  return key && own(map, key) ? map[key] : undefined;
 }
 
 // `config.requiredServiceOption` (a whole number) and `config.env` are test hooks; production reads the environment.
