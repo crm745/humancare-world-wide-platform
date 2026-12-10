@@ -10,11 +10,11 @@
 //   HMR Details     (UF_CRM_1796809262)              labelled lines: the deceased's name, age, gender, relationship, place of death, transfer scope, transport mode, current
 //                                                    location, destination, country, contact number, preferred date, urgency and the user's own details
 // The Supporting Documents field (UF_CRM_1796809334) is NEVER written here: files are attached later by the document sharing, one explicit Admin authorization each.
-// Medical History is never used for HMR. No other existing Deal field is reused: the Private Charter / Commercial fields are labelled for a patient and their enum
-// options belong to those pipelines, so HMR's descriptive data travels in HMR Details until a person confirms a compatible field.
+// Medical History is never used for HMR. Also sent as individual fields (see individualFields): Patient Name, Patient Age, Gender, Origin City, Destination City.
+// Urgency and Transport Mode have no verified compatible enum options, so they travel only in HMR Details.
 // Missing optional values are left out (Bitrix reads an explicit null as "clear"). A value that cannot be mapped throws DealMappingError, before any call.
 const { DealMappingError, FIELD } = require('./bitrix-deal');
-const { HMR_PROFILE, HMR_FIELD, ACTUAL_FIELD, PROFILE_HMR } = require('./bitrix-profiles');
+const { HMR_PROFILE, HMR_FIELD, ACTUAL_FIELD, ACTUAL_OPTIONS, PROFILE_HMR } = require('./bitrix-profiles');
 const { mortalRequiredServiceOption, isMortalDealKey } = require('./bitrix-config');
 const { SCOPES, MODES, userDetailsOf } = require('../requests/mortal-remains.validation');
 
@@ -54,6 +54,22 @@ function hmrDetailsText(caseRecord, request, dateOfDeath) {
   return lines.filter(([, value]) => value !== undefined).map(([label, value]) => `${label}: ${value}`).join('\n');
 }
 
+// Individual Deal fields that are compatible with HMR. Each is optional: a missing or unusable value is simply left out (it is still in HMR Details).
+// Reused from the shared Deal fields: Patient Name, Patient Age, Gender (its option ids belong to the field itself), Origin City, Destination City.
+// NOT mapped (no verified HMR option ids; the value stays only in HMR Details): Urgency -> Treatment Urgency / Critical Level (options are ICU, Ventilated,
+// Tracheostomy, ECMO: not urgency levels) and Transport Mode -> Travel Type (options are Patient Transfer / Organ Transfer: no HMR transport equivalent).
+function individualFields(caseRecord, request) {
+  const gender = typeof request.patientGender === 'string' ? request.patientGender.trim().toLowerCase() : undefined;
+  const age = Number.isInteger(request.patientAge) && request.patientAge >= 1 && request.patientAge <= 120 ? request.patientAge : undefined;
+  return {
+    [ACTUAL_FIELD.PATIENT_NAME]: text(request.patientName) ?? text(caseRecord.patientName),
+    [ACTUAL_FIELD.PATIENT_AGE]: age,
+    [ACTUAL_FIELD.GENDER]: gender && own(ACTUAL_OPTIONS.GENDER, gender) ? ACTUAL_OPTIONS.GENDER[gender] : undefined,
+    [ACTUAL_FIELD.ORIGIN_CITY]: text(request.origin),
+    [ACTUAL_FIELD.DESTINATION_CITY]: text(request.destination),
+  };
+}
+
 // `config.requiredServiceOption` (a whole number) and `config.env` are test hooks; production reads the environment.
 function buildHmrDealFields(caseRecord, request, config = {}) {
   if (!caseRecord || !request) throw new DealMappingError('missing_input', 'A Case and its request are required.');
@@ -78,6 +94,7 @@ function buildHmrDealFields(caseRecord, request, config = {}) {
     [FIELD.REQUIRED_SERVICE]: [option], // a multiple list, like the other services' Required Service
     [HMR_FIELD.DATE_OF_DEATH]: dateOfDeath,
     [HMR_FIELD.HMR_DETAILS]: hmrDetailsText(caseRecord, request, dateOfDeath),
+    ...individualFields(caseRecord, request),
   };
   return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined && v !== null && v !== ''));
 }
