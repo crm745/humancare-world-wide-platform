@@ -166,6 +166,7 @@ const HMR_FIELD = Object.freeze({
   TRANSFER_SCOPE: 'UF_CRM_1796800831', // list
   TRANSPORT_MODE: 'UF_CRM_1796801008', // list
   RELATIONSHIP: 'UF_CRM_1796801238', // list
+  PLACE_OF_DEATH: 'UF_CRM_1796801334',
   TREATMENT_URGENCY: 'UF_CRM_1796802319', // list
 });
 // Verified enum option ids of the four HMR list fields (keyed by the request's stored values). A value with no entry is not sent.

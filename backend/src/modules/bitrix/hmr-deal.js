@@ -80,6 +80,7 @@ function individualFields(caseRecord, request) {
     [HMR_FIELD.TRANSFER_SCOPE]: option(HMR_OPTIONS.TRANSFER_SCOPE, request.transferScope),
     [HMR_FIELD.TRANSPORT_MODE]: option(HMR_OPTIONS.TRANSPORT_MODE, request.transportMode),
     [HMR_FIELD.RELATIONSHIP]: option(HMR_OPTIONS.RELATIONSHIP, request.deceasedRelation),
+    [HMR_FIELD.PLACE_OF_DEATH]: text(request.placeOfDeath),
     [HMR_FIELD.TREATMENT_URGENCY]: option(HMR_OPTIONS.TREATMENT_URGENCY, request.urgency),
   };
 }
