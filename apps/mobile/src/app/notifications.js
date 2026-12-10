@@ -162,9 +162,10 @@ export default function Notifications() {
               {highlight.includes(n.id) ? <HighlightFill radius={16} /> : null}
               <View className={`h-8 w-8 items-center justify-center rounded-[10px] ${bg}`}><Icon size={16} color={color} /></View>
               <View className="flex-1">
-                <View className="flex-row justify-between">
-                  <Text className="font-inter-bold text-[14px]">{n.title}</Text>
-                  <Text className="text-[11.5px] text-faint">{timeAgo(n.createdAt, t)}</Text>
+                {/* The title wraps; the time ("منذ 12 دقيقة", "1 घंटा पहले") stays on one line beside it. */}
+                <View className="flex-row justify-between gap-2">
+                  <Text className="font-inter-bold text-[14px]" style={{ flexShrink: 1 }}>{n.title}</Text>
+                  <Text className="text-[11.5px] text-faint" style={{ flexShrink: 0 }}>{timeAgo(n.createdAt, t)}</Text>
                 </View>
                 {n.body ? <Text className="mt-1 text-[13px] text-muted">{n.body}</Text> : null}
               </View>

@@ -12,9 +12,11 @@ import { clearTokens, getRefreshToken } from './session';
 import { revokeServerSession } from './serverLogout';
 import { endSession } from './sessionEnd';
 import { unregisterThisDevice } from './pushNotifications';
+import { clearSavedFeedback } from './feedback';
 
 export const signOutSession = async ({ isCorporate = false, beforeClear = null } = {}) => {
   let push = { ok: true };
+  try {
   await endSession({
     isCorporate,
     beforeClear: async () => {
@@ -27,5 +29,10 @@ export const signOutSession = async ({ isCorporate = false, beforeClear = null }
     revoke: (refreshToken) => revokeServerSession({ refreshToken, baseUrl: API_BASE_URL }),
     clear: clearTokens,
   });
+  } finally {
+    // Feedback saved on this phone (lib/feedback.js) is the patient's own words: removed on sign-out (even if ending the session failed), only its
+    // `hc_feedback:` keys. Never throws.
+    await clearSavedFeedback();
+  }
   return { push };
 };

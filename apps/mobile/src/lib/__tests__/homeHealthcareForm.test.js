@@ -424,7 +424,7 @@ describe('new and legacy requests', () => {
     const screen = read('app/tracking.js');
     expect(screen).toContain('item.homeHealthcare ? (');
     expect(screen).toContain("label={t('field_home_address')} value={item.origin}");
-    expect(screen).toContain("label={t('lbl_to')} value={item.destination}");
+    expect(screen).toContain("label={t('lbl_to')} value={placeDisplay(item.destination)}"); // the city in the person's language, display only (lib/cityNames.js)
   });
   test('Share is gone from Request Details, and with it the helper that only it used', () => {
     expect(H.homeShareLine).toBeUndefined();

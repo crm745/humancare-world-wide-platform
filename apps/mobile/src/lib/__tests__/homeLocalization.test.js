@@ -8,6 +8,7 @@ const { translate } = require('../translate');
 const { activeCardView } = require('../activeRequests');
 const { toListItem } = require('../requestShape');
 const { countryName, setCountryLanguage } = require('../countryNames');
+const { localCityName, regionName } = require('../cityNames');
 const { countryLabel, detailsView } = require('../requestDetailsView');
 
 const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
@@ -42,19 +43,23 @@ describe('the Home card in every language', () => {
       expect(v.route).toEqual({ from: lang === 'EN' ? 'India' : countryName('IN', lang), to: lang === 'EN' ? 'Germany' : countryName('DE', lang) });
     }
   });
-  test('a city stays as stored', () => {
+  test('a city is shown in the language (display only), and in English as stored', () => {
     setCountryLanguage('HI');
-    expect(activeCardView(toListItem(request('ground')), tOf('HI')).route.from).toBe('Mumbai');
+    expect(activeCardView(toListItem(request('ground')), tOf('HI')).route.from).toBe('मुंबई');
+    setCountryLanguage('EN');
+    expect(activeCardView(toListItem(request('ground')), tOf('EN')).route.from).toBe('Mumbai');
   });
 });
 
 describe('Request Details', () => {
-  test.each(OTHERS)('%s: the country and a country in From / To are in the language; city, region and patient name are not touched', (lang) => {
+  test.each(OTHERS)('%s: the city, its region and the country in From / To are in the language (where GeoNames names them); the patient name is not touched', (lang) => {
     setCountryLanguage(lang);
     expect(countryLabel('India')).toBe(countryName('IN', lang));
     const data = request('ground');
     const view = detailsView(data, tOf(lang));
-    expect(view.trip.from).toBe(`Mumbai, Maharashtra, ${countryName('IN', lang)}`);
+    const city = localCityName('Mumbai', { countryCode: 'IN', lang }) || 'Mumbai';
+    const region = regionName('Maharashtra', 'IN', lang) || 'Maharashtra';
+    expect(view.trip.from).toBe(`${city}, ${region}, ${countryName('IN', lang)}`);
     expect(view.trip.to).toBe(countryName('DE', lang));
     expect(JSON.stringify(view)).toContain('Asha Test');
     expect(data).toEqual(request('ground')); // the request itself is not changed

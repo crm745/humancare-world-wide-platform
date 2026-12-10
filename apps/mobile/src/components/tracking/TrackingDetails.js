@@ -1,7 +1,9 @@
 import { Text, View } from 'react-native';
 import { ArrowRight, Check } from 'lucide-react-native';
 import { useApp } from '../../state/AppContext';
-import TrackingBanner from './TrackingBanner';
+// TODO(after the merge): the old components/tracking/TrackingBanner.js and lib/trackingBannerImages.js (with its banner pictures) are no longer drawn here and can be
+// removed once the unfinished merge is finished (TrackingBanner.js is still listed as conflicted, so it is left untouched for now).
+import TrackingTicketBanner from './TrackingTicketBanner';
 import { C, Card, FONT, Section, WRAP } from '../request/DetailsParts';
 import { COLORS } from '../../theme/colors';
 import { PressBox } from '../PressBox';
@@ -9,7 +11,7 @@ import { HighlightFill } from '../skeleton/HighlightFill';
 
 // The Tracking Details screen, drawn to the design from lib/trackingDetailsView.js. It decides nothing about the journey: it
 // draws the steps it is given, however many there are, with the names and texts the model supplies.
-// The summary card on top is components/tracking/TrackingBanner.js; the timeline uses the brand blue for progress.
+// The summary card on top is components/tracking/TrackingTicketBanner.js; the timeline uses the brand blue for progress.
 const BLUE = COLORS.primary;
 const MARKER = 26; // the same size as the other tracking indicators
 
@@ -69,7 +71,7 @@ export default function TrackingDetails({ d, onOpenRequest, highlightKeys = [] }
   const { t, isRTL } = useApp();
   return (
     <View style={{ paddingTop: 16, paddingHorizontal: 16, paddingBottom: 0, gap: 14 }}>
-      <TrackingBanner d={d} />
+      <TrackingTicketBanner d={d} />
       {d.message ? <Message text={d.message} t={t} /> : null}
       <Section title={t('td_progress')}>
         <Card padding={0} style={{ paddingTop: 18, paddingHorizontal: 16, paddingBottom: 4 }}>

@@ -61,25 +61,60 @@ export function relativeParts(value, nowMs = Date.now()) {
   return { kind: 'date', iso: at.toISOString(), sameYear: at.getFullYear() === now.getFullYear() };
 }
 
-// "Just now", "5 min ago", "2 hr ago", "Yesterday", "19 Nov" / "19 Nov 2025": what the banner shows.
-export function relativeText(parts, t) {
+// The plural category of a count in the language the app is showing (Intl.PluralRules): 'one', 'two', 'few', 'many', 'other' (or 'zero').
+// Arabic uses them all: 1 دقيقة, 2 دقيقتين, 3-10 دقائق, 11-99 دقيقة, 100+ دقيقة. English, German and Hindi use one / other; Japanese and Chinese only other.
+const PLURAL_FORMS = ['one', 'two', 'few', 'many'];
+export function pluralCategory(n, locale = getDateLocale()) {
+  if (typeof Intl === 'undefined' || typeof Intl.PluralRules !== 'function') return fallbackPluralCategory(n, locale);
+  try {
+    return new Intl.PluralRules(locale || 'en').select(n);
+  } catch {
+    return fallbackPluralCategory(n, locale);
+  }
+}
+
+// Used only where the engine has no Intl.PluralRules: Hermes's Intl doc (facebook/hermes doc/IntlAPIs.md) lists Collator, NumberFormat and
+// DateTimeFormat but not PluralRules, so it is not guaranteed on Android or iOS. Arabic gets its CLDR rule for whole numbers; every other language keeps
+// the old behaviour (1 → one, anything else → other).
+export function fallbackPluralCategory(n, locale) {
+  if (String(locale || '').toLowerCase().split(/[-_]/)[0] === 'ar') {
+    const r = n % 100;
+    if (n === 0) return 'zero';
+    if (n === 1) return 'one';
+    if (n === 2) return 'two';
+    if (r >= 3 && r <= 10) return 'few';
+    if (r >= 11 && r <= 99) return 'many';
+    return 'other';
+  }
+  return n === 1 ? 'one' : 'other';
+}
+// The key of the relative time for that count. The one / two keys write the number out (Arabic says "منذ دقيقة", "منذ دقيقتين" with no digit); every other
+// form has {{n}}. `otherKey` is the form for 'other' (and 'zero', which never comes up: under a minute is "just now").
+//   short:  tb_min_ago_one / _two / _few / _many, else tb_min_ago     spoken:  tb_say_min_one / _two / _few / _many / _other
+export function pluralKey(base, n, otherKey, locale) {
+  const category = pluralCategory(n, locale);
+  return PLURAL_FORMS.includes(category) ? `${base}_${category}` : otherKey;
+}
+
+// "Just now", "5 min ago", "2 hr ago", "Yesterday", "19 Nov" / "19 Nov 2025": what the banner shows. `locale` picks the plural form (the app's language by default).
+export function relativeText(parts, t, locale) {
   if (!parts) return '';
   switch (parts.kind) {
     case 'now': return t('tb_just_now');
-    case 'min': return t('tb_min_ago', { n: parts.n });
-    case 'hr': return t('tb_hr_ago', { n: parts.n });
+    case 'min': return t(pluralKey('tb_min_ago', parts.n, 'tb_min_ago', locale), { n: parts.n });
+    case 'hr': return t(pluralKey('tb_hr_ago', parts.n, 'tb_hr_ago', locale), { n: parts.n });
     case 'yesterday': return t('tb_yesterday');
     default: return parts.sameYear ? formatDayMonth(parts.iso) : formatDate(parts.iso);
   }
 }
 
 // The same, written out for a screen reader ("5 minutes ago", never "5 min").
-export function relativeSpoken(parts, t) {
+export function relativeSpoken(parts, t, locale) {
   if (!parts) return '';
   switch (parts.kind) {
     case 'now': return t('tb_say_just_now');
-    case 'min': return t(parts.n === 1 ? 'tb_say_min_one' : 'tb_say_min_other', { n: parts.n });
-    case 'hr': return t(parts.n === 1 ? 'tb_say_hr_one' : 'tb_say_hr_other', { n: parts.n });
+    case 'min': return t(pluralKey('tb_say_min', parts.n, 'tb_say_min_other', locale), { n: parts.n });
+    case 'hr': return t(pluralKey('tb_say_hr', parts.n, 'tb_say_hr_other', locale), { n: parts.n });
     case 'yesterday': return t('tb_say_yesterday');
     default: return t('tb_say_date', { date: parts.sameYear ? formatDayMonth(parts.iso) : formatDate(parts.iso) });
   }

@@ -156,17 +156,22 @@ describe('layout: long translations wrap instead of being cut or running off the
   test('choose-login: the card text takes the room left of the icon and wraps', () => {
     expect(read('app/choose-login.js')).toContain('<View className="min-w-0 flex-1">');
   });
-  test('Tracking banner: status and last-updated may take two lines, same sizes', () => {
+  // The ticket banner (STATUS / UPDATED / PICKUP or DATE under a tear line) replaced the white two-cell strip: its labels and values have no line limit at all, so a longer translation wraps
+  // and is never cut; only the chip's service name and the request number stay on one line.
+  test('Tracking banner: the column labels and values wrap, never cut; only the chip and the request number are one line', () => {
     const banner = read('components/tracking/TrackingBanner.js');
-    expect(banner).toContain('numberOfLines={2} ellipsizeMode="tail" style={{ fontFamily: FONT[600], fontSize: 12, lineHeight: 16');
-    expect(banner).toContain('numberOfLines={2} ellipsizeMode="tail" style={{ fontFamily: FONT[800], fontSize: 15, lineHeight: 20');
+    expect(banner).toContain('<Text style={[FACT_LABEL, { textAlign: start }]}>{f.label}</Text>');
+    expect(banner).toContain('<Text style={[FACT_VALUE, { textAlign: start }]}>{f.value}</Text>');
+    expect((banner.match(/numberOfLines/g) || []).length).toBe(2);
+    expect(banner).not.toMatch(/adjustsFontSizeToFit|ellipsizeMode/);
   });
-  test('Tracking banner: on a card narrower than 320 the two cells stand one above the other; 320 and wider keep them side by side', () => {
-    const banner = read('components/tracking/TrackingBanner.js');
-    expect(banner).toContain('export const STACK_CELLS_BELOW = 320;');
-    expect(banner).toContain('const stacked = cardWidth > 0 && cardWidth < STACK_CELLS_BELOW;');
-    expect(banner).toContain("flexDirection: stacked ? 'column' : 'row'");
-    expect(banner).toContain('stacked ? { height: 1, alignSelf: \'stretch\', backgroundColor: LINE } : { width: 1, alignSelf: \'stretch\', backgroundColor: LINE }');
+  test('Tracking banner: on a 320 px phone each column is about 78 px wide, so every word of a column label fits on its line (no word broken in two)', () => {
+    // 11.5 px bold capitals with 0.06em spacing take about 8.2 px a letter in the Latin script: 9 letters is about 74 px
+    for (const lang of ['EN', 'DE']) {
+      for (const key of ['lbl_status', 'tb_col_updated', 'tb_col_pickup', 'tb_col_date']) {
+        for (const word of I18N[lang][key].split(/\s+/)) expect({ lang, key, word, fits: word.length <= 9 }).toEqual({ lang, key, word, fits: true });
+      }
+    }
   });
   test('the gender select may wrap its placeholder; every other select is unchanged', () => {
     const widgets = read('components/widgets.js');

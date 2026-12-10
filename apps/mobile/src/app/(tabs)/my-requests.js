@@ -22,6 +22,8 @@ import { useResource } from '../../lib/useResource';
 import { useRefreshOnFocus } from '../../lib/useTabRefresh';
 import { useFitScroll } from '../../lib/useFitScroll';
 import { RequestCard } from '../../components/requests/RequestCard';
+import { FeedbackEntry } from '../../components/feedback/FeedbackEntry';
+import { showFeedbackEntry } from '../../lib/feedback';
 import { ActiveRequestCard } from '../../components/home/ActiveRequestCard';
 import { RequestsHeader } from '../../components/requests/RequestsHeader';
 
@@ -117,7 +119,8 @@ export default function MyRequests() {
           // An active request (submitted / in progress) is drawn with the Active Requests card, in All and in Active; completed and cancelled ones keep their own card.
           isActiveRequest(r)
             ? <ActiveRequestCard key={r.id} variant="compact" item={r} isNew={highlight.includes(r.rawId)} onOpen={() => router.push({ pathname: '/request-details', params: { id: r.rawId } })} onTrack={() => router.push({ pathname: '/request-tracking', params: { id: r.rawId } })} />
-            : <RequestCard key={r.id} item={r} t={t} isRTL={isRTL} isNew={highlight.includes(r.rawId)} onPress={() => router.push({ pathname: '/request-details', params: { id: r.rawId } })} />
+            // A request whose status is exactly 'completed' gets the feedback row (lib/feedback.js; development builds only: PATIENT_FEEDBACK_ENABLED).
+            : <RequestCard key={r.id} item={r} t={t} isRTL={isRTL} isNew={highlight.includes(r.rawId)} onPress={() => router.push({ pathname: '/request-details', params: { id: r.rawId } })} footer={showFeedbackEntry(r) ? <FeedbackEntry requestId={r.rawId} reference={r.id} /> : null} />
         ))}
         {requests.length === 0 && (
           <View style={{ alignItems: 'center', paddingHorizontal: 20, paddingVertical: 50 }}>

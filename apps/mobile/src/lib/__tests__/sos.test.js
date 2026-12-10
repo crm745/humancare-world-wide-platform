@@ -13,7 +13,7 @@ const shows = (pathname, extra = {}) => S.sosFabVisible({ pathname, ...ctx, ...e
 const TAB_SCREENS = ['/all-services', '/active-tracking', '/my-requests', '/profile']; // (All Services is no longer a tab, but it is still a signed-in screen)
 const OTHER_SIGNED_IN = [
   '/my-documents', '/notifications', '/personal-details', '/edit-profile', '/change-contact', '/change-contact-otp', '/about', '/delete-account', '/delete-account-otp',
-  '/request-details', '/request-tracking', '/tracking', '/select-service', '/service/air', '/service/marine', '/air-ambulance',
+  '/request-details', '/request-feedback', '/request-tracking', '/tracking', '/select-service', '/service/air', '/service/marine', '/air-ambulance',
   '/terms', '/privacy',
 ];
 const HELP_SUPPORT = ['/help-support']; // its own "Call Alarm Desk" card: no floating button on this screen only

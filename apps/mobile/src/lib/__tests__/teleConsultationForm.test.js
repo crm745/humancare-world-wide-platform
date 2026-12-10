@@ -472,7 +472,7 @@ describe('Request Details, My Requests, tracking and Share', () => {
     const screen = read('app/tracking.js');
     expect(screen).toContain('item.teleConsultation ? (');
     expect(screen).toContain("label={t('field_current_address')} value={item.origin}");
-    expect(screen).toContain("label={t('lbl_to')} value={item.destination}");
+    expect(screen).toContain("label={t('lbl_to')} value={placeDisplay(item.destination)}"); // the city in the person's language, display only (lib/cityNames.js)
   });
 });
 

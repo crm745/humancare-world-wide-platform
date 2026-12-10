@@ -319,7 +319,9 @@ describe('one icon per service everywhere: Home\'s ServiceIcon is the only place
     expect(users).toEqual([
       'app/air-ambulance.js', 'app/all-services.js', 'app/request-details.js', 'components/home/ActiveRequestCard.js', 'components/home/ServicesGrid.js', 'components/request/RequestFrame.js',
       'components/request/ReviewParts.js', 'components/requests/RequestCard.js', 'components/tracking/TrackingBanner.js', 'components/tracking/TrackingRequestCard.js',
-    ]);
+      'components/feedback/FeedbackRequestCard.js', // the request on the feedback screens
+      'components/tracking/TrackingTicketBanner.js', // the refined Tracking Details banner (the old TrackingBanner.js stays until the merge is finished)
+    ].sort());
   });
   test('no other file draws service icon shapes of its own (only ServiceIcon.js and the brand marks of the social buttons have SVG paths)', () => {
     const withPaths = files.filter((f) => /<Path\b/.test(src(f))).map(rel).sort();

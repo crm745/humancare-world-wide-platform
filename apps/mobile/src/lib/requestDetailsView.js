@@ -11,6 +11,7 @@ import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import SERVICES from '../data/services.json';
 import { getDateLocale, formatDate, formatDayMonth, formatTime } from './dateFormat';
 import { displayNameOf, placeText } from './countryNames';
+import { placeDisplay } from './cityNames';
 import { careLevelText, storedServiceName, toUiStatus } from './requestShape';
 import { TRACKING_STEPS, stepsFor, trackingPosition } from './requestTracking';
 import { documentHistory, reviewBanner, reviewState } from './requestDocuments';
@@ -349,10 +350,10 @@ export function detailsView(request, t) {
       ]),
     },
     // Medical Value Travel (new format): the two cities; its date is a medical detail below.
-    trip: mvt || marine ? { from: placeText(textOf(request.origin)), to: placeText(textOf(request.destination)), rows: [] } : tele || home || corporate ? { from: '', to: '', rows: [] } : {
+    trip: mvt || marine ? { from: placeDisplay(textOf(request.origin)), to: placeDisplay(textOf(request.destination)), rows: [] } : tele || home || corporate ? { from: '', to: '', rows: [] } : {
       charter: textOf(request.serviceKey) === 'privatecharter', // Private Charter names them Origin City / Destination City
-      from: placeText(textOf(request.origin)), // only a country in it is translated (lib/countryNames.js)
-      to: placeText(textOf(request.destination)),
+      from: placeDisplay(textOf(request.origin), { countryCode: request.originCountryCode }), // the city, its region and its country in the person's language (lib/cityNames.js), display only
+      to: placeDisplay(textOf(request.destination), { countryCode: request.destinationCountryCode }),
       rows: compact([
         field('date', t(mortal ? 'rd_date_transfer' : 'rd_date_service'), formatDateOnly(request.preferredDate)),
         field('travelType', t('field_travel_type'), charterTravelLabel(request.travelType, t)),

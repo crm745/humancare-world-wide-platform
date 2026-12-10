@@ -13,6 +13,7 @@ import { baseServiceName } from '../lib/requestDetailsView';
 import { isRequestFor, trackingItemFromCase, trackingItemFromRequest } from '../lib/trackingItem';
 import { corporateText, programmeNames } from '../lib/corporateMedical';
 import { stageTitleKey } from '../lib/requestTracking';
+import { placeDisplay } from '../lib/cityNames';
 import { Body, Screen, TopBar } from '../components/layout';
 import { Card, InfoRow, Spacer, Text } from '../components/ui';
 import { AppRefreshControl } from '../components/AppRefreshControl';
@@ -210,8 +211,9 @@ export default function Tracking() {
               <InfoRow className="py-[13px]" label={t('field_current_address')} value={item.origin} />
             ) : (
               <>
-                <InfoRow className="py-[13px]" label={t('lbl_from')} value={item.origin} />
-                <InfoRow className="py-[13px]" label={t('lbl_to')} value={item.destination} />
+                {/* the city, region and country in the person's language (display only, lib/cityNames.js) */}
+                <InfoRow className="py-[13px]" label={t('lbl_from')} value={placeDisplay(item.origin)} />
+                <InfoRow className="py-[13px]" label={t('lbl_to')} value={placeDisplay(item.destination)} />
               </>
             )}
             <InfoRow className="py-[13px]" label={item.corporate ? corporateText(t, 'corp_employee_name') : t(item.mortal ? 'lbl_deceased_name' : 'lbl_patient')} value={item.patientLabel} />

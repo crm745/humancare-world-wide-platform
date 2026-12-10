@@ -16,7 +16,10 @@ const INK = '#17233D';
 const MUTED = '#5B6B84';
 const FONT = { 400: 'Inter_400Regular', 500: 'Inter_500Medium', 600: 'Inter_600SemiBold', 700: 'Inter_700Bold', 800: 'Inter_800ExtraBold' };
 
-export function RequestCard({ item, onPress, t, isRTL, isNew }) {
+// `footer` (optional): a row drawn at the bottom of the card but OUTSIDE its button, so it is its own control (a button inside the card's button
+// would be merged into it by a screen reader). My Requests passes the feedback row of a completed request (components/feedback/FeedbackEntry.js).
+// Without a footer the card is exactly as before.
+export function RequestCard({ item, onPress, t, isRTL, isNew, footer = null }) {
   const v = cardView(item, t);
   const { width, fontScale } = useWindowDimensions();
   const L = cardSpec(scaleFor(width));
@@ -28,7 +31,7 @@ export function RequestCard({ item, onPress, t, isRTL, isNew }) {
       <Text style={{ fontFamily: FONT[800], fontSize: L.badgeSize, lineHeight: L.badgeLine, letterSpacing: L.badgeSpacing, textTransform: 'uppercase', color: v.badge.fg }}>{v.statusLabel}</Text>
     </View>
   );
-  return (
+  const card = (
     <PressBox
       accessibilityRole="button"
       accessibilityLabel={`${v.label}. ${t('mr_view_details')}`}
@@ -36,6 +39,8 @@ export function RequestCard({ item, onPress, t, isRTL, isNew }) {
       style={({ pressed }) => ({
         backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E9EEF6', borderRadius: L.radius, paddingTop: L.padTop, paddingHorizontal: L.padSide, paddingBottom: L.padBottom, gap: L.gap,
         shadowColor: '#0D2340', shadowOpacity: 0.04, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 0, opacity: pressed ? 0.92 : 1,
+        // with a footer the card continues below it: no bottom edge or bottom corners here (the footer draws them)
+        ...(footer ? { borderBottomWidth: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : null),
       })}
     >
       {/* After a pull-to-refresh a request that is new fades from #E2E3EF to the card colour behind its content. */}
@@ -88,5 +93,14 @@ export function RequestCard({ item, onPress, t, isRTL, isNew }) {
         </View>
       </View>
     </PressBox>
+  );
+  if (!footer) return card;
+  return (
+    <View>
+      {card}
+      <View style={{ backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E9EEF6', borderTopColor: '#EEF1F6', borderBottomLeftRadius: L.radius, borderBottomRightRadius: L.radius, paddingHorizontal: L.padSide, paddingBottom: 2 }}>
+        {footer}
+      </View>
+    </View>
   );
 }

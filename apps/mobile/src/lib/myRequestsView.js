@@ -8,6 +8,7 @@ import SERVICES from '../data/services.json';
 import { SERVICE_TILES } from '../data/mock';
 import { isMortalRequest, serviceKeyFromTitle, storedServiceName } from './requestShape';
 import { TRACKING_STEPS, cityName, isCommercialAirRequest, stepsFor, trackingPosition } from './requestTracking';
+import { placeDisplay } from './cityNames';
 import { ACTUAL_STAGE_KEYS, TRACKING_FLOW_FIVE_STAGE } from './tracking/privateCharterTracking';
 import { isNewTeleRequest } from './teleConsultation';
 import { corporateText } from './corporateMedical';
@@ -87,10 +88,12 @@ export function cardView(item, t) {
   // A new-format Home Healthcare request has a home address, not a trip: no route either (item.homeFormat is set by toListItem).
   // A new-format Corporate Medical Solutions request has an Office Address in its origin, not a trip: no route either (item.corporateCompany is set by toListItem for it).
   const tele = isNewTeleRequest(item) || item.homeFormat === true || typeof item.corporateCompany === 'string';
-  const from = tele ? '' : shortPlace(item.origin);
-  const to = tele ? '' : shortPlace(item.destination);
-  const fullFrom = tele ? '' : String(item.origin || '').trim();
-  const fullTo = tele ? '' : String(item.destination || '').trim();
+  // The cities in the person's language ("मुंबई" in Hindi), display only (lib/cityNames.js): the item keeps the stored English text.
+  const raw = item.raw || {};
+  const from = tele ? '' : placeDisplay(shortPlace(item.origin), { countryCode: raw.originCountryCode });
+  const to = tele ? '' : placeDisplay(shortPlace(item.destination), { countryCode: raw.destinationCountryCode });
+  const fullFrom = tele ? '' : placeDisplay(String(item.origin || '').trim(), { countryCode: raw.originCountryCode });
+  const fullTo = tele ? '' : placeDisplay(String(item.destination || '').trim(), { countryCode: raw.destinationCountryCode });
   const sub = [item.id, item.display].filter(Boolean).join(' · ');
   // Mortal Remains: the card shows the service name, the Deceased Person's Name and the request number (in `sub`). No other service has this line.
   const personName = isMortalRequest(item) ? String(item.patientName || '').trim() : '';

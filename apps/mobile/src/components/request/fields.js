@@ -84,15 +84,24 @@ export function ChoiceChips({ label, options, value, onChange, clearable, multip
   );
 }
 
+// How the switch itself is laid out: always left to right inside, and mirrored as a whole in a right-to-left language (Arabic), so "on" is at the start of the
+// reading direction there (the left). The app turns on right to left with a CSS `direction: 'rtl'` on its root view (app/_layout.js), not with I18nManager.
+// react-native-web places the thumb with logical properties (start / marginStart / insetInlineStart) that IT turns into left / margin-left by its own idea of
+// the direction (still left to right), while the browser lays the thumb out (alignSelf: flex-start) right to left: the two disagree and the thumb lands outside
+// the track. With the switch's own box left to right the two always agree, on the web and on phones; the mirror then gives the right-to-left look. Same size
+// in every language; nothing about the value, the callback or the row's touch area and accessibility changes.
+export const switchBoxStyle = (isRTL) => (isRTL ? { direction: 'ltr', transform: [{ scaleX: -1 }] } : { direction: 'ltr' });
+
 // A labelled on/off switch. The whole row is the control, so it is easy to hit.
 export function SwitchRow({ label, value, onChange, last }) {
+  const { isRTL } = useApp();
   return (
     <Pressable
       onPress={() => onChange(!value)} accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }}
       className={`min-h-[48px] flex-row items-center justify-between gap-3 py-1.5 ${last ? '' : 'border-b border-divider'}`}
     >
       <Text className="flex-1 text-[14.5px] text-navy">{label}</Text>
-      <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
+      <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={switchBoxStyle(isRTL)}>
         {/* `activeThumbColor` is for the browser only: react-native-web ignores `thumbColor` while a switch is on and would draw its own teal thumb. */}
         <Switch value={value} trackColor={{ false: '#E1E7F0', true: COLORS.primary }} thumbColor="#FFFFFF" activeThumbColor="#FFFFFF" ios_backgroundColor="#E1E7F0" />
       </View>

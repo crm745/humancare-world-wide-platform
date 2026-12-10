@@ -12,7 +12,7 @@ import { MILESTONE_STATE, buildPrivateCharterTracking } from './tracking/private
 import { changesMessage, showOpenRequest } from './tracking/privateCharterTrackingView';
 import { isPrivateCharterTracking } from './tracking/serviceFamily';
 import { formatDayMonth, formatTime } from './dateFormat';
-import { placeText } from './countryNames';
+import { placeDisplay } from './cityNames';
 import { trackingView } from './requestTracking';
 import { baseServiceName, isTransportRequest, statusBadge, textOf } from './requestDetailsView';
 import { bannerConfigFor } from './trackingBannerConfig';
@@ -102,14 +102,15 @@ export function buildTrackingDetails(request, t) {
   // A new-format Teleconsultation has no route (its origin is an address, and it has no destination): the route is not drawn.
   // (a new-format Home Healthcare request has a home address, not a route, either; nor does a new-format Corporate Medical Solutions request: its origin is the Office Address)
   const tele = isNewTeleRequest(request) || isNewHomeRequest(request) || isNewCorporateRequest(request);
-  const from = tele ? '' : placeText(cityOf(request.originCityName, request.origin));
-  const to = tele ? '' : placeText(cityOf(request.destinationCityName, request.destination));
+  // The cities in the person's language ("मुंबई" in Hindi), display only (lib/cityNames.js); the request keeps and sends its English names.
+  const from = tele ? '' : placeDisplay(cityOf(request.originCityName, request.origin), { countryCode: request.originCountryCode });
+  const to = tele ? '' : placeDisplay(cityOf(request.destinationCityName, request.destination), { countryCode: request.destinationCountryCode });
   const serviceKey = serviceKeyOf(request);
   const config = bannerConfigFor(serviceKey);
   const serviceName = baseServiceName(request, t);
   // A route needs both cities; with one or none the banner is titled by the service and says where the patient is (a home address, an office) when it knows.
   const hasRoute = !!(from && to);
-  const area = hasRoute ? '' : placeText(textOf(request.originCityName) || textOf(request.origin)) || from || to;
+  const area = hasRoute ? '' : placeDisplay(textOf(request.originCityName) || textOf(request.origin), { countryCode: request.originCountryCode }) || from || to;
   return {
     reference: textOf(request.referenceNumber),
     serviceKey,

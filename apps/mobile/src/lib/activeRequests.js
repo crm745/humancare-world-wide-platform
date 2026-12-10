@@ -6,6 +6,7 @@
 import { isActiveRequest, cardView, serviceKeyOf, badgeFor } from './myRequestsView';
 import { buildTrackingDetails } from './trackingDetailsView';
 import { placeText } from './countryNames';
+import { placeDisplay } from './cityNames';
 import { isCommercialAirRequest } from './requestTracking';
 import { baseServiceName, transferTypeKey } from './requestDetailsView';
 import { relativeParts, relativeSpoken, relativeText } from './trackingBanner';
@@ -152,6 +153,6 @@ export function matchesTrackingQuery(item, query, t) {
   if (!item) return false;
   const { name, variant } = nameAndVariant(item, t);
   const route = cardView(item, t).route || {};
-  const fields = [item.id, name, item.serviceType, variant, item.origin, item.destination, route.from, route.to, placeText(route.from), placeText(route.to)];
+  const fields = [item.id, name, item.serviceType, variant, item.origin, item.destination, route.from, route.to, placeText(route.from), placeText(route.to), placeDisplay(item.origin), placeDisplay(item.destination)];
   return fields.some((f) => typeof f === 'string' && f.toLowerCase().includes(q));
 }

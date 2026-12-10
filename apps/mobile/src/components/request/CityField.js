@@ -11,6 +11,7 @@ import { isManualCityName, toCityChoice } from '../../lib/privateCharter';
 import { suggestionsFor } from '../../lib/locationRules';
 import { cityErrorText, cityNoMatchText } from '../../lib/cityMessages';
 import { countryDisplay } from '../../lib/countryNames';
+import { placeDisplay } from '../../lib/cityNames';
 import { FieldLabel, Input, Text } from '../ui';
 import { Spinner } from '../Spinner';
 import { useListMaxHeight, useReveal } from '../keyboard';
@@ -210,10 +211,11 @@ export default function CityField({ label, required, value = '', city = null, on
                   <Pressable
                     key={result.geonameId}
                     onPressIn={() => { pressing.current = true; }} onPressOut={() => { pressing.current = false; }}
-                    onPress={() => pick(result)} accessibilityRole="button" accessibilityLabel={result.label}
+                    onPress={() => pick(result)} accessibilityRole="button" accessibilityLabel={placeDisplay(result.label, { countryCode: result.countryCode })}
                     className={`min-h-[44px] justify-center px-3.5 py-2.5 active:bg-soft ${i > 0 ? 'border-t border-divider' : ''} ${chosen === result.geonameId ? 'bg-primary-soft' : ''}`}
                   >
-                    <Text className="text-[14.5px] leading-5 text-ink" style={WRAP}>{result.label}</Text>
+                    {/* shown in the person's language ("मुंबई, महाराष्ट्र, भारत"); what is picked, and sent, is the result itself (its GeoNames id) */}
+                    <Text className="text-[14.5px] leading-5 text-ink" style={WRAP}>{placeDisplay(result.label, { countryCode: result.countryCode })}</Text>
                   </Pressable>
                 ))}
               </ScrollView>

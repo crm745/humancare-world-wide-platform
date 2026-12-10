@@ -10,6 +10,7 @@ const { translate } = require('../translate');
 const { AIRLINE_MODE_LABELS, requestService } = require('../../data/mock');
 const { serviceDisplayName } = require('../serviceText');
 const { countryName, placeText, setCountryLanguage } = require('../countryNames');
+const { localCityName } = require('../cityNames');
 const { activeCardView, matchesTrackingQuery, trackingCardView } = require('../activeRequests');
 const { buildTrackingDetails } = require('../trackingDetailsView');
 const { TRACKING_STEPS, stageTitleKey } = require('../requestTracking');
@@ -74,14 +75,15 @@ describe('places on Home and Tracking', () => {
     const t = tOf(lang);
     const item = toListItem(REQUEST);
     const india = lang === 'EN' ? 'India' : countryName('IN', lang);
+    const berlin = localCityName('Berlin', { countryCode: 'DE', lang }) || 'Berlin'; // a city in the person's language where GeoNames has a name for it (lib/cityNames.js)
     const home = activeCardView(item, t);
-    expect(home.route).toEqual({ from: india, to: 'Berlin' });
+    expect(home.route).toEqual({ from: india, to: berlin });
     expect(home.name).toBe(I18N[lang].svc_ground);
     expect(home.stage || home.statusLabel).toBeTruthy();
     expect(home.label).toContain(india);
     expect(trackingCardView(item, t).route).toEqual(home.route);
     const details = buildTrackingDetails(REQUEST, t);
-    expect([details.from, details.to]).toEqual([india, 'Berlin']);
+    expect([details.from, details.to]).toEqual([india, berlin]);
     expect(matchesTrackingQuery(item, india, t)).toBe(true);
     expect(matchesTrackingQuery(item, 'India', t)).toBe(true); // the stored name still finds it
   });
@@ -95,7 +97,7 @@ describe('places on Home and Tracking', () => {
 });
 
 describe('the labels', () => {
-  const KEYS = ['field_location', 'field_destination', 'lbl_from', 'lbl_to', 'lbl_status', 'lbl_service', 'tracking_details_title', 'td_progress', 'tb_status_label', 'tb_updated_label',
+  const KEYS = ['field_location', 'field_destination', 'lbl_from', 'lbl_to', 'lbl_status', 'lbl_service', 'tracking_details_title', 'td_progress', 'tb_col_updated', 'tb_col_pickup', 'tb_col_date',
     'home_active_requests', 'home_track_request', 'tr_track', 'notif_unread', 'rd_travel_wheelchair', 'rd_travel_stretcher', ...TRACKING_STEPS.map((s) => s.title), 'trk_chip_cancelled'];
   test.each(OTHERS)('%s has each of them in its own words', (lang) => {
     for (const key of KEYS) {
