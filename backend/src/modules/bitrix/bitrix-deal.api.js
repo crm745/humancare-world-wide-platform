@@ -101,6 +101,10 @@ async function exchange(method, payload, { env = process.env, fetchImpl = (...ar
     // httpStatus / bitrixCode let the dispatcher tell "the portal refused to run this at all" (rate limit, credential) from a refusal of the content.
     throw Object.assign(new BitrixDealCallError('definitive', 'bitrix_error', `HTTP ${status} ${safeDetail(String(data.error))}: ${safeDetail(data.error_description)}`), { httpStatus: status, bitrixCode: safeDetail(String(data.error)).slice(0, 64) });
   }
+  // Bitrix24 returns HTTP 400 with plain-text "Not found" (instead of JSON) when crm.deal.get asks for a missing Deal ID.
+  if (method === 'crm.deal.get' && status === 400 && data === null && typeof text === 'string' && text.trim().toLowerCase() === 'not found') {
+    throw Object.assign(new BitrixDealCallError('definitive', 'bitrix_error', `HTTP ${status} NOT_FOUND: Not found`), { httpStatus: status, bitrixCode: 'NOT_FOUND' });
+  }
   if (!res.ok) throw Object.assign(new BitrixDealCallError('definitive', 'http_error', `HTTP ${status}`), { httpStatus: status });
   if (data === null || typeof data !== 'object') throw new BitrixDealCallError('ambiguous', 'unreadable_response');
   if (data.result === undefined || data.result === null) throw new BitrixDealCallError('ambiguous', 'no_result');
