@@ -61,12 +61,20 @@ const COMMERCIAL_CAPABILITY_FLAGS = Object.freeze({
 const MORTAL_SERVICE_KEY = 'mortal';
 const MORTAL_DEAL_FLAG = 'BITRIX_MORTAL_REMAINS_DEAL_ENABLED';
 const MORTAL_REQUIRED_SERVICE_VARIABLE = 'BITRIX_MORTAL_REMAINS_REQUIRED_SERVICE_OPTION_ID';
+const MORTAL_DOCUMENT_AUTO_SHARE_FLAG = 'BITRIX_MORTAL_REMAINS_DOCUMENT_AUTO_SHARE_ENABLED';
+const MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE = 'BITRIX_MORTAL_REMAINS_DOCUMENT_AUTO_SHARE_ADMIN_ID';
 const isMortalDealKey = (serviceKey) => serviceKey === MORTAL_SERVICE_KEY;
 const isMortalDealRequested = (env = process.env) => env[MORTAL_DEAL_FLAG] === 'true';
 const isMortalDealEnabled = (env = process.env) => isMortalDealRequested(env) && isBitrixSyncEnabled(env);
+const isMortalDocumentAutoShareRequested = (env = process.env) => env[MORTAL_DOCUMENT_AUTO_SHARE_FLAG] === 'true';
+const isMortalDocumentAutoShareEnabled = (env = process.env) => isMortalDocumentAutoShareRequested(env) && isMortalDealEnabled(env);
 function mortalRequiredServiceOption(env = process.env) {
   const raw = env[MORTAL_REQUIRED_SERVICE_VARIABLE];
   return typeof raw === 'string' && /^[1-9]\d{0,9}$/.test(raw.trim()) ? Number(raw.trim()) : null;
+}
+function mortalDocumentAutoShareAdminId(env = process.env) {
+  const raw = env[MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE];
+  return typeof raw === 'string' && /^[1-9]\d{0,9}$/.test(raw) ? Number(raw) : null;
 }
 
 // "on" only for exactly "true"; absent, empty or exactly "false" is "off"; anything else is "invalid" (off, and worth an alert).
@@ -199,7 +207,9 @@ module.exports = {
   COMMERCIAL_CAPABILITY_FLAGS,
   dealFlagState,
   isCommercialDealKey,
-  MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, isMortalDealKey, isMortalDealRequested, isMortalDealEnabled, mortalRequiredServiceOption, isCaseDocumentDealKey,
+  MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, MORTAL_DOCUMENT_AUTO_SHARE_FLAG, MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE,
+  isMortalDealKey, isMortalDealRequested, isMortalDealEnabled, isMortalDocumentAutoShareRequested, isMortalDocumentAutoShareEnabled,
+  mortalRequiredServiceOption, mortalDocumentAutoShareAdminId, isCaseDocumentDealKey,
   isQuotationSyncRequested,
   isQuotationSyncActive,
   isPrivateCharterAutoPublishRequested,

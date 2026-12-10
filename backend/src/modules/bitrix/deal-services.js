@@ -13,7 +13,8 @@
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const {
   COMMERCIAL_DEAL_FLAGS, COMMERCIAL_CAPABILITY_FLAGS, dealFlagState, isBitrixSyncEnabled, isPrivateCharterDealWorkerActive, isQuotationSyncActive,
-  MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, isMortalDealKey, isMortalDealRequested, mortalRequiredServiceOption,
+  MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, MORTAL_DOCUMENT_AUTO_SHARE_FLAG, MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE,
+  isMortalDealKey, isMortalDealRequested, isMortalDocumentAutoShareRequested, mortalRequiredServiceOption, mortalDocumentAutoShareAdminId,
 } = require('./bitrix-config');
 const { resolveProfile, PROFILE_ACTUAL, PROFILE_TEST, HMR_PROFILE, PROFILE_HMR } = require('./bitrix-profiles');
 const { buildHmrDealFields } = require('./hmr-deal');
@@ -175,6 +176,17 @@ function reportCommercialDealConfiguration(env = process.env, log = console) {
 function reportMortalDealConfiguration(env = process.env, log = console) {
   const status = dealServiceStatus(MORTAL_SERVICE_KEY, env);
   if (status.problems.length) log.error(`[ALERT] Bitrix24 Deal configuration: ${MORTAL_SERVICE_KEY} is disabled (${status.problems.join(', ')}); check ${MORTAL_DEAL_FLAG} and ${MORTAL_REQUIRED_SERVICE_VARIABLE}.`);
+  const autoShareState = dealFlagState(MORTAL_DOCUMENT_AUTO_SHARE_FLAG, env);
+  if (autoShareState === 'invalid') {
+    log.error(`[ALERT] Bitrix24 HMR configuration: ${MORTAL_DOCUMENT_AUTO_SHARE_FLAG} has an invalid value and is treated as off.`);
+  } else if (isMortalDocumentAutoShareRequested(env)) {
+    const autoProblems = [];
+    if (mortalDocumentAutoShareAdminId(env) === null) autoProblems.push('admin_id_missing_or_invalid');
+    if (!serviceCapabilityStatus(MORTAL_SERVICE_KEY, 'documents_share', env).allowed) autoProblems.push('documents_share_disabled');
+    if (autoProblems.length) {
+      log.error(`[ALERT] Bitrix24 HMR configuration: document auto-share is disabled (${autoProblems.join(', ')}); check ${MORTAL_DOCUMENT_AUTO_SHARE_FLAG}, ${MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE}, ${MORTAL_DEAL_FLAG} and ${MORTAL_REQUIRED_SERVICE_VARIABLE}.`);
+    }
+  }
   return status.problems.length ? [status] : [];
 }
 

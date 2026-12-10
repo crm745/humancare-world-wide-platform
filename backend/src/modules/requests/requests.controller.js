@@ -33,6 +33,8 @@ const { resolveCityRefs, getVerifiedCity } = require('../geo/geo.service');
 const { isTeleStructuredRequest, isStructuredTeleRow, validateTeleRequest } = require('./tele-consultation.validation');
 const { toPatientRequest, toPatientRequests } = require('./request-response');
 const { isMortalKey, isMortalRequestKey, OLD_MORTAL_KEYS, validateMortalRequest } = require('./mortal-remains.validation');
+const { isMortalDealKey } = require('../bitrix/bitrix-config');
+const { afterMortalScanClean } = require('../bitrix/hmr-document-auto-share');
 const { isHomeKey, validateHomeRequest } = require('./home-healthcare.validation');
 const { isMvtStructuredRequest, cityRefOf, validateMvtRequest } = require('./medical-value-travel.validation');
 const { isMarineStructuredRequest, cityRefOf: marineCityRefOf, validateMarineRequest } = require('./marine-medical-safety.validation');
@@ -494,6 +496,10 @@ async function uploadRequestDocument(req, res, next) {
         // Only documents with a confirmed clean scan are named (and, by the shared sender, only those are ever forwarded).
         const comments = commentWithReports(leadInputFromRequest(request, user).comments, reports.filter(isScanClean).map((r) => r.name));
         await sendMedicalReportToBitrix(request.bitrixLeadId, document, { comments });
+      }
+      if (isMortalDealKey(request.serviceKey)) {
+        // HMR clean scan + S3 storage succeeded: best-effort automatic sharing authorization (inert unless explicitly enabled).
+        await afterMortalScanClean({ requestId: request.id, documentId: document.id }).catch(() => undefined);
       }
       return res.status(201).json({ document: { ...toSafeDocument(document), ...(document.clientUploadId ? { clientUploadId: document.clientUploadId } : {}) } });
     };

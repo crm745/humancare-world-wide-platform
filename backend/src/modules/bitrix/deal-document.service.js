@@ -15,8 +15,9 @@ const { ACTION, REASON_MIN, REASON_MAX } = require('../request-review/request-re
 const { detectFileType, SHAREABLE_TYPES } = require('../documents/file-type');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { keyFromStoredReference } = require('../../storage/keys');
-const { isCaseDocumentDealKey, isMortalDealKey } = require('./bitrix-config');
+const { isCaseDocumentDealKey, isMortalDealKey, isMortalDocumentAutoShareRequested, mortalDocumentAutoShareAdminId } = require('./bitrix-config');
 const { serviceCapabilityStatus } = require('./deal-services');
+const { adminProblem } = require('./deal-document-auto-share');
 const { documentOwnershipProblem, shareEligibilityProblem, shareableDocumentType } = require('./deal-document-safeguards');
 const { testMarkerProblem } = require('../../common/safety/test-data-marker');
 const store = require('./deal-document.store');
@@ -104,12 +105,34 @@ async function readShareableFile(readFile, source) {
   return { detectedType, byteCount: buffer.length };
 }
 
+// HMR automatic authorization boundary: switch must be explicitly enabled, documents_share capability must be active,
+// supplied adminId must match the configured HMR auto-share Admin ID, and that Admin must be revalidated as active.
+async function assertMortalAutomationAuthorized(tx, { request, adminId, env }) {
+  if (!isMortalDocumentAutoShareRequested(env)) {
+    throw httpError(409, 'Human Mortal Remains automatic document sharing is switched off.', 'automation_not_allowed');
+  }
+  if (!serviceCapabilityStatus(request.serviceKey, 'documents_share', env).allowed) {
+    throw httpError(409, 'Human Mortal Remains document sharing is switched off.', 'sharing_disabled');
+  }
+  const configuredAdminId = mortalDocumentAutoShareAdminId(env);
+  if (configuredAdminId === null) {
+    throw httpError(409, 'Human Mortal Remains automatic document sharing admin is not configured.', 'automation_admin_invalid');
+  }
+  const suppliedAdminId = Number(adminId);
+  if (!Number.isInteger(suppliedAdminId) || suppliedAdminId !== configuredAdminId) {
+    throw httpError(409, 'Supplied adminId does not match the configured HMR automatic sharing admin.', 'automation_admin_mismatch');
+  }
+  const blocked = await adminProblem({ prisma: tx, now: () => new Date() }, configuredAdminId);
+  if (blocked) {
+    throw httpError(409, 'The configured HMR automatic sharing admin is not active.', blocked);
+  }
+}
+
 // Commercial Stretcher / Wheelchair (a "Medical Report") and Human Mortal Remains (a "Supporting Document"): the source is a document of THIS Case (a `documents` row). There is no document review: a clean scan is
 // required. New sharing needs the Commercial documents switch; an existing share is returned as it is, and the automation never re-shares a revoked one.
 async function authorizeCaseDocument(tx, { request, caseRecord, link, documentId, adminId, readFile, auto, env }) {
-  // Human Mortal Remains documents are shared only by an explicit Admin authorization, one document at a time. Refused before anything is read or written, even if an
-  // automatic sharing is ever pointed at HMR by mistake.
-  if (auto && isMortalDealKey(request.serviceKey)) throw httpError(409, 'Human Mortal Remains documents are never shared automatically.', 'automation_not_allowed');
+  // Human Mortal Remains automatic sharing requires its own explicit switch, matching configured Admin ID, active Admin revalidation, and documents_share capability.
+  if (auto && isMortalDealKey(request.serviceKey)) await assertMortalAutomationAuthorized(tx, { request, adminId, env });
   const document = await tx.document.findFirst({ where: { id: documentId, caseId: caseRecord.id } });
   if (!document) throw httpError(404, 'Document not found');
   const last = await tx.bitrixDealDocument.findFirst({ where: { dealLinkId: link.id, sourceCaseDocumentId: document.id }, orderBy: { generation: 'desc' } });
