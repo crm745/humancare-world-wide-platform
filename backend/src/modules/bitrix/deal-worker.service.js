@@ -34,16 +34,18 @@
 const os = require('os');
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isPrivateCharterDealWorkerActive, isCommercialDealKey, COMMERCIAL_DEAL_FLAGS } = require('./bitrix-config');
-const { dealServiceFor, dealServiceStatus } = require('./deal-services');
+const { isPrivateCharterDealWorkerActive, isCommercialDealKey, isMortalDealKey, MORTAL_SERVICE_KEY, COMMERCIAL_DEAL_FLAGS } = require('./bitrix-config');
+const { dealServiceFor, dealServiceStatus, pipelineProfileFor } = require('./deal-services');
+const { mortalDealEligibilityProblem } = require('./hmr-deal');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { assertDealEligible, assertDealCreationAllowed } = require('./deal-outbox');
 const { testMarkerProblem, isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
 const { cutoffProblem, cutoffConfig } = require('./commercial-activation-cutoff');
 const { liveTargets, isLiveTarget } = require('../../common/safety/commercial-live-targets');
 const { DealMappingError } = require('./bitrix-deal');
-const { resolveProfile, eventProfileProblem, activeProfileName, referenceFieldOf, PROFILE_TEST, PROFILE_ACTUAL } = require('./bitrix-profiles');
-const { linkProfileProblem } = require('./bitrix-profile-runtime');
+const { resolveProfile, eventProfileProblem, activeProfileName, referenceFieldOf, PROFILE_TEST, PROFILE_ACTUAL, PROFILE_HMR } = require('./bitrix-profiles');
+const { linkProfileProblem, dealProblem } = require('./bitrix-profile-runtime');
+const { serviceValueProblem } = require('./deal-document-safeguards');
 const bitrixDealApi = require('./bitrix-deal.api');
 const defaultStore = require('./deal-outbox.store');
 const { commercialDealEligibilityProblem } = defaultStore;
@@ -192,7 +194,7 @@ async function retryLater(ctx, claim, kind, err) {
 // ---- the two flows -------------------------------------------------------------------------------------------------
 
 // What every Deal API call is made with. A Commercial call names its service, so the API checks that service's switch and not Private Charter's.
-const callOptions = (ctx, claim) => ({ env: ctx.env, ...(isCommercialDealKey(claim.serviceKey) && { serviceKey: claim.serviceKey }) });
+const callOptions = (ctx, claim) => ({ env: ctx.env, ...((isCommercialDealKey(claim.serviceKey) || isMortalDealKey(claim.serviceKey)) && { serviceKey: claim.serviceKey }) });
 
 // The reference lookup. The test pipeline is searched with its defaults, the other profile with its own category and reference field. Private Charter
 // searches EVERY category, so a Deal that was moved is still found.
@@ -218,20 +220,39 @@ async function preCreateProblem(ctx, claim, caseRecord) {
 //   no clear answer             -> the event stays pending and is looked up again later; after MAX_DELIVERY_ATTEMPTS it fails (requeue).
 // null when creation may go on, otherwise { done } with what was recorded.
 async function privateCharterPreCreate(ctx, claim, caseRecord) {
+  return referencePreCreate(ctx, claim, caseRecord, (reason) => failDefinitively(ctx, claim, reason));
+}
+
+// The common rule: crm.deal.add is sent only when the lookup of the reference clearly answers "none". `onExists` records what happens when a Deal with the
+// reference is found (one or several). An unclear answer retries later (and fails after MAX_DELIVERY_ATTEMPTS, recorded as `exhaustedReason`).
+async function referencePreCreate(ctx, claim, caseRecord, onExists, exhaustedReason = 'precheck:lookup_not_conclusive') {
   let found = null;
   try {
     found = await lookupReference(ctx, claim, caseRecord.referenceNumber);
   } catch { /* a lookup that threw proves nothing */ }
   const status = found && found.status;
   if (status === 'none') return null;
-  if (status === 'single' || status === 'multiple') return { done: await failDefinitively(ctx, claim, PRECHECK_REFERENCE_EXISTS) };
+  if (status === 'single' || status === 'multiple') return { done: await onExists(PRECHECK_REFERENCE_EXISTS) };
   // A lookup our own gateway refused says nothing about the portal, so it never counts toward the limit.
   if (!(found && found.reason === 'gate_closed') && claim.attempts >= MAX_DELIVERY_ATTEMPTS) {
-    return { done: await failDefinitively(ctx, claim, 'precheck:lookup_not_conclusive') };
+    return { done: await failDefinitively(ctx, claim, exhaustedReason) };
   }
   const reason = 'retry:precheck:lookup_not_conclusive';
   return { done: await safeRecord(ctx, claim, { status: 'pending', lastError: reason, delaySeconds: backoffSeconds(claim.attempts), link: { syncStatus: 'pending', lastError: reason } }) };
 }
+
+// HUMAN MORTAL REMAINS, before any call evidence: the HMR category (and only it) is searched for the exact Case reference. Only "none" lets creation go on.
+// A Deal that already has the reference (one or several) is NEVER adopted here, however well it matches: automatic creation stops and the event goes to manual
+// review (manual_review_required:precheck:reference_exists; HumanCare never edits or deletes the Deal). An unclear answer retries later, safely.
+// null when creation may go on, otherwise { done } with what was recorded.
+function hmrPreCreate(ctx, claim, caseRecord) {
+  // Exhausted retries are a dead letter (deal-failure-alerts.js classifies "dead_letter:" as such); Private Charter keeps its own reason.
+  return referencePreCreate(ctx, claim, caseRecord, (reason) => manualReview(ctx, claim, reason), 'dead_letter:precheck_lookup_not_conclusive');
+}
+
+// HUMAN MORTAL REMAINS: is `deal` (as crm.deal.get returns it) this Case's own HMR Deal? Category 16, the Deal ID asked for, the exact Case reference, and exactly
+// the configured Required Service option (the same rules as the document sharing). null or a short code.
+const hmrIdentityProblem = (ctx, claim, caseRecord, dealId, deal) => dealProblem(claim.profile, deal, dealId, caseRecord.referenceNumber) || serviceValueProblem(MORTAL_SERVICE_KEY, deal, ctx.env);
 
 async function revalidateLiveTargetBeforeCall(ctx, claim, initialCase, initialRequest) {
   const freshCase = await ctx.prisma.case.findUnique({
@@ -303,9 +324,15 @@ async function createFlow(ctx, claim, caseRecord) {
     ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (${runProblem}).`);
     return false;
   }
+  // Human Mortal Remains: outside configured production only an E2E-TEST record may become a Deal (the portal is shared). Nothing is sent or written. This is the
+  // environment's data marker only: HMR has no Private Charter run binding and no Commercial identity or cutoff rule.
+  if (isMortalDealKey(claim.serviceKey) && testMarkerProblem(request.patientName, ctx.env)) {
+    ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (test_marker_required).`);
+    return false;
+  }
   let fields;
   try {
-    fields = dealServiceFor(claim.serviceKey).buildFields(claim.profile, caseRecord, request);
+    fields = dealServiceFor(claim.serviceKey).buildFields(claim.profile, caseRecord, request, { env: ctx.env });
   } catch (err) {
     if (err instanceof DealMappingError) return failDefinitively(ctx, claim, `mapping:${err.code}`);
     throw err;
@@ -317,6 +344,12 @@ async function createFlow(ctx, claim, caseRecord) {
     if (run.status === 'invalid') return failDefinitively(ctx, claim, `run_binding:${run.code}`);
     fields = { ...fields, ...runDealFields(run) };
     const refused = await privateCharterPreCreate(ctx, claim, caseRecord);
+    if (refused) return refused.done;
+  }
+
+  // Human Mortal Remains: no Deal with this reference may exist in Category 16 (before any call evidence, so a refusal means crm.deal.add was never sent).
+  if (isMortalDealKey(claim.serviceKey)) {
+    const refused = await hmrPreCreate(ctx, claim, caseRecord);
     if (refused) return refused.done;
   }
 
@@ -360,6 +393,19 @@ async function createFlow(ctx, claim, caseRecord) {
   if (claim.serviceKey === PRIVATE_CHARTER_KEY) {
     const problem = await readBackProblem(ctx, claim, { caseRecord: activeCase, dealId: created.dealId, fields, run });
     if (problem) return createdForReview(ctx, claim, activeCase, created.dealId, problem);
+  }
+  if (isMortalDealKey(claim.serviceKey)) {
+    // Human Mortal Remains: the new Deal is read back and must be this Case's own HMR Deal BEFORE it is linked or the event completed. Nothing is linked on a doubt:
+    // unreadable -> the event stays 'ambiguous' (call evidence is already recorded, so it is only ever looked up by reference, verified and adopted, never created again);
+    // a different Deal -> a person decides, and the Deal ID is kept in the event text (not on the link, so no document is ever attached to it).
+    let read = null;
+    try { read = await ctx.api.getDeal(created.dealId, callOptions(ctx, claim)); } catch { /* handled as unreadable */ }
+    if (!read || read.status !== 'ok') return markAmbiguous(ctx, claim, 'reconciling:created_deal_unreadable', RECONCILE_INTERVAL_SECONDS);
+    const problem = hmrIdentityProblem(ctx, claim, activeCase, created.dealId, read.deal);
+    if (problem) {
+      ctx.log.error(`[deal-worker] event ${claim.id} (case ${claim.caseId}): Deal ${created.dealId} was created but is not this Case's HMR Deal (${problem}); not linked.`);
+      return manualReview(ctx, claim, `created_deal_unverified:${problem}:deal_${created.dealId}`);
+    }
   }
   return complete(ctx, claim, activeCase, created.dealId, claim.profile.newStageId, false);
 }
@@ -429,6 +475,19 @@ async function reconcileFlow(ctx, claim, caseRecord) {
       const problem = privateCharterDealProblem({ profile: claim.profile, caseRecord, dealId, deal: read.deal, run });
       if (problem) return manualReview(ctx, claim, `identity:${problem}`);
     }
+    // Human Mortal Remains: the same rule. The reference alone never authorizes adopting a Deal; it is read back and must be this Case's own HMR Deal.
+    // Unreadable: look again within the waiting period, then a person decides. Nothing is adopted, edited or deleted.
+    if (isMortalDealKey(claim.serviceKey)) {
+      const dealId = found.dealIds[0];
+      let read = null;
+      try { read = await ctx.api.getDeal(dealId, callOptions(ctx, claim)); } catch { /* handled as unreadable */ }
+      if (!read || read.status !== 'ok') {
+        const over = claim.secondsSinceCall == null || claim.secondsSinceCall >= RECONCILIATION_WINDOW_SECONDS;
+        return over ? manualReview(ctx, claim, 'deal_unreadable_after_waiting_period') : markAmbiguous(ctx, claim, 'reconciling:deal_unreadable', RECONCILE_INTERVAL_SECONDS);
+      }
+      const problem = hmrIdentityProblem(ctx, claim, caseRecord, dealId, read.deal);
+      if (problem) return manualReview(ctx, claim, `identity:${problem}`);
+    }
     if (isGuardedRecord(request, ctx.env)) {
       // Without this run's identity nothing is read or adopted and the event is left as it is.
       const runProblem = await e2eRunProblem(ctx.prisma, request, ctx.env);
@@ -463,7 +522,8 @@ async function reconcileFlow(ctx, claim, caseRecord) {
 // is left untouched (its lease runs out and it returns to its state). The profile then drives the category, the stage, the field
 // mapping and the reference lookup of every flow below.
 function profileGate(ctx, claim) {
-  const active = resolveProfile(ctx.env);
+  // HMR runs on its own fixed Category 16 profile, whatever BITRIX_DEAL_PROFILE says; every other service on the configured one, as before.
+  const active = isMortalDealKey(claim.serviceKey) ? pipelineProfileFor(dealServiceFor(claim.serviceKey), ctx.env) : resolveProfile(ctx.env);
   const problem = eventProfileProblem(claim.payload, active);
   if (problem) return { problem };
   // A Deal is never created or searched for without the profile's Case reference field (no fallback to the title).
@@ -495,6 +555,14 @@ async function processClaim(ctx, claim) {
       ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (${problem}).`);
       return false;
     }
+  } else if (isMortalDealKey(claim.serviceKey)) {
+    // HMR: no review status, no Private Charter approval. The same "not eligible any more is not a failure" rule as Commercial: nothing is sent or written.
+    const problem = mortalDealEligibilityProblem(caseRecord, caseRecord && caseRecord.serviceRequest, { allowClosed: claim.fromStatus === 'ambiguous' })
+      || (caseRecord.serviceRequest.serviceKey !== claim.serviceKey ? 'service_mismatch' : null);
+    if (problem) {
+      ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (${problem}).`);
+      return false;
+    }
   } else {
     try {
       assertDealEligible(caseRecord, caseRecord && caseRecord.serviceRequest);
@@ -519,7 +587,7 @@ async function processClaim(ctx, claim) {
     // request that is not approved. Nothing is sent and nothing is written; the event is left as it is (its lease
     // runs out and it returns to pending), so it can still be sent once the request is approved.
     // Commercial requests have no review step, so there is no approval to wait for.
-    if (!commercial) {
+    if (!commercial && !isMortalDealKey(claim.serviceKey)) {
       try {
         assertDealCreationAllowed(caseRecord, caseRecord.serviceRequest);
       } catch (err) {
@@ -541,6 +609,7 @@ function servicesToServe(ctx) {
   // A scope that names a service: only a Commercial one, only with event ids, only while it is active. Anything else serves nothing.
   if (ctx.scope && ctx.scope.serviceKey !== undefined) {
     const { serviceKey, eventIds } = ctx.scope;
+    if (eventIds && isMortalDealKey(serviceKey)) return dealServiceStatus(serviceKey, ctx.env).active ? [{ serviceKey, profileName: PROFILE_HMR }] : [];
     return eventIds && isCommercialDealKey(serviceKey) && dealServiceStatus(serviceKey, ctx.env).active ? [commercialService(serviceKey)] : [];
   }
   const services = [];
@@ -549,6 +618,8 @@ function servicesToServe(ctx) {
     for (const serviceKey of Object.keys(COMMERCIAL_DEAL_FLAGS)) {
       if (dealServiceStatus(serviceKey, ctx.env).active) services.push(commercialService(serviceKey));
     }
+    // Human Mortal Remains: served on its own, by its own switch, whatever the Private Charter and Commercial settings are.
+    if (dealServiceStatus(MORTAL_SERVICE_KEY, ctx.env).active) services.push({ serviceKey: MORTAL_SERVICE_KEY, profileName: PROFILE_HMR });
   }
   return services;
 }
@@ -563,7 +634,7 @@ async function serveService(ctx, { serviceKey, profileName }, counters) {
       isProductionDataEnvironment(ctx.env), expectedPatientName(ctx.env), targets, ctx.env,
     );
     for (const id of ids) {
-      if (isCommercialDealKey(serviceKey) && fromStatus === 'ambiguous' && lookupFailures >= MAX_CONSECUTIVE_LOOKUP_FAILURES) {
+      if ((isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey)) && fromStatus === 'ambiguous' && lookupFailures >= MAX_CONSECUTIVE_LOOKUP_FAILURES) {
         ctx.log.warn(`[deal-worker] ${serviceKey}: reconciliation stopped for this pass after ${lookupFailures} failed lookups in a row.`);
         break;
       }
@@ -596,7 +667,10 @@ async function runDealWorker(overrides = {}) {
   const services = servicesToServe(ctx);
   if (!services.length) return { active: false, claimed: 0 };
 
-  await ctx.store.recoverExpiredLeases(ctx.prisma, { maxClaims: MAX_CLAIMS_BEFORE_ANY_CALL, ...(ctx.scope && { caseIds: ctx.scope.caseIds, eventIds: ctx.scope.eventIds }) });
+  // Only the services this pass actually serves (with their profiles) are recovered; an expired event of a switched-off service is left exactly as it is.
+  await ctx.store.recoverExpiredLeases(ctx.prisma, {
+    maxClaims: MAX_CLAIMS_BEFORE_ANY_CALL, services: services.map(({ serviceKey, profileName }) => ({ serviceKey, profileName })), ...(ctx.scope && { caseIds: ctx.scope.caseIds, eventIds: ctx.scope.eventIds }),
+  });
   const counters = { claimed: 0 };
   let paused = null;
   let privateCharterFailure = null;

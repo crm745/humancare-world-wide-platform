@@ -98,6 +98,7 @@ if (require.main === module) {
     }
     // A bad Commercial Deal switch only disables that service: alerted, never fatal.
     require('./modules/bitrix/deal-services').reportCommercialDealConfiguration();
+    require('./modules/bitrix/deal-services').reportMortalDealConfiguration(); // HMR: same rule, its own switch
   }
 
   const { prisma } = require('./db/prisma');

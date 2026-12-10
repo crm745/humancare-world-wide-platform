@@ -9,7 +9,8 @@
 const { prisma } = require('../../db/prisma');
 const { createLead, sendMedicalReportToBitrix } = require('./bitrix.service');
 const { leadInputFromRequest, leadInputFromCase, commentWithReports } = require('./bitrix-lead');
-const { isBitrixSyncEnabled, isPrivateCharterDealRequested, COMMERCIAL_DEAL_FLAGS } = require('./bitrix-config');
+const { isBitrixSyncEnabled, isPrivateCharterDealRequested, COMMERCIAL_DEAL_FLAGS, MORTAL_SERVICE_KEY } = require('./bitrix-config');
+const { dealServiceStatus } = require('./deal-services');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { isScanClean } = require('../documents/document-scan');
 
@@ -38,16 +39,24 @@ const NOT_COMMERCIAL = { OR: [{ serviceKey: null }, { serviceKey: { notIn: Objec
 const REQUEST_WITHOUT_COMMERCIAL_DEAL = { OR: [...NOT_COMMERCIAL.OR, { case: { is: null } }, { case: { is: { bitrixDealLink: { is: null } } } }] };
 const CASE_WITHOUT_COMMERCIAL_DEAL = { OR: [{ serviceRequestId: null }, { bitrixDealLink: { is: null } }, { serviceRequest: { is: NOT_COMMERCIAL } }] };
 
-// Requests: always without Commercial Deal ones; Private Charter ones are skipped too when the Deal switch is on.
+// Human Mortal Remains (exact key 'mortal'). While its Deal service is active it never gets a Lead from a sweep, retry or recovery (no duplicate Lead and Deal). While it is not
+// active, a request or Case that already has a Deal link is still left alone, and every other mortal request keeps its Lead retry exactly as before. The older keys
+// (mortal_domestic / mortal_international) have no Deal and keep their Lead.
+const NOT_MORTAL = { OR: [{ serviceKey: null }, { serviceKey: { not: MORTAL_SERVICE_KEY } }] };
+const REQUEST_WITHOUT_MORTAL_DEAL = { OR: [...NOT_MORTAL.OR, { case: { is: null } }, { case: { is: { bitrixDealLink: { is: null } } } }] };
+const CASE_WITHOUT_MORTAL_DEAL = { OR: [{ serviceRequestId: null }, { bitrixDealLink: { is: null } }, { serviceRequest: { is: NOT_MORTAL } }] };
+const mortalDealActive = () => dealServiceStatus(MORTAL_SERVICE_KEY).active;
+
+// Requests: always without Commercial and HMR Deal ones; Private Charter ones are skipped too when the Deal switch is on, and every HMR one while its Deal service is active.
 const requestSweepWhere = (now) => {
-  const where = { ...pendingWhere(now), AND: [REQUEST_WITHOUT_COMMERCIAL_DEAL] };
+  const where = { ...pendingWhere(now), AND: [REQUEST_WITHOUT_COMMERCIAL_DEAL, REQUEST_WITHOUT_MORTAL_DEAL, ...(mortalDealActive() ? [NOT_MORTAL] : [])] };
   return isPrivateCharterDealRequested() ? { ...where, ...NOT_PRIVATE_CHARTER } : where;
 };
 
 // Cases: Corporate Cases (no service request) always stay in; a Commercial Case with a Deal link is skipped; a Case whose service request is Private Charter
 // is skipped when the Deal switch is on; Cases of every other service stay in.
 const caseSweepWhere = (now) => {
-  const where = { ...pendingWhere(now), AND: [CASE_WITHOUT_COMMERCIAL_DEAL] };
+  const where = { ...pendingWhere(now), AND: [CASE_WITHOUT_COMMERCIAL_DEAL, CASE_WITHOUT_MORTAL_DEAL, ...(mortalDealActive() ? [{ OR: [{ serviceRequestId: null }, { serviceRequest: { is: NOT_MORTAL } }] }] : [])] };
   if (!isPrivateCharterDealRequested()) return where;
   return { ...where, OR: [{ serviceRequestId: null }, { serviceRequest: { is: NOT_PRIVATE_CHARTER } }] };
 };

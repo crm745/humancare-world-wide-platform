@@ -13,8 +13,10 @@
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const {
   COMMERCIAL_DEAL_FLAGS, COMMERCIAL_CAPABILITY_FLAGS, dealFlagState, isBitrixSyncEnabled, isPrivateCharterDealWorkerActive, isQuotationSyncActive,
+  MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, isMortalDealKey, isMortalDealRequested, mortalRequiredServiceOption,
 } = require('./bitrix-config');
-const { resolveProfile, PROFILE_ACTUAL, PROFILE_TEST } = require('./bitrix-profiles');
+const { resolveProfile, PROFILE_ACTUAL, PROFILE_TEST, HMR_PROFILE, PROFILE_HMR } = require('./bitrix-profiles');
+const { buildHmrDealFields } = require('./hmr-deal');
 const { buildProfileDealFields } = require('./bitrix-profile-runtime');
 const { buildActualCommercialFields } = require('./bitrix-deal-commercial');
 const { DealMappingError } = require('./bitrix-deal');
@@ -22,8 +24,23 @@ const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
 const { isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
 const { SERVICE_CUTOFFS, activationCutoffFor } = require('./commercial-activation-cutoff');
 
+// `pipeline.fixedProfile` (HMR only): the service always runs on that profile object, whatever BITRIX_DEAL_PROFILE says (or does not say).
 const definition = ({ pipeline, ...rest }) => Object.freeze({
-  entityType: 'deal', ...rest, pipeline: Object.freeze({ supportedProfiles: Object.freeze([...pipeline.supportedProfiles]) }),
+  entityType: 'deal', ...rest,
+  pipeline: Object.freeze({ supportedProfiles: Object.freeze([...pipeline.supportedProfiles]), ...(pipeline.fixedProfile && { fixedProfile: pipeline.fixedProfile }) }),
+});
+
+// Human Mortal Remains: Category 16 on its own fixed profile, its own switch, no review step. It shares the Air Ambulance queue's gateway (one portal, one rate
+// limit and circuit breaker); the queue name only says which gateway entry is asked before anything is claimed.
+const mortal = () => definition({
+  serviceKey: MORTAL_SERVICE_KEY,
+  queue: PRIVATE_CHARTER_QUEUE,
+  flag: MORTAL_DEAL_FLAG,
+  pipeline: { supportedProfiles: [PROFILE_HMR], fixedProfile: HMR_PROFILE },
+  buildFields: (profile, caseRecord, request, options = {}) => {
+    if (!profile || profile.name !== PROFILE_HMR) throw new DealMappingError('profile_unsupported', 'Human Mortal Remains is mapped for its own Category 16 profile only.');
+    return buildHmrDealFields(caseRecord, request, { env: options.env });
+  },
 });
 
 // Commercial Stretcher and Wheelchair are Air Ambulance request kinds (same queue, limiter and circuit breaker), on the actual pipeline only.
@@ -50,10 +67,16 @@ const DEAL_SERVICES = Object.freeze({
   commercialair_wheelchair: commercial('commercialair_wheelchair'),
 });
 
-const dealServiceFor = (serviceKey) => (typeof serviceKey === 'string' && Object.prototype.hasOwnProperty.call(DEAL_SERVICES, serviceKey) ? DEAL_SERVICES[serviceKey] : null);
+// Services that run on a profile of their own (HMR). Kept apart from DEAL_SERVICES on purpose: that table is the set the Private Charter / Commercial paths iterate (the
+// inbound stage synchronization, its batches and exclusions), and HMR must never be picked up by them. dealServiceFor and every status function below know both.
+const OWN_PROFILE_SERVICES = Object.freeze({ [MORTAL_SERVICE_KEY]: mortal() });
+
+const own = (object, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(object, key);
+const dealServiceFor = (serviceKey) => (own(DEAL_SERVICES, serviceKey) ? DEAL_SERVICES[serviceKey] : own(OWN_PROFILE_SERVICES, serviceKey) ? OWN_PROFILE_SERVICES[serviceKey] : null);
 
 // The active profile when this service supports it, otherwise null (the service is then not processed).
 function pipelineProfileFor(service, env = process.env) {
+  if (service && service.pipeline.fixedProfile) return service.pipeline.fixedProfile; // HMR: never BITRIX_DEAL_PROFILE
   const profile = resolveProfile(env);
   return service && profile && service.pipeline.supportedProfiles.includes(profile.name) ? profile : null;
 }
@@ -78,6 +101,8 @@ function dealServiceStatus(serviceKey, env = process.env) {
     const problems = [];
     if (!isBitrixSyncEnabled(env)) problems.push('master_switch_off');
     if (!profile) problems.push('profile_not_supported');
+    // HMR: its Deal "Required Service" option id is not verified in the repository, so without a configured one nothing is created, looked up or shared.
+    if (isMortalDealKey(serviceKey) && mortalRequiredServiceOption(env) === null) problems.push('required_service_unverified');
     if (problems.length) return inactive(serviceKey, 'configuration_invalid', problems);
   }
   return { serviceKey, active: true, reason: null, problems: [], profile };
@@ -98,6 +123,16 @@ function serviceCapabilityStatus(serviceKey, capability, env = process.env) {
   if (!service) return verdict('service_not_supported');
   if (capability === 'deal') return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
   if (!Object.prototype.hasOwnProperty.call(CAPABILITY_FLAG, capability)) return verdict('unknown_capability');
+  if (isMortalDealKey(serviceKey)) {
+    // HMR: sharing needs exactly what Deal creation needs (its own switch, the master switch, the verified Required Service option; no Commercial flag). Removing a
+    // shared file needs its own switch and the master switch; this capability check does NOT read the verified option. The option is still REQUIRED for a removal to
+    // happen: the worker verifies the Deal first (dealVerificationProblem -> serviceValueProblem), and without the configured Required Service option no HMR Deal can be
+    // verified ('required_service_unverified'), so the removal goes to a person and no file is touched. Fail closed: a file is removed only from a verified HMR Deal.
+    // With the HMR switch off nothing is shared or removed. HMR has no stage synchronization or quotation.
+    if (capability === 'documents_share') return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
+    if (capability === 'documents_revoke') return verdict(!isBitrixSyncEnabled(env) ? 'master_switch_off' : isMortalDealRequested(env) ? null : 'switched_off');
+    return verdict('capability_not_supported');
+  }
   if (serviceKey === PRIVATE_CHARTER_KEY) {
     const on = capability === 'quotation' ? isQuotationSyncActive(env) : isPrivateCharterDealWorkerActive(env);
     return verdict(on ? null : 'switched_off');
@@ -136,4 +171,11 @@ function reportCommercialDealConfiguration(env = process.env, log = console) {
   return reported;
 }
 
-module.exports = { DEAL_SERVICES, dealServiceFor, pipelineProfileFor, dealServiceStatus, serviceCapabilityStatus, inboundServiceKeys, reportCommercialDealConfiguration };
+// One "[ALERT]" line when the HMR switch is on but cannot be honoured (names and codes only, never a value). Never throws, never stops the process.
+function reportMortalDealConfiguration(env = process.env, log = console) {
+  const status = dealServiceStatus(MORTAL_SERVICE_KEY, env);
+  if (status.problems.length) log.error(`[ALERT] Bitrix24 Deal configuration: ${MORTAL_SERVICE_KEY} is disabled (${status.problems.join(', ')}); check ${MORTAL_DEAL_FLAG} and ${MORTAL_REQUIRED_SERVICE_VARIABLE}.`);
+  return status.problems.length ? [status] : [];
+}
+
+module.exports = { DEAL_SERVICES, OWN_PROFILE_SERVICES, dealServiceFor, pipelineProfileFor, dealServiceStatus, serviceCapabilityStatus, inboundServiceKeys, reportCommercialDealConfiguration, reportMortalDealConfiguration };

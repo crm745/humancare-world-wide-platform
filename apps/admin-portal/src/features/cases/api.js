@@ -33,3 +33,12 @@ export async function getCase(id, { signal } = {}) {
   const { data } = await http.get(`/admin/cases/${encodeURIComponent(id)}`, { signal });
   return data.case;
 }
+
+/**
+ * GET /admin/requests/:id/shares: every Bitrix Deal document share of the request's Case (Human Mortal Remains: asked by the request id the Case supplies).
+ * Resolves the list. The records carry ids, status and counters only: never a path, checksum or token.
+ */
+export async function listRequestShares(requestId, { signal } = {}) {
+  const { data } = await http.get(`/admin/requests/${encodeURIComponent(requestId)}/shares`, { signal });
+  return Array.isArray(data.shares) ? data.shares : [];
+}

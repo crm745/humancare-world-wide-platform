@@ -48,6 +48,7 @@ const { problem: numberingProblem } = require('./common/safety/case-reference').
 if (numberingProblem) console.error(`[ALERT] Case creation is refused until the Case reference numbering is fixed: ${numberingProblem}`);
 // A bad Commercial Deal switch only disables that service: alerted, never fatal.
 require('./modules/bitrix/deal-services').reportCommercialDealConfiguration();
+require('./modules/bitrix/deal-services').reportMortalDealConfiguration(); // HMR: same rule, its own switch
 
 // Without these settings every Admin sign-in and session refresh answers 500 (it fails closed). Only the Admin Portal is affected, so
 // this is alerted, never fatal: the patient and corporate API keeps running.

@@ -6,7 +6,7 @@
 // One document event = one attempt. An automatic retry or an Admin retry is a NEW event with a new key, so every event has its
 // own entity ("<shareId>:attach:<try>") and a failed attempt never blocks the next one or another document.
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
-const { isCommercialDealKey } = require('./bitrix-config');
+const { isCaseDocumentDealKey } = require('./bitrix-config');
 const base = require('./deal-outbox.store');
 
 const ATTACH_EVENT = 'bitrix.deal.document.attach';
@@ -22,20 +22,53 @@ const marks = (list) => list.map(() => '?').join(', ');
 
 // Which events may be offered. With no selection: APPROVED Private Charter requests only. A selection { privateCharter, shareKeys, revokeKeys } names the
 // services that are switched on now: attach events of the shareKeys, remove events of the revokeKeys (Commercial has no review step). null = nothing.
+// The parts of a selection: Private Charter (approved requests, either event type) and, per event type, the Case-document services switched on for it.
+function selectionParts(selection) {
+  const parts = [];
+  if (!selection || selection.privateCharter) parts.push({ privateCharter: true });
+  for (const [eventType, keys] of [[ATTACH_EVENT, selection && selection.shareKeys], [REMOVE_EVENT, selection && selection.revokeKeys]]) {
+    const wanted = (keys || []).filter(isCaseDocumentDealKey);
+    if (wanted.length) parts.push({ eventType, keys: wanted });
+  }
+  return parts;
+}
+
 function selectionSql(selection) {
   const parts = [];
   const params = [];
-  if (!selection || selection.privateCharter) {
-    parts.push("(sr.service_key = ? AND sr.review_status = 'approved')");
-    params.push(PRIVATE_CHARTER_KEY);
-  }
-  for (const [eventType, keys] of [[ATTACH_EVENT, selection && selection.shareKeys], [REMOVE_EVENT, selection && selection.revokeKeys]]) {
-    const wanted = (keys || []).filter(isCommercialDealKey);
-    if (!wanted.length) continue;
-    parts.push(`(o.event_type = ? AND sr.service_key IN (${marks(wanted)}))`);
-    params.push(eventType, ...wanted);
+  for (const part of selectionParts(selection)) {
+    if (part.privateCharter) {
+      parts.push("(sr.service_key = ? AND sr.review_status = 'approved')");
+      params.push(PRIVATE_CHARTER_KEY);
+    } else {
+      parts.push(`(o.event_type = ? AND sr.service_key IN (${marks(part.keys)}))`);
+      params.push(part.eventType, ...part.keys);
+    }
   }
   return parts.length ? { sql: parts.join(' OR '), params } : null;
+}
+
+// The same selections as a filter for the lease-recovery UPDATEs (which have no aliases): an event is recovered only if some selection of this pass would
+// offer its type and service (Private Charter: approved requests only). The service comes from the Case -> ServiceRequest, never from the payload.
+// `selections` is the list of selection values the pass searches with (undefined = the default, Private Charter). Not passed = no filter (as before the option
+// existed; the worker always passes it). An empty list, or one that offers nothing, recovers nothing.
+const CASES_OF_SERVICE = 'case_id IN (SELECT c.id FROM cases c JOIN service_requests sr ON sr.id = c.service_request_id WHERE ';
+function recoveryFilter(selections) {
+  if (selections === undefined) return undefined;
+  const parts = [];
+  const params = [];
+  for (const selection of Array.isArray(selections) ? selections : []) {
+    for (const part of selectionParts(selection)) {
+      if (part.privateCharter) {
+        parts.push(`(${CASES_OF_SERVICE}sr.service_key = ? AND sr.review_status = 'approved'))`);
+        params.push(PRIVATE_CHARTER_KEY);
+      } else {
+        parts.push(`(event_type = ? AND ${CASES_OF_SERVICE}sr.service_key IN (${marks(part.keys)})))`);
+        params.push(part.eventType, ...part.keys);
+      }
+    }
+  }
+  return parts.length ? { sql: ` AND (${parts.join(' OR ')})`, params } : null;
 }
 
 // Ids of due document events of one status (see selectionSql). With a scope ({ caseIds }) only those Cases'
@@ -66,11 +99,14 @@ async function findCandidateIds(db, status, limit, scope, selection) {
 
 // Expired leases of document events (same rules as deal-outbox.store.js): no call started -> back to pending (or failed after too
 // many claims); a call WAS started -> ambiguous (reconciled by reading the Deal, never repeated blindly).
-async function recoverExpiredLeases(db, { maxClaims, caseIds }) {
+// `selections` (see recoveryFilter) limits this to the events the pass actually serves; the expired events of anything else stay exactly as they are.
+async function recoverExpiredLeases(db, { maxClaims, caseIds, selections }) {
   const scope = base.normalizeCaseIds(caseIds);
+  const filter = recoveryFilter(selections);
+  if (filter === null) return { failed: 0, pending: 0, ambiguous: 0 };
   const where = `event_type IN (${marks(EVENT_TYPES)}) AND entity_type = ? AND status = 'processing' AND locked_until <= UTC_TIMESTAMP(3)`
-    + `${scope ? ` AND case_id IN (${marks(scope)})` : ''}`;
-  const params = [...EVENT_TYPES, ENTITY_TYPE, ...(scope || [])];
+    + `${scope ? ` AND case_id IN (${marks(scope)})` : ''}${filter ? filter.sql : ''}`;
+  const params = [...EVENT_TYPES, ENTITY_TYPE, ...(scope || []), ...(filter ? filter.params : [])];
   const failed = await db.$executeRawUnsafe(
     `UPDATE integration_outbox SET status = 'failed', last_error = 'lease_expired_repeatedly_before_any_external_call',
         locked_by = NULL, locked_until = NULL, updated_at = UTC_TIMESTAMP(3)
@@ -113,7 +149,7 @@ async function releaseFileLease(db, linkId, workerId) {
 
 module.exports = {
   ATTACH_EVENT, REMOVE_EVENT, EVENT_TYPES, ENTITY_TYPE, attachKey, removeKey, entityOf,
-  findCandidateIds, recoverExpiredLeases, loadEvent, acquireFileLease, releaseFileLease,
+  findCandidateIds, recoverExpiredLeases, recoveryFilter, loadEvent, acquireFileLease, releaseFileLease,
   // reused unchanged from the Deal-creation store
   claim: base.claim, markExternalCallStarted: base.markExternalCallStarted, writeResult: base.writeResult,
   MANUAL_REVIEW_PREFIX: base.MANUAL_REVIEW_PREFIX, normalizeCaseIds: base.normalizeCaseIds,

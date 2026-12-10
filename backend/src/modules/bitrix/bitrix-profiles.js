@@ -143,9 +143,47 @@ const ACTUAL_PROFILE = Object.freeze({
   services: Object.freeze(['privatecharter']),
 });
 
-const PROFILES = Object.freeze({ [PROFILE_TEST]: TEST_PROFILE, [PROFILE_ACTUAL]: ACTUAL_PROFILE });
+// ---- HMR profile: Human Mortal Remains, Category 16 ---------------------------------------------------------------------------
+// A THIRD, fixed profile that belongs to ONE service ("mortal"). It is NEVER selected by BITRIX_DEAL_PROFILE (resolveProfile below only knows test and
+// actual): deal-services.js hands it to the HMR service directly, so HMR does not depend on, or change, the profile Private Charter and Commercial run with.
+// Every id is the verified one supplied for the HMR pipeline. The Deal's "Required Service" option id is NOT here: it is unverified and comes from the
+// environment (bitrix-config.js mortalRequiredServiceOption), failing closed when absent.
+const PROFILE_HMR = 'hmr';
+const HMR_STAGES = Object.freeze({
+  'C16:NEW': Object.freeze({ label: 'Enquiry', workflow: true, rank: 0 }),
+  'C16:UC_HE6L52': Object.freeze({ label: 'Quoted', workflow: true, rank: 1 }),
+  'C16:PREPAYMENT_INVOIC': Object.freeze({ label: 'Confirmed', workflow: true, rank: 2 }),
+  'C16:FINAL_INVOICE': Object.freeze({ label: 'Activate', workflow: true, rank: 3 }),
+  'C16:UC_4S9GXU': Object.freeze({ label: 'Invoice', workflow: true, rank: 4 }),
+  'C16:WON': Object.freeze({ label: 'Case Completed', workflow: true, rank: 5 }),
+  'C16:APOLOGY': Object.freeze({ label: 'Junk', workflow: false }),
+  'C16:LOSE': Object.freeze({ label: 'Deal lost', workflow: false }),
+});
+const HMR_FIELD = Object.freeze({
+  DATE_OF_DEATH: 'UF_CRM_1796809189',
+  HMR_DETAILS: 'UF_CRM_1796809262',
+  SUPPORTING_DOCUMENTS: 'UF_CRM_1796809334', // file, MULTIPLE
+});
+const HMR_PROFILE = Object.freeze({
+  name: PROFILE_HMR,
+  categoryId: 16,
+  newStageId: 'C16:NEW',
+  documentsField: HMR_FIELD.SUPPORTING_DOCUMENTS,
+  documentsMultiple: true,
+  // The shared HumanCare Case Reference Deal field (a plain string); the Deal lookup, reconciliation and the document checks match on it exactly.
+  referenceField: ACTUAL_FIELD.CASE_REFERENCE,
+  closedStageIds: Object.freeze(['C16:WON', 'C16:LOSE', 'C16:APOLOGY']),
+  stageIds: Object.freeze(Object.keys(HMR_STAGES)),
+  workflowStageIds: Object.freeze(Object.keys(HMR_STAGES).filter((id) => HMR_STAGES[id].workflow)),
+  services: Object.freeze(['mortal']),
+});
 
-// The profile named by BITRIX_DEAL_PROFILE, or null. There is deliberately no default.
+// PROFILES is what BITRIX_DEAL_PROFILE may name (unchanged: test and actual). ALL_PROFILES also holds the profiles that belong to one service and are never selected
+// globally (HMR); it is what a stored stamp (an outbox event's payload.profile, a Deal link's profile) is read against.
+const PROFILES = Object.freeze({ [PROFILE_TEST]: TEST_PROFILE, [PROFILE_ACTUAL]: ACTUAL_PROFILE });
+const ALL_PROFILES = Object.freeze({ ...PROFILES, [PROFILE_HMR]: HMR_PROFILE });
+
+// The profile named by BITRIX_DEAL_PROFILE, or null. There is deliberately no default, and "hmr" is not accepted here (it is not in PROFILES).
 function resolveProfile(env = process.env) {
   const name = typeof env.BITRIX_DEAL_PROFILE === 'string' ? env.BITRIX_DEAL_PROFILE.trim() : '';
   return Object.prototype.hasOwnProperty.call(PROFILES, name) ? PROFILES[name] : null;
@@ -165,6 +203,7 @@ function profileForCategory(categoryId) {
   const text = String(categoryId);
   if (text === String(TEST_PROFILE.categoryId)) return TEST_PROFILE;
   if (text === String(ACTUAL_PROFILE.categoryId)) return ACTUAL_PROFILE;
+  if (text === String(HMR_PROFILE.categoryId)) return HMR_PROFILE;
   return null;
 }
 
@@ -181,7 +220,7 @@ function eventProfileProblem(payload, active) {
   if (!active) return 'profile_not_configured';
   const stamped = payload && typeof payload === 'object' && typeof payload.profile === 'string' ? payload.profile : null;
   const eventProfile = stamped === null ? PROFILE_TEST : stamped;
-  if (!Object.prototype.hasOwnProperty.call(PROFILES, eventProfile)) return 'event_profile_unknown';
+  if (!Object.prototype.hasOwnProperty.call(ALL_PROFILES, eventProfile)) return 'event_profile_unknown';
   return eventProfile === active.name ? null : 'event_profile_mismatch';
 }
 
@@ -211,10 +250,16 @@ function assertDisjoint() {
   const actualIds = [String(ACTUAL_PROFILE.categoryId), ACTUAL_PROFILE.newStageId, ACTUAL_PROFILE.documentsField, ...ACTUAL_PROFILE.stageIds, ...Object.values(ACTUAL_FIELD), ...Object.values(ACTUAL_QUOTATION_FIELD)];
   const shared = actualIds.filter((id) => testIds.has(id));
   if (shared.length) throw new Error(`Bitrix profiles share ids: ${shared.join(', ')}`);
+  // HMR shares only the Case Reference Deal field (a plain string) with the actual profile; nothing else with either other profile.
+  const hmrIds = [String(HMR_PROFILE.categoryId), HMR_PROFILE.newStageId, HMR_PROFILE.documentsField, ...HMR_PROFILE.stageIds, ...Object.values(HMR_FIELD)];
+  const others = new Set([...testIds, ...actualIds.filter((id) => id !== ACTUAL_FIELD.CASE_REFERENCE)]);
+  const hmrShared = hmrIds.filter((id) => others.has(id));
+  if (hmrShared.length) throw new Error(`The HMR profile shares ids: ${hmrShared.join(', ')}`);
 }
 assertDisjoint();
 
 module.exports = {
+  PROFILE_HMR, HMR_PROFILE, HMR_STAGES, HMR_FIELD, ALL_PROFILES,
   PROFILE_TEST, PROFILE_ACTUAL, PROFILES, TEST_PROFILE, ACTUAL_PROFILE, ACTUAL_STAGES, COMMERCIAL_STAGES, ACTUAL_FIELD, ACTUAL_QUOTATION_FIELD, quotationFieldsOf, quotationFieldsForProfile, ACTUAL_OPTIONS,
   ACTUAL_CRITICAL_LEVEL_MULTIPLE,
   lookupActualStage, ACTUAL_STAGE_LOST, commercialStageRank, commercialKeyRank, documentsConfig, referenceFieldOf, activeProfileName, resolveProfile, profileForCategory, stampProfile, eventProfileProblem, assertDisjoint,

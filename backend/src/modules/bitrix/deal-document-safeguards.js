@@ -16,15 +16,20 @@
 //
 // Corporate Cases have no service request, so nothing here ever allows them.
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
-const { isCommercialDealKey } = require('./bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, isCaseDocumentDealKey, mortalRequiredServiceOption } = require('./bitrix-config');
 const { FIELD, REQUIRED_SERVICE_PRIVATE_CHARTER } = require('./bitrix-deal');
 const { REQUIRED_SERVICE_OPTION } = require('./bitrix-deal-commercial');
-const { TEST_PROFILE, PROFILE_ACTUAL, profileForCategory } = require('./bitrix-profiles');
+const { TEST_PROFILE, PROFILE_ACTUAL, PROFILE_HMR, profileForCategory } = require('./bitrix-profiles');
 const { dealProblem } = require('./bitrix-profile-runtime');
 const { commercialDealEligibilityProblem } = require('./deal-outbox.store');
 const { e2eDealProblem } = require('./commercial-e2e-identity');
+const { mortalDealEligibilityProblem } = require('./hmr-deal');
 
 const MEDICAL_REPORT_TYPE = 'Medical Report';
+// Human Mortal Remains: every uploaded file is stored as this neutral type (requests.controller.js MORTAL_DOCUMENT_TYPE); it is the only one HMR may share.
+const SUPPORTING_DOCUMENT_TYPE = 'Supporting Document';
+// The one Case-document type a service may share (Commercial: a Medical Report; HMR: a Supporting Document), or null for a service with no Case-document sharing.
+const shareableDocumentType = (serviceKey) => (isMortalDealKey(serviceKey) ? SUPPORTING_DOCUMENT_TYPE : isCommercialDealKey(serviceKey) ? MEDICAL_REPORT_TYPE : null);
 
 // The one source of a share: { kind: 'request' | 'case', document } or null when the share names none or both.
 function shareSourceOf(share) {
@@ -40,13 +45,13 @@ function documentOwnershipProblem({ caseRecord, link, kind, document }) {
   if (!caseRecord || !request) return 'case_or_request_missing';
   if (caseRecord.serviceRequestId == null || caseRecord.serviceRequestId !== request.id) return 'case_request_mismatch';
   if (!link || link.caseId !== caseRecord.id) return 'deal_link_mismatch';
-  const commercial = isCommercialDealKey(request.serviceKey);
+  const commercial = isCaseDocumentDealKey(request.serviceKey); // Commercial and HMR share Case documents
   if (!commercial && request.serviceKey !== PRIVATE_CHARTER_KEY) return 'service_not_supported';
   if (!document) return 'document_missing';
   if (kind !== (commercial ? 'case' : 'request')) return 'document_source_mismatch';
   if (commercial) {
     if (document.caseId !== caseRecord.id) return 'document_case_mismatch';
-    if (document.type !== MEDICAL_REPORT_TYPE) return 'document_type_not_allowed';
+    if (document.type !== shareableDocumentType(request.serviceKey)) return 'document_type_not_allowed';
     if (caseRecord.referenceNumber !== request.referenceNumber) return 'case_reference_mismatch';
   } else if (document.serviceRequestId !== request.id) return 'document_request_mismatch';
   if (document.uploadedByUserId == null) return 'provenance_unverified';
@@ -60,6 +65,14 @@ const linkPipeline = (link) => (link.categoryId == null ? TEST_PROFILE : profile
 // What only SHARING needs on top of ownership (removing a file never depends on these). null or a short code.
 function shareEligibilityProblem({ caseRecord, link, document }) {
   const request = caseRecord.serviceRequest;
+  if (isMortalDealKey(request.serviceKey)) {
+    // HMR: its own rule (no review status, no Commercial test-record or identity rule), on its own Category 16 profile only.
+    const mortalProblem = mortalDealEligibilityProblem(caseRecord, request);
+    if (mortalProblem) return mortalProblem;
+    const hmr = linkPipeline(link);
+    if (!hmr || hmr.name !== PROFILE_HMR || link.profile !== PROFILE_HMR) return 'deal_link_not_hmr';
+    return document.scanStatus !== 'clean' || !document.sha256 ? 'document_not_clean' : null;
+  }
   if (!isCommercialDealKey(request.serviceKey)) return request.bitrixLeadId != null ? 'request_has_lead' : null;
   const problem = commercialDealEligibilityProblem(caseRecord, request); // closed Case or request, test record excluded from Bitrix, Lead
   if (problem) return problem;
@@ -78,18 +91,27 @@ function dealVerificationProblem({ caseRecord, link, deal, env = process.env }) 
   const pipeline = linkPipeline(link);
   if (!pipeline) return 'category_unknown';
   if (commercial && pipeline.name !== PROFILE_ACTUAL) return 'category_mismatch';
+  if (isMortalDealKey(serviceKey) && pipeline.name !== PROFILE_HMR) return 'category_mismatch'; // an HMR Deal is in Category 16 and nowhere else
+  if (!isMortalDealKey(serviceKey) && pipeline.name === PROFILE_HMR) return 'category_mismatch'; // and no other service's Deal may be in it
   if (link.profile != null && link.profile !== pipeline.name) return 'link_profile_mismatch';
   const problem = dealProblem(pipeline, deal, link.bitrixDealId, caseRecord.referenceNumber); // Deal ID, category, exact Case reference
   if (problem) return problem;
   // A guarded Commercial E2E record also needs the exact run identity on the Deal (commercial-e2e-identity.js).
-  return serviceValueProblem(serviceKey, deal)
+  return serviceValueProblem(serviceKey, deal, env)
     || e2eDealProblem({ request: caseRecord.serviceRequest, reference: caseRecord.referenceNumber, dealId: link.bitrixDealId, deal, env });
 }
 
 // Does the Deal's "Required Service" fit this service (and travel type)? null or a short code.
-function serviceValueProblem(serviceKey, deal) {
+function serviceValueProblem(serviceKey, deal, env = process.env) {
   const commercial = isCommercialDealKey(serviceKey);
   const values = serviceValues(deal);
+  if (isMortalDealKey(serviceKey)) {
+    // HMR: exactly its own verified option, and nothing else. Unverified (not configured) means no Deal can be verified, so nothing is attached AND nothing is removed
+    // (a removal also verifies the Deal first; it is held for a person with this code). Revocation therefore depends on the configured Required Service option.
+    const option = mortalRequiredServiceOption(env);
+    if (option === null) return 'required_service_unverified';
+    return values.length === 1 && values[0] === String(option) ? null : 'service_value_mismatch';
+  }
   const commercialValues = Object.values(REQUIRED_SERVICE_OPTION).map(String);
   const privateCharter = String(REQUIRED_SERVICE_PRIVATE_CHARTER);
   if (commercial) {
@@ -100,4 +122,4 @@ function serviceValueProblem(serviceKey, deal) {
   return values.every((value) => value === privateCharter) ? null : 'service_value_mismatch';
 }
 
-module.exports = { shareSourceOf, documentOwnershipProblem, shareEligibilityProblem, dealVerificationProblem, serviceValueProblem, linkPipeline, MEDICAL_REPORT_TYPE };
+module.exports = { shareSourceOf, documentOwnershipProblem, shareEligibilityProblem, dealVerificationProblem, serviceValueProblem, linkPipeline, MEDICAL_REPORT_TYPE, SUPPORTING_DOCUMENT_TYPE, shareableDocumentType };

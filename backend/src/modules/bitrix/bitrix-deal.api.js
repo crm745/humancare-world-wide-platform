@@ -11,7 +11,7 @@
 // Nothing here logs or returns the webhook URL, a token, a phone number or patient data: errors carry a short
 // code and, for Bitrix API errors, Bitrix's own error code and a sanitised, truncated description.
 const crypto = require('crypto');
-const { isPrivateCharterDealEnabled, bitrixHostProblem, isCommercialDealKey } = require('./bitrix-config');
+const { isPrivateCharterDealEnabled, bitrixHostProblem, isCaseDocumentDealKey } = require('./bitrix-config');
 const { DEAL, FIELD, DOCUMENTS_FIELD } = require('./bitrix-deal');
 const { gatewayFor, BLOCKING_BITRIX_CODES } = require('./queue/dispatcher');
 const { serviceCapabilityStatus } = require('./deal-services');
@@ -259,7 +259,7 @@ async function getDealFiles(dealId, options) {
   const item = data.result && typeof data.result === 'object' && !Array.isArray(data.result) ? data.result.item : null;
   if (!item || typeof item !== 'object' || Array.isArray(item)) return { status: 'uncertain', reason: 'unexpected_shape' };
   if (String(item.id) !== String(dealId)) return { status: 'uncertain', reason: 'wrong_deal' };
-  const commercial = isCommercialDealKey(options && options.serviceKey);
+  const commercial = isCaseDocumentDealKey(options && options.serviceKey); // Commercial and HMR: the strict reading of the Deal's file field
   // Commercial: a field that is missing from the answer is NOT "no files" (it may be a wrong field name or a permission problem), and an update built on it would delete
   // every file on the Deal. Verified read-only against the portal: crm.item.get returns the key for both Documents fields, as [] when they are empty.
   if (commercial && !Object.prototype.hasOwnProperty.call(item, documents.field)) return { status: 'uncertain', reason: 'field_not_in_answer' };

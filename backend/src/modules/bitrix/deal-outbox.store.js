@@ -11,7 +11,7 @@
 // event and must write nothing else.
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, dealRecoveryIdempotencyKey } = require('./deal-outbox');
-const { isCommercialDealKey } = require('./bitrix-config');
+const { isCommercialDealKey, isMortalDealKey } = require('./bitrix-config');
 const { TEST_MARKER } = require('../../common/safety/test-data-marker');
 const { activationCutoffFor, cutoffConfig } = require('./commercial-activation-cutoff');
 
@@ -234,9 +234,45 @@ async function findLiveTargetCandidateIds(db, status, limit, profile, serviceKey
   return rows.map((row) => Number(row.id));
 }
 
+// Human Mortal Remains candidates. No review_status rule (HMR has no request review) and no run-binding rule. Like Commercial: a closed Case or request is offered only for an
+// 'ambiguous' event (a lookup of a Deal that may exist, never a creation), a synthetic orchestrator identity is never offered, and unless `productionData` a creation is offered
+// only for an E2E-TEST record (the portal is shared; the worker checks the marker again before the call). An optional scope narrows the pass to exact Case and event ids.
+async function findMortalCandidateIds(db, status, limit, scope, profile, productionData) {
+  const caseIds = normalizeCaseIds(scope && scope.caseIds);
+  const eventIds = normalizeEventIds(scope && scope.eventIds, caseIds);
+  const sql = `
+    SELECT o.id AS id
+    FROM integration_outbox o
+    JOIN cases c ON c.id = o.case_id
+    JOIN service_requests sr ON sr.id = c.service_request_id
+    WHERE o.event_type = ?
+      AND o.entity_type = ?
+      AND o.status = ?
+      AND o.next_attempt_at <= UTC_TIMESTAMP(3)
+      AND (o.locked_until IS NULL OR o.locked_until <= UTC_TIMESTAMP(3))
+      AND sr.service_key = ?
+      AND (o.status = 'ambiguous' OR (c.status NOT IN ('completed', 'cancelled') AND sr.status NOT IN ('completed', 'cancelled')))
+      AND sr.bitrix_lead_id IS NULL
+      AND (o.last_error IS NULL OR o.last_error NOT LIKE ?)
+      AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(o.payload, '$.profile')), 'test') = ?
+      AND UPPER(TRIM(sr.patient_name)) NOT LIKE ?
+      AND (o.status = 'ambiguous' OR ? = 1 OR sr.patient_name LIKE ?)
+      ${caseIds ? `AND o.case_id IN (${marks(caseIds)})` : ''}
+      ${eventIds ? `AND o.id IN (${marks(eventIds)})` : ''}
+    ORDER BY o.id
+    LIMIT ?`;
+  const rows = await db.$queryRawUnsafe(
+    sql,
+    DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, status, 'mortal', `${MANUAL_REVIEW_PREFIX}%`, profile, `${SYNTHETIC_IDENTITY_PREFIX}%`, productionData ? 1 : 0, `${TEST_MARKER}%`,
+    ...(caseIds || []), ...(eventIds || []), limit,
+  );
+  return rows.map((row) => Number(row.id));
+}
+
 // `serviceKey` names the ONE Deal service whose events are wanted (default Private Charter). A key with no Deal service gets nothing.
 // `productionData` and `runName` matter to Commercial only; they default to false and null (marker required, and no run: nothing is offered).
 async function findCandidateIds(db, status, limit, scope, profile = null, serviceKey = PRIVATE_CHARTER_KEY, productionData = false, runName = null, targets = [], env = process.env) {
+  if (isMortalDealKey(serviceKey)) return findMortalCandidateIds(db, status, limit, scope, profile, productionData);
   if (serviceKey !== PRIVATE_CHARTER_KEY) {
     if (!isCommercialDealKey(serviceKey)) return [];
     if (scope) return findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName, env);
@@ -381,9 +417,22 @@ async function writeResult(db, claimed, { status, lastError = null, delaySeconds
 //   (b) an external call WAS started      -> 'ambiguous' (outcome unknown; reconciliation, never a re-send).
 // 'failed' events are never touched.
 // With `caseIds` (a scope) the same three statements touch only the events of those Cases.
-async function recoverExpiredLeasesScoped(db, maxClaims, caseIds, eventIds = null) {
-  const where = `event_type = ? AND status = 'processing' AND locked_until <= UTC_TIMESTAMP(3) AND case_id IN (${marks(caseIds)})${eventIds ? ` AND id IN (${marks(eventIds)})` : ''}`;
-  const scopeParams = [...caseIds, ...(eventIds || [])];
+// With `services` (what the pass actually serves: [{ serviceKey, profileName }]) they touch only events of those services: the service comes from the event's
+// Case -> ServiceRequest (never from the payload) and the profile from the payload, exactly like the candidate queries. An event of a service that is switched off
+// for this pass stays exactly as it is. An empty list recovers nothing. Without `services` every service is recovered (the behaviour before the option existed;
+// both workers always pass it).
+function serviceRecoveryFilter(services) {
+  if (services === undefined) return undefined;
+  const served = (Array.isArray(services) ? services : []).filter((s) => s && typeof s.serviceKey === 'string' && s.serviceKey !== '' && typeof s.profileName === 'string' && s.profileName !== '');
+  if (!served.length) return null;
+  const one = "(case_id IN (SELECT c.id FROM cases c JOIN service_requests sr ON sr.id = c.service_request_id WHERE sr.service_key = ?) AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(payload, '$.profile')), 'test') = ?)";
+  return { sql: ` AND (${served.map(() => one).join(' OR ')})`, params: served.flatMap((s) => [s.serviceKey, s.profileName]) };
+}
+
+async function recoverExpiredLeasesFiltered(db, maxClaims, caseIds, eventIds, filter) {
+  const where = `event_type = ? AND status = 'processing' AND locked_until <= UTC_TIMESTAMP(3)`
+    + `${caseIds ? ` AND case_id IN (${marks(caseIds)})` : ''}${eventIds ? ` AND id IN (${marks(eventIds)})` : ''}${filter ? filter.sql : ''}`;
+  const scopeParams = [...(caseIds || []), ...(eventIds || []), ...(filter ? filter.params : [])];
   const failed = await db.$executeRawUnsafe(
     `UPDATE integration_outbox SET status = 'failed', last_error = 'lease_expired_repeatedly_before_any_external_call',
         locked_by = NULL, locked_until = NULL, updated_at = UTC_TIMESTAMP(3)
@@ -398,9 +447,12 @@ async function recoverExpiredLeasesScoped(db, maxClaims, caseIds, eventIds = nul
   return { failed: Number(failed), pending: Number(pending), ambiguous: Number(ambiguous) };
 }
 
-async function recoverExpiredLeases(db, { maxClaims, caseIds, eventIds }) {
+async function recoverExpiredLeases(db, { maxClaims, caseIds, eventIds, services }) {
   const scoped = normalizeCaseIds(caseIds);
-  if (scoped) return recoverExpiredLeasesScoped(db, maxClaims, scoped, normalizeEventIds(eventIds, scoped));
+  const eventScope = scoped ? normalizeEventIds(eventIds, scoped) : null;
+  const filter = serviceRecoveryFilter(services);
+  if (filter === null) return { failed: 0, pending: 0, ambiguous: 0 }; // no service is served this pass: nothing is recovered
+  if (scoped || filter) return recoverExpiredLeasesFiltered(db, maxClaims, scoped, eventScope, filter);
   const failed = await db.$executeRaw`
     UPDATE integration_outbox
     SET status = 'failed', last_error = 'lease_expired_repeatedly_before_any_external_call',

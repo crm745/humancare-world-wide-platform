@@ -1,0 +1,98 @@
+// Human Mortal Remains (HMR) Bitrix24 Deal: the mapping of a Case and its request into the fields of a Deal in Category 16, and the pure eligibility rule.
+// Pure: no network, no database. Private Charter's and Commercial's mappers are neither used nor changed.
+//
+// What is sent, and only this:
+//   TITLE, CATEGORY_ID (16), STAGE_ID (C16:NEW)     the profile's own pipeline (bitrix-profiles.js HMR_PROFILE)
+//   Case reference field                             the exact Case reference (the shared "HumanCare Case Reference" Deal field)
+//   Required Service (UF_CRM_6A2FB92FE1881, list)    the HMR option, read from BITRIX_MORTAL_REMAINS_REQUIRED_SERVICE_OPTION_ID. It is UNVERIFIED in this repository, so
+//                                                    without it nothing is built (required_service_unverified): never guessed, never defaulted.
+//   Date of Death   (UF_CRM_1796809189)              the stored date of death, as YYYY-MM-DD
+//   HMR Details     (UF_CRM_1796809262)              labelled lines: the deceased's name, age, gender, relationship, place of death, transfer scope, transport mode, current
+//                                                    location, destination, country, contact number, preferred date, urgency and the user's own details
+// The Supporting Documents field (UF_CRM_1796809334) is NEVER written here: files are attached later by the document sharing, one explicit Admin authorization each.
+// Medical History is never used for HMR. No other existing Deal field is reused: the Private Charter / Commercial fields are labelled for a patient and their enum
+// options belong to those pipelines, so HMR's descriptive data travels in HMR Details until a person confirms a compatible field.
+// Missing optional values are left out (Bitrix reads an explicit null as "clear"). A value that cannot be mapped throws DealMappingError, before any call.
+const { DealMappingError, FIELD } = require('./bitrix-deal');
+const { HMR_PROFILE, HMR_FIELD, ACTUAL_FIELD, PROFILE_HMR } = require('./bitrix-profiles');
+const { mortalRequiredServiceOption, isMortalDealKey } = require('./bitrix-config');
+const { SCOPES, MODES, userDetailsOf } = require('../requests/mortal-remains.validation');
+
+const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+const text = (value) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined);
+const CLOSED_STATUSES = Object.freeze(['completed', 'cancelled']);
+const SYNTHETIC_IDENTITY_PREFIX = 'ZZ-SYNTHETIC';
+
+function dateOnly(value, code, label) {
+  if (value == null || value === '') return undefined;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) throw new DealMappingError(code, `${label} is not a valid date.`);
+  return date.toISOString().slice(0, 10);
+}
+
+const URGENCY_LABEL = Object.freeze({ critical: 'Critical', urgent: 'Urgent', routine: 'Routine' });
+
+// The "HMR Details" text. Labelled lines, in a fixed order; a value that is not there leaves its line out.
+function hmrDetailsText(caseRecord, request, dateOfDeath) {
+  const lines = [
+    ['Deceased Name', text(request.patientName) ?? text(caseRecord.patientName)],
+    ['Age', request.patientAge != null ? String(request.patientAge) : undefined],
+    ['Gender', text(request.patientGender)],
+    ['Relationship to Deceased', text(request.deceasedRelation)],
+    ['Place of Death', text(request.placeOfDeath)],
+    ['Date of Death', dateOfDeath],
+    ['Transfer Scope', SCOPES[request.transferScope]],
+    ['Transport Mode', MODES[request.transportMode]],
+    ['Current Location', text(request.origin)],
+    ['Destination', text(request.destination)],
+    ['Country', text(request.country)],
+    ['Contact Number', text(request.patientContact)],
+    ['Preferred Date', dateOnly(request.preferredDate, 'date_invalid', 'Preferred date')],
+    ['Urgency', URGENCY_LABEL[request.urgency]],
+    ['Additional Details', text(userDetailsOf(request.description))],
+  ];
+  return lines.filter(([, value]) => value !== undefined).map(([label, value]) => `${label}: ${value}`).join('\n');
+}
+
+// `config.requiredServiceOption` (a whole number) and `config.env` are test hooks; production reads the environment.
+function buildHmrDealFields(caseRecord, request, config = {}) {
+  if (!caseRecord || !request) throw new DealMappingError('missing_input', 'A Case and its request are required.');
+  if (!isMortalDealKey(request.serviceKey)) throw new DealMappingError('service_not_mapped', 'Only Human Mortal Remains requests are mapped here.');
+  const reference = caseRecord.referenceNumber;
+  if (typeof reference !== 'string' || reference === '' || reference !== reference.trim()) {
+    throw new DealMappingError('reference_invalid', 'The Case reference is missing or has surrounding whitespace.');
+  }
+  const option = config && config.requiredServiceOption !== undefined ? config.requiredServiceOption : mortalRequiredServiceOption((config && config.env) || process.env);
+  if (!Number.isInteger(option) || option < 1) throw new DealMappingError('required_service_unverified', 'The HMR Required Service option id has not been verified.');
+  if (!text(request.patientName) && !text(caseRecord.patientName)) throw new DealMappingError('deceased_name_missing', 'The deceased person\'s name is missing.');
+  if (!own(SCOPES, request.transferScope)) throw new DealMappingError('transfer_scope_invalid', 'Transfer scope is not supported.');
+  if (!own(MODES, request.transportMode)) throw new DealMappingError('transport_mode_invalid', 'Transport mode is not supported.');
+  if (request.dateOfDeath == null) throw new DealMappingError('date_of_death_missing', 'Date of death is missing.');
+  const dateOfDeath = dateOnly(request.dateOfDeath, 'date_of_death_invalid', 'Date of death');
+
+  const fields = {
+    TITLE: reference,
+    CATEGORY_ID: HMR_PROFILE.categoryId,
+    STAGE_ID: HMR_PROFILE.newStageId,
+    [ACTUAL_FIELD.CASE_REFERENCE]: reference,
+    [FIELD.REQUIRED_SERVICE]: [option], // a multiple list, like the other services' Required Service
+    [HMR_FIELD.DATE_OF_DEATH]: dateOfDeath,
+    [HMR_FIELD.HMR_DETAILS]: hmrDetailsText(caseRecord, request, dateOfDeath),
+  };
+  return Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+}
+
+// Why an HMR Deal event must not be CREATED or looked up, as a short code, or null. `allowClosed` is for work that cannot create a Deal (looking up an ambiguous
+// creation): a closed Case or request is then no reason. There is NO review-status rule (HMR has no request review) and NO run-binding rule.
+function mortalDealEligibilityProblem(caseRecord, request, { allowClosed = false } = {}) {
+  if (!caseRecord || !request) return 'case_or_request_missing';
+  if (caseRecord.serviceRequestId == null || caseRecord.serviceRequestId !== request.id) return 'not_a_request_case';
+  if (!isMortalDealKey(request.serviceKey)) return 'not_mortal';
+  if (request.bitrixLeadId != null) return 'has_bitrix_lead';
+  if (!allowClosed && CLOSED_STATUSES.includes(caseRecord.status)) return 'case_closed';
+  if (!allowClosed && CLOSED_STATUSES.includes(request.status)) return 'request_closed';
+  if (String(request.patientName || '').toUpperCase().startsWith(SYNTHETIC_IDENTITY_PREFIX)) return 'test_record';
+  return null;
+}
+
+module.exports = { buildHmrDealFields, mortalDealEligibilityProblem, hmrDetailsText, PROFILE_HMR };

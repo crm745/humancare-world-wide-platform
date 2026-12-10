@@ -15,9 +15,9 @@ const { ACTION, REASON_MIN, REASON_MAX } = require('../request-review/request-re
 const { detectFileType, SHAREABLE_TYPES } = require('../documents/file-type');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { keyFromStoredReference } = require('../../storage/keys');
-const { isCommercialDealKey } = require('./bitrix-config');
+const { isCaseDocumentDealKey, isMortalDealKey } = require('./bitrix-config');
 const { serviceCapabilityStatus } = require('./deal-services');
-const { documentOwnershipProblem, shareEligibilityProblem, MEDICAL_REPORT_TYPE } = require('./deal-document-safeguards');
+const { documentOwnershipProblem, shareEligibilityProblem, shareableDocumentType } = require('./deal-document-safeguards');
 const { testMarkerProblem } = require('../../common/safety/test-data-marker');
 const store = require('./deal-document.store');
 
@@ -36,13 +36,13 @@ const numericId = (value, label) => {
   return id;
 };
 
-// The request under its row lock, with its Case and Deal link. Private Charter must be approved; Commercial Stretcher / Wheelchair has no review step.
+// The request under its row lock, with its Case and Deal link. Private Charter must be approved; Commercial Stretcher / Wheelchair and Human Mortal Remains have no review step.
 // Anything else is "not found" (Corporate Cases have no request at all).
 async function lockShareableRequest(tx, requestId) {
   await tx.$queryRaw`SELECT id FROM service_requests WHERE id = ${requestId} FOR UPDATE`;
   const request = await tx.serviceRequest.findUnique({ where: { id: requestId } });
   if (!request) throw httpError(404, 'Request not found');
-  if (!isCommercialDealKey(request.serviceKey)) {
+  if (!isCaseDocumentDealKey(request.serviceKey)) {
     if (request.reviewStatus == null || request.serviceKey !== PRIVATE_CHARTER_KEY) throw httpError(404, 'Request not found');
     if (request.reviewStatus !== 'approved') throw httpError(409, 'Documents can be shared only after the request is approved.', 'request_not_approved');
   }
@@ -104,20 +104,27 @@ async function readShareableFile(readFile, source) {
   return { detectedType, byteCount: buffer.length };
 }
 
-// Commercial Stretcher / Wheelchair: the source is a "Medical Report" of THIS Case (a `documents` row). There is no document review: a clean scan is
+// Commercial Stretcher / Wheelchair (a "Medical Report") and Human Mortal Remains (a "Supporting Document"): the source is a document of THIS Case (a `documents` row). There is no document review: a clean scan is
 // required. New sharing needs the Commercial documents switch; an existing share is returned as it is, and the automation never re-shares a revoked one.
 async function authorizeCaseDocument(tx, { request, caseRecord, link, documentId, adminId, readFile, auto, env }) {
+  // Human Mortal Remains documents are shared only by an explicit Admin authorization, one document at a time. Refused before anything is read or written, even if an
+  // automatic sharing is ever pointed at HMR by mistake.
+  if (auto && isMortalDealKey(request.serviceKey)) throw httpError(409, 'Human Mortal Remains documents are never shared automatically.', 'automation_not_allowed');
   const document = await tx.document.findFirst({ where: { id: documentId, caseId: caseRecord.id } });
   if (!document) throw httpError(404, 'Document not found');
   const last = await tx.bitrixDealDocument.findFirst({ where: { dealLinkId: link.id, sourceCaseDocumentId: document.id }, orderBy: { generation: 'desc' } });
   if (last && last.status !== 'revoked') return { share: last, alreadyAuthorized: true };
   if (auto && last) return { share: last, alreadyAuthorized: true, revoked: true };
 
-  if (!serviceCapabilityStatus(request.serviceKey, 'documents_share', env).allowed) throw httpError(409, 'Commercial document sharing is switched off.', 'sharing_disabled');
-  if (document.type !== MEDICAL_REPORT_TYPE) throw httpError(409, 'Only a medical report can be shared.', 'document_type_not_allowed');
+  const mortal = isMortalDealKey(request.serviceKey);
+  if (!serviceCapabilityStatus(request.serviceKey, 'documents_share', env).allowed) throw httpError(409, mortal ? 'Human Mortal Remains document sharing is switched off.' : 'Commercial document sharing is switched off.', 'sharing_disabled');
+  if (document.type !== shareableDocumentType(request.serviceKey)) throw httpError(409, mortal ? 'Only a supporting document can be shared.' : 'Only a medical report can be shared.', 'document_type_not_allowed');
   if (document.scanStatus !== 'clean' || !document.sha256) throw httpError(409, 'Only a document whose virus scan is clean can be shared.', 'document_not_clean');
   assertShareable({ caseRecord, request, link, kind: 'case', document, env });
-  const duplicate = await shareOfSameContent(tx, { link, sha256: document.sha256, auto });
+  // Commercial returns the share of the same CONTENT, whichever document brought it. HMR never does: a share belongs to ITS OWN source document (the Admin authorized
+  // that document, and revoke / audit / the portal all follow sourceCaseDocumentId), so a second document with identical bytes gets its own share. The worker still
+  // uploads the content once: it ends the later share as duplicate_content_on_deal when the same content is already attached to the Deal.
+  const duplicate = mortal ? null : await shareOfSameContent(tx, { link, sha256: document.sha256, auto });
   if (duplicate) return duplicate;
 
   const stored = { storageKey: keyFromStoredReference(document.fileUrl), sizeBytes: document.fileSizeBytes, sha256: document.sha256 };
@@ -147,7 +154,7 @@ async function authorizeShare({ requestId, documentId, adminId, readFile = readV
   const did = numericId(documentId, 'The document');
   return prisma.$transaction(async (tx) => {
     const { request, caseRecord, link } = await lockShareableRequest(tx, rid);
-    if (isCommercialDealKey(request.serviceKey)) return authorizeCaseDocument(tx, { request, caseRecord, link, documentId: did, adminId, readFile, auto, env });
+    if (isCaseDocumentDealKey(request.serviceKey)) return authorizeCaseDocument(tx, { request, caseRecord, link, documentId: did, adminId, readFile, auto, env });
     const document = await tx.requestDocument.findFirst({ where: { id: did, serviceRequestId: request.id } });
     if (!document) throw httpError(404, 'Document not found');
     if (document.scanStatus !== 'clean') throw httpError(409, 'Only a document whose virus scan is clean can be shared.', 'document_not_clean');

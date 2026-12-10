@@ -10,14 +10,16 @@
 const { prisma } = require('../../db/prisma');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { keyFromStoredReference } = require('../../storage/keys');
-const { isCommercialDealKey } = require('../bitrix/bitrix-config');
+const { isCommercialDealKey, isMortalDealKey } = require('../bitrix/bitrix-config');
+const { SUPPORTING_DOCUMENT_TYPE } = require('../bitrix/deal-document-safeguards');
 const { isScanClean } = require('../documents/document-scan');
 const { findWorkflowSource, readVerifiedFile, httpError } = require('../request-review/request-review.files');
 
 const ID = /^[1-9]\d{0,9}$/;
 const REQUEST_SELECT = { serviceKey: true, equipOxygen: true, equipOxygenLpm: true };
 
-const isEligible = (caseRecord, request) => !!caseRecord && caseRecord.corporateId == null && !!request && isCommercialDealKey(request.serviceKey);
+// Commercial Stretcher / Wheelchair and Human Mortal Remains ("mortal"): the Case holds the patient's uploads and no request review applies.
+const isEligible = (caseRecord, request) => !!caseRecord && caseRecord.corporateId == null && !!request && (isCommercialDealKey(request.serviceKey) || isMortalDealKey(request.serviceKey));
 
 // Why this stored row may not be opened here, or null. The same rules decide the `downloadable` flag and the download itself.
 async function documentProblem(document) {
@@ -36,6 +38,19 @@ async function adminCaseView(caseRecord) {
   const rows = await prisma.document.findMany({ where: { caseId: caseRecord.id }, select: { id: true, fileUrl: true, sha256: true, scanStatus: true } });
   const downloadable = new Set();
   for (const row of rows) if (!(await documentProblem(row))) downloadable.add(row.id);
+  if (isMortalDealKey(request.serviceKey)) {
+    // HMR: EVERY document of the Case is listed, with what the Admin portal needs to show it and to authorize it for the Bitrix Deal (POST /admin/requests/:id/documents/:docId/share,
+    // with the request id below). Only the safe fields: never a stored path, a checksum or a token. `shareable` means it is the HMR type and passed its scan; the share itself still
+    // re-checks the checksum and the file's real content.
+    return {
+      ...caseRecord,
+      mortalSource: { serviceKey: request.serviceKey, requestId: caseRecord.serviceRequest.id },
+      documents: (caseRecord.documents || []).map((d) => ({
+        id: d.id, caseId: d.caseId, type: d.type, name: d.name, fileSizeBytes: d.fileSizeBytes, uploadedAt: d.uploadedAt,
+        downloadable: downloadable.has(d.id), shareable: downloadable.has(d.id) && d.type === SUPPORTING_DOCUMENT_TYPE,
+      })),
+    };
+  }
   return {
     ...caseRecord,
     commercialSource: { serviceKey: request.serviceKey, equipOxygen: request.equipOxygen ?? null, equipOxygenLpm: request.equipOxygenLpm ?? null },

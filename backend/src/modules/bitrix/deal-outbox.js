@@ -16,8 +16,9 @@
 // ServiceRequest that is in the review workflow (reviewStatus not NULL, so the historical NULL requests are
 // never enqueued) and that has no Bitrix Lead. Corporate Cases (serviceRequestId NULL) are always refused.
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
-const { stampProfile, activeProfileName, PROFILE_ACTUAL } = require('./bitrix-profiles');
+const { stampProfile, activeProfileName, PROFILE_ACTUAL, PROFILE_HMR } = require('./bitrix-profiles');
 const { isCommercialDealKey } = require('./bitrix-config');
+const { mortalDealEligibilityProblem } = require('./hmr-deal');
 
 // The link's profile stamp: the profile configured now, or nothing (a link with no stamp reads as the test pipeline, never the actual one).
 const profileStamp = (env) => { const name = activeProfileName(env); return name ? { profile: name } : {}; };
@@ -101,6 +102,39 @@ async function enqueueCommercialDealCreation(tx, caseRecord, request) {
   return { link, event };
 }
 
+// Human Mortal Remains. No review step, no Private Charter rule: this runs in the transaction that saves the request and its Case, and only when the HMR Deal service
+// is active (requests.service.js decides; the Lead is then not made). IDEMPOTENT: it writes only what is MISSING (the link, unique per Case, and the event, with its
+// permanent per-Case key), so a repeated call, or a Case that already has them, gets nothing new and never a second Deal. Both records are ALWAYS stamped "hmr", the
+// only pipeline this service is mapped for, never the configured BITRIX_DEAL_PROFILE.
+async function ensureMortalDealCreation(tx, caseRecord, request) {
+  const problem = mortalDealEligibilityProblem(caseRecord, request);
+  if (problem) throw new Error(`Bitrix Deal creation not recorded: ${problem}.`);
+  let link = await tx.bitrixDealLink.findUnique({ where: { caseId: caseRecord.id } });
+  let linkCreated = false;
+  if (!link) {
+    link = await tx.bitrixDealLink.create({ data: { caseId: caseRecord.id, syncStatus: 'pending', profile: PROFILE_HMR } });
+    linkCreated = true;
+  }
+  let event = await tx.integrationOutbox.findUnique({ where: { idempotencyKey: dealCreateIdempotencyKey(caseRecord.id) } });
+  let eventCreated = false;
+  if (!event && !link.bitrixDealId) {
+    event = await tx.integrationOutbox.create({
+      data: {
+        eventType: DEAL_CREATE_EVENT,
+        entityType: DEAL_ENTITY_TYPE,
+        entityId: String(caseRecord.id),
+        caseId: caseRecord.id,
+        idempotencyKey: dealCreateIdempotencyKey(caseRecord.id),
+        payload: { caseId: caseRecord.id, serviceRequestId: request.id, profile: PROFILE_HMR },
+        status: 'pending',
+        nextAttemptAt: new Date(),
+      },
+    });
+    eventCreated = true;
+  }
+  return { link, event, linkCreated, eventCreated };
+}
+
 // Idempotent version used by the Admin approval, inside the approval's transaction. It writes only what is MISSING:
 // the Deal link (unique per Case) and the "bitrix.deal.create" event (unique key per Case). A Case that already has
 // its link and event (an older one, or a repeated call) gets nothing new, and a Case whose link already holds a Deal
@@ -134,4 +168,4 @@ async function ensureDealCreation(tx, caseRecord, request, env = process.env) {
   return { link, event, linkCreated, eventCreated };
 }
 
-module.exports = { enqueueDealCreation, enqueueCommercialDealCreation, ensureDealCreation, assertDealCreationAllowed, assertDealEligible, dealCreateIdempotencyKey, dealRecoveryIdempotencyKey, DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE };
+module.exports = { enqueueDealCreation, enqueueCommercialDealCreation, ensureMortalDealCreation, ensureDealCreation, assertDealCreationAllowed, assertDealEligible, dealCreateIdempotencyKey, dealRecoveryIdempotencyKey, DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE };

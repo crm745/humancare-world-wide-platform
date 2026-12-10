@@ -54,9 +54,26 @@ const COMMERCIAL_CAPABILITY_FLAGS = Object.freeze({
   quotation: 'BITRIX_COMMERCIAL_QUOTATION_ENABLED',
 });
 
+// Human Mortal Remains (HMR) Deal integration (Category 16). Its OWN switch, OFF unless it says exactly BITRIX_MORTAL_REMAINS_DEAL_ENABLED=true, and it needs the
+// master switch too. A bad value disables only HMR and never stops a process (like Commercial). Its Deal "Required Service" option id has NOT been verified in this
+// repository, so it is never hard-coded or guessed: it is read from BITRIX_MORTAL_REMAINS_REQUIRED_SERVICE_OPTION_ID (a positive whole number that a person verified
+// against the portal's field metadata). Unset or invalid = null = HMR stays inactive (fail closed). What else HMR needs is decided in deal-services.js.
+const MORTAL_SERVICE_KEY = 'mortal';
+const MORTAL_DEAL_FLAG = 'BITRIX_MORTAL_REMAINS_DEAL_ENABLED';
+const MORTAL_REQUIRED_SERVICE_VARIABLE = 'BITRIX_MORTAL_REMAINS_REQUIRED_SERVICE_OPTION_ID';
+const isMortalDealKey = (serviceKey) => serviceKey === MORTAL_SERVICE_KEY;
+const isMortalDealRequested = (env = process.env) => env[MORTAL_DEAL_FLAG] === 'true';
+const isMortalDealEnabled = (env = process.env) => isMortalDealRequested(env) && isBitrixSyncEnabled(env);
+function mortalRequiredServiceOption(env = process.env) {
+  const raw = env[MORTAL_REQUIRED_SERVICE_VARIABLE];
+  return typeof raw === 'string' && /^[1-9]\d{0,9}$/.test(raw.trim()) ? Number(raw.trim()) : null;
+}
+
 // "on" only for exactly "true"; absent, empty or exactly "false" is "off"; anything else is "invalid" (off, and worth an alert).
 // A request kind with a Commercial Deal: no Lead is made for it, and its Deal records are written when it is saved, whatever its switch says.
 const isCommercialDealKey = (serviceKey) => typeof serviceKey === 'string' && Object.prototype.hasOwnProperty.call(COMMERCIAL_DEAL_FLAGS, serviceKey);
+// A request kind whose shared documents are CASE documents ("documents" rows, sourceCaseDocumentId): Commercial and HMR. Neither is a Private Charter request.
+const isCaseDocumentDealKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey);
 
 function dealFlagState(name, env = process.env) {
   const value = env[name];
@@ -182,6 +199,7 @@ module.exports = {
   COMMERCIAL_CAPABILITY_FLAGS,
   dealFlagState,
   isCommercialDealKey,
+  MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, isMortalDealKey, isMortalDealRequested, isMortalDealEnabled, mortalRequiredServiceOption, isCaseDocumentDealKey,
   isQuotationSyncRequested,
   isQuotationSyncActive,
   isPrivateCharterAutoPublishRequested,

@@ -7,7 +7,7 @@
 //     "test", never as "actual". A link of the other profile is refused, not processed.
 //   * A Deal read from Bitrix must carry the profile's category and the exact Case reference in the profile's reference field; a Deal of
 //     another category (so another pipeline's Deal) never matches.
-const { PROFILES, TEST_PROFILE, PROFILE_TEST, PROFILE_ACTUAL, lookupActualStage, COMMERCIAL_STAGES, referenceFieldOf } = require('./bitrix-profiles');
+const { ALL_PROFILES, TEST_PROFILE, PROFILE_TEST, PROFILE_ACTUAL, lookupActualStage, COMMERCIAL_STAGES, referenceFieldOf } = require('./bitrix-profiles');
 const { isCommercialDealKey } = require('./bitrix-config');
 const { buildDealFields, DealMappingError } = require('./bitrix-deal');
 const { buildActualPrivateCharterFields } = require('./bitrix-deal-actual');
@@ -18,7 +18,7 @@ const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 // The profile a stored link belongs to: its stamp, "test" when there is none (legacy), null when the stamp is not a known profile.
 function profileOfLink(link) {
   if (!link || link.profile == null) return TEST_PROFILE;
-  return typeof link.profile === 'string' && own(PROFILES, link.profile) ? PROFILES[link.profile] : null;
+  return typeof link.profile === 'string' && own(ALL_PROFILES, link.profile) ? ALL_PROFILES[link.profile] : null;
 }
 
 // null when `link` may be handled by `active`, otherwise a short code.

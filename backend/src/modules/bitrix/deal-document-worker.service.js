@@ -43,7 +43,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { Prisma } = require('@prisma/client');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isPrivateCharterDealWorkerActive, isCommercialDealKey, COMMERCIAL_DEAL_FLAGS } = require('./bitrix-config');
+const { isPrivateCharterDealWorkerActive, isCaseDocumentDealKey, COMMERCIAL_DEAL_FLAGS, MORTAL_SERVICE_KEY } = require('./bitrix-config');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { gatewayForPass } = require('./queue/dispatcher');
 const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
@@ -248,7 +248,7 @@ const idsMissing = (before, after) => { const now = new Set(after); return befor
 // How a Commercial Deal call names itself to the API client (its switch is checked there too). Private Charter calls carry nothing extra, as before.
 const accessOf = (caseRecord, capability) => {
   const serviceKey = caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey;
-  return isCommercialDealKey(serviceKey) ? { serviceKey, capability } : {};
+  return isCaseDocumentDealKey(serviceKey) ? { serviceKey, capability } : {};
 };
 
 // The stored file of a share, whichever table it comes from, in the shape the verified reader takes.
@@ -330,7 +330,7 @@ async function attachFlow(ctx, claim, share, caseRecord) {
   if (marker) return stop(marker);
 
   // Eligibility is re-checked at send time: a document must still be exactly what was authorized.
-  if (!isCommercialDealKey(request.serviceKey) && request.reviewStatus !== 'approved') return stop('request_not_approved');
+  if (!isCaseDocumentDealKey(request.serviceKey) && request.reviewStatus !== 'approved') return stop('request_not_approved');
   // Clean scan and not rejected (Admin review is not required: a clean scan alone authorizes sharing). The code keeps its old name for the Admin API.
   if (document.scanStatus !== 'clean' || document.reviewStatus === 'rejected') return stop('document_not_clean_and_approved');
   const eligibility = guarded ? shareEligibilityProblem({ caseRecord, link, document }) : null;
@@ -594,7 +594,8 @@ async function processClaim(ctx, claim) {
 async function runDealDocumentWorker(overrides = {}) {
   const ctx = buildContext(overrides);
   const privateCharter = isPrivateCharterDealWorkerActive(ctx.env);
-  const commercialKeys = (capability) => Object.keys(COMMERCIAL_DEAL_FLAGS).filter((key) => serviceCapabilityStatus(key, capability, ctx.env).allowed);
+  // Commercial and Human Mortal Remains share Case documents, each decided on its own settings (deal-services.js); HMR needs no Commercial flag.
+  const commercialKeys = (capability) => [...Object.keys(COMMERCIAL_DEAL_FLAGS), MORTAL_SERVICE_KEY].filter((key) => serviceCapabilityStatus(key, capability, ctx.env).allowed);
   const revokeKeys = commercialKeys('documents_revoke');
   if (!privateCharter && !revokeKeys.length) return { active: false, claimed: 0 };
   // Private Charter keeps its own query and batch, exactly as before; Commercial events are asked for apart and never take its places.
@@ -605,7 +606,8 @@ async function runDealDocumentWorker(overrides = {}) {
   const start = ctx.gateway.canStart(PRIVATE_CHARTER_QUEUE);
   if (!start.ok) return { active: true, claimed: 0, paused: start.reason };
 
-  await ctx.store.recoverExpiredLeases(ctx.prisma, { maxClaims: MAX_CLAIMS_BEFORE_ANY_CALL, ...(ctx.scope && { caseIds: ctx.scope.caseIds }) });
+  // Only what this pass searches for (the same selections) is recovered; an expired event of a switched-off service or event type is left exactly as it is.
+  await ctx.store.recoverExpiredLeases(ctx.prisma, { maxClaims: MAX_CLAIMS_BEFORE_ANY_CALL, selections: selections.map(([selection]) => selection), ...(ctx.scope && { caseIds: ctx.scope.caseIds }) });
   let claimed = 0;
   for (const fromStatus of ['pending', 'ambiguous']) {
     const ids = [];

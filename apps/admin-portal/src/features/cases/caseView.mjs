@@ -68,6 +68,8 @@ export function documentView(d) {
     uploadedAt: d.uploadedAt ?? null,
     // Sent only for a Commercial Case: whether this file can be downloaded from the Case itself.
     ...(d.downloadable === true && { downloadable: true }),
+    // Sent only for a Human Mortal Remains Case: whether an Admin may authorize this document for the Bitrix Deal (the server decides).
+    ...(d.shareable === true && { shareable: true }),
   };
 }
 
@@ -78,6 +80,24 @@ export function documentView(d) {
 export function commercialSource(c) {
   const s = c?.commercialSource;
   return s && has(s.serviceKey) ? s : null;
+}
+
+/**
+ * The source-request fields the server puts on a Human Mortal Remains Case ({ serviceKey: 'mortal', requestId }), or null. Any other service key is not an HMR Case. Its documents belong to the Case and its Bitrix
+ * sharing is asked through the request id; the request REVIEW workflow does not apply, so GET /admin/requests/:id must not be asked for it.
+ */
+export function mortalSource(c) {
+  const s = c?.mortalSource;
+  return s && s.serviceKey === 'mortal' && Number.isInteger(s.requestId) && s.requestId > 0 ? { serviceKey: s.serviceKey, requestId: s.requestId } : null;
+}
+
+/**
+ * The id of the request whose REVIEW details (GET /admin/requests/:id) the Case page loads, or null. Only a Case opened from a request in the review workflow has one:
+ * a Commercial or Human Mortal Remains Case never does (they are not in that workflow), and a corporate Case has no request.
+ */
+export function reviewRequestId(c) {
+  const request = linkedRequest(c);
+  return request && !commercialSource(c) && !mortalSource(c) ? String(request.id) : null;
 }
 
 /** The Commercial request's oxygen answer, or null when it gave none. */

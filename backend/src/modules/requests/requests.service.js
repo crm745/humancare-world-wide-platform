@@ -4,8 +4,9 @@ const { prisma } = require('../../db/prisma');
 const { createLead, sendMedicalReportToBitrix } = require('../bitrix/bitrix.service');
 const { leadInputFromRequest, commentWithReports } = require('../bitrix/bitrix-lead');
 const { isScanClean } = require('../documents/document-scan');
-const { isBitrixSyncEnabled, isPrivateCharterDealRequested, isCommercialDealKey } = require('../bitrix/bitrix-config');
-const { enqueueCommercialDealCreation } = require('../bitrix/deal-outbox');
+const { isBitrixSyncEnabled, isPrivateCharterDealRequested, isCommercialDealKey, isMortalDealKey } = require('../bitrix/bitrix-config');
+const { enqueueCommercialDealCreation, ensureMortalDealCreation } = require('../bitrix/deal-outbox');
+const { dealServiceStatus } = require('../bitrix/deal-services');
 const { URGENCY_TO_CASE, PRIVATE_CHARTER_KEY, isCommercialAirKey, isGroundKey, usesCriticalLevelPage, criticalLevelColumn } = require('../../common/constants/request.constants');
 const { isRequestReviewEnabled, PATIENT_DOCUMENT_SELECT } = require('../request-review/request-review.config');
 const { createReviewRequest } = require('../request-review/request-review.service');
@@ -74,6 +75,9 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
   // A Commercial Stretcher / Wheelchair request also gets its Deal link and "bitrix.deal.create" event in the same transaction (database rows only).
   // Request, reference number, Case and first stage event are saved TOGETHER or not at all: a failure part-way leaves no request without its Case (and, with a key, no
   // half-saved submission that a retry would then be handed back). Nothing outside the database happens inside the transaction.
+  // Human Mortal Remains uses the Deal workflow ONLY while its Deal service is active (its own switch, the master switch, a verified Required Service option). Decided once,
+  // here, so the Deal records written below and the Lead decision after the commit always agree: an active HMR request never also gets a Lead.
+  const mortalDeal = isMortalDealKey(serviceKey) && dealServiceStatus(serviceKey).active;
   let request;
   try {
     request = await prisma.$transaction(async (tx) => {
@@ -176,6 +180,7 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
         data: { caseId: newCase.id, stage: 'submitted', note: 'Request received from patient app.' },
       });
       if (isCommercialDealKey(request.serviceKey)) await enqueueCommercialDealCreation(tx, newCase, request);
+      if (mortalDeal) await ensureMortalDealCreation(tx, newCase, request);
       return request;
     });
   } catch (err) {
@@ -189,6 +194,8 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
 
   // Commercial Stretcher / Wheelchair use the Deal workflow (recorded above): never a Lead, so nothing to retry either.
   if (isCommercialDealKey(serviceKey)) return request;
+  // Human Mortal Remains with an active Deal service: the Deal workflow (recorded above), never a Lead.
+  if (mortalDeal) return request;
   // Bitrix24 is best-effort: a CRM hiccup must never fail the patient's submission,
   // which has already been saved above by this point. While the switch is off nothing
   // is sent and nothing is recorded as failed (see bitrix-config.js).
