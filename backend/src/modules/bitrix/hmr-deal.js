@@ -49,24 +49,7 @@ function optionalDate(value) {
 
 // The "HMR Details" text. Labelled lines, in a fixed order; a value that is not there leaves its line out.
 function hmrDetailsText(caseRecord, request, dateOfDeath) {
-  const lines = [
-    ['Deceased Name', text(request.patientName) ?? text(caseRecord.patientName)],
-    ['Age', request.patientAge != null ? String(request.patientAge) : undefined],
-    ['Gender', text(request.patientGender)],
-    ['Relationship to Deceased', text(request.deceasedRelation)],
-    ['Place of Death', text(request.placeOfDeath)],
-    ['Date of Death', dateOfDeath],
-    ['Transfer Scope', SCOPES[request.transferScope]],
-    ['Transport Mode', MODES[request.transportMode]],
-    ['Current Location', text(request.origin)],
-    ['Destination', text(request.destination)],
-    ['Country', text(request.country)],
-    ['Contact Number', text(request.patientContact)],
-    ['Preferred Date', optionalDate(request.preferredDate)], // optional: an unreadable value is left out, never a refusal
-    ['Urgency', URGENCY_LABEL[request.urgency]],
-    ['Additional Details', text(userDetailsOf(request.description))],
-  ];
-  return lines.filter(([, value]) => value !== undefined).map(([label, value]) => `${label}: ${value}`).join('\n');
+  return text(userDetailsOf(request.description));
 }
 
 // Individual Deal fields that are compatible with HMR. Each is optional: a missing or unusable value is simply left out (it is still in HMR Details).
