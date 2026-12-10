@@ -29,6 +29,7 @@ const { quotationCaseProblem, quotationServiceKeys } = require('../quotations/qu
 const { serviceCapabilityStatus } = require('./deal-services');
 const { serviceValueProblem } = require('./deal-document-safeguards');
 const { testMarkerProblem, isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
+const { hmrTestMarkerProblem } = require('../../common/safety/hmr-test-case-allowlist');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { gatewayForPass } = require('./queue/dispatcher');
 const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
@@ -296,7 +297,7 @@ async function processQuotationEvent(ctx, claim, lane = 'default') {
   const direct = commercial || mortalLane; // Commercial or HMR: no Private Charter identity binding, no review hold
   // A Commercial or HMR event waits untouched while its switch is off, or (outside explicit production) for a record without the E2E-TEST marker.
   if (direct) {
-    const blocked = !serviceCapabilityStatus(request.serviceKey, 'quotation', ctx.env).allowed ? 'quotation_switched_off' : testMarkerProblem(request.patientName, ctx.env);
+    const blocked = !serviceCapabilityStatus(request.serviceKey, 'quotation', ctx.env).allowed ? 'quotation_switched_off' : (mortalLane ? hmrTestMarkerProblem(caseRecord, request, ctx.env) : testMarkerProblem(request.patientName, ctx.env));
     if (blocked) {
       ctx.log.warn(`[quotation-sync] event ${claim.id}: not processed (${blocked}).`);
       return { outcome: blocked };
@@ -402,7 +403,7 @@ async function runQuotationSync(overrides = {}) {
   const hmrIds = new Set(); // found by the HMR finder: processed in the HMR lane only
   for (const serviceKey of services) {
     if (serviceKey === MORTAL_SERVICE_KEY) {
-      const found = await ctx.store.findHmrCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env));
+      const found = await ctx.store.findHmrCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env), ctx.env);
       for (const id of found) hmrIds.add(id);
       ids.push(...found);
       continue;

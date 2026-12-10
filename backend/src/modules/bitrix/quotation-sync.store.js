@@ -10,6 +10,7 @@ const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constant
 const { MORTAL_SERVICE_KEY } = require('./bitrix-config');
 const { normalizeCaseIds, SYNTHETIC_IDENTITY_PREFIX } = require('./deal-outbox.store');
 const { TEST_MARKER } = require('../../common/safety/test-data-marker');
+const { hmrTestCaseSql } = require('../../common/safety/hmr-test-case-allowlist');
 
 const MAX_ERROR_LENGTH = 500;
 const toNumber = (v) => (v == null ? null : Number(v));
@@ -64,8 +65,9 @@ async function findCommercialCandidateIds(db, limit, scope, serviceKey, producti
 
 // Due events of HUMAN MORTAL REMAINS: its own finder, never shared with Commercial's (which is bound to the "actual" profile). A linked Deal of the "hmr" profile in
 // Category 16 with a Deal ID, no Lead, never a synthetic identity and, unless `productionData`, only an E2E-TEST record, and an event stamped "hmr".
-async function findHmrCandidateIds(db, limit, scope, productionData) {
+async function findHmrCandidateIds(db, limit, scope, productionData, env = {}) {
   const caseIds = normalizeCaseIds(scope && scope.caseIds);
+  const allowed = hmrTestCaseSql(env); // an explicitly allowlisted HMR Case (id AND reference) also passes the marker rule
   const rows = await db.$queryRawUnsafe(
     `SELECT o.id AS id
      FROM integration_outbox o
@@ -76,12 +78,12 @@ async function findHmrCandidateIds(db, limit, scope, productionData) {
        AND o.next_attempt_at <= UTC_TIMESTAMP(3)
        AND (o.locked_until IS NULL OR o.locked_until <= UTC_TIMESTAMP(3))
        AND sr.service_key = ? AND sr.bitrix_lead_id IS NULL AND l.profile = 'hmr' AND l.category_id = '16' AND l.bitrix_deal_id IS NOT NULL
-       AND sr.patient_name NOT LIKE ? AND (? = 1 OR sr.patient_name LIKE ?)
+       AND sr.patient_name NOT LIKE ? AND (? = 1 OR sr.patient_name LIKE ?${allowed.sql})
        AND JSON_UNQUOTE(JSON_EXTRACT(o.payload, '$.profile')) = 'hmr'
        ${caseIds ? `AND o.case_id IN (${marks(caseIds)})` : ''}
      ORDER BY o.id
      LIMIT ?`,
-    QUOTATION_SYNC_EVENT, QUOTATION_ENTITY_TYPE, MORTAL_SERVICE_KEY, `${SYNTHETIC_IDENTITY_PREFIX}%`, productionData ? 1 : 0, `${TEST_MARKER}%`, ...(caseIds || []), limit,
+    QUOTATION_SYNC_EVENT, QUOTATION_ENTITY_TYPE, MORTAL_SERVICE_KEY, `${SYNTHETIC_IDENTITY_PREFIX}%`, productionData ? 1 : 0, `${TEST_MARKER}%`, ...allowed.params, ...(caseIds || []), limit,
   );
   return rows.map((r) => Number(r.id));
 }

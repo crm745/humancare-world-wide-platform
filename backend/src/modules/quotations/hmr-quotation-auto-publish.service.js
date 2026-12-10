@@ -27,7 +27,7 @@ const { HMR_PROFILE, PROFILE_HMR } = require('../bitrix/bitrix-profiles');
 const { quotationCaseProblem, mortalQuotationOn } = require('./quotation-eligibility');
 const { checkHmrDealNow } = require('./quotation-deal-check');
 const { isUnderDealReview } = require('../../common/constants/deal-review.constants');
-const { testMarkerProblem } = require('../../common/safety/test-data-marker');
+const { hmrTestMarkerProblem } = require('../../common/safety/hmr-test-case-allowlist');
 const { enqueuePushDeliveries } = require('../notifications/push-delivery-enqueue');
 const quotations = require('./quotations.service');
 
@@ -90,7 +90,7 @@ async function checkCase(ctx, q) {
   const link = caseRecord.bitrixDealLink;
   if (!link || link.profile !== PROFILE_HMR || String(link.categoryId) !== String(HMR_PROFILE.categoryId)) return { problem: 'deal_not_hmr' };
   if (quotationCaseProblem(caseRecord, request, ctx.env)) return { problem: 'case_not_eligible' };
-  if (testMarkerProblem(request.patientName, ctx.env)) return { problem: 'test_marker_required' };
+  if (hmrTestMarkerProblem(caseRecord, request, ctx.env)) return { problem: 'test_marker_required' };
   if (isUnderDealReview(caseRecord)) return { problem: 'case_under_review' };
   if (CLOSED_CASE_STATUSES.includes(caseRecord.status)) return { problem: 'case_closed' };
   if (await ctx.prisma.caseQuotation.findFirst({ where: { caseId: q.caseId, liveSlot: 1, status: 'accepted' }, select: { id: true } })) return { problem: 'accepted_quotation_live', caseRecord };

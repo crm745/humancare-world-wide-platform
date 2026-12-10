@@ -21,7 +21,7 @@ const { dealProblem, linkProfileProblem } = require('./bitrix-profile-runtime');
 const { serviceValueProblem } = require('./deal-document-safeguards');
 const { detectAndEnqueueQuotationSync } = require('./quotation-outbox');
 const { quotationCaseProblem } = require('../quotations/quotation-eligibility');
-const { testMarkerProblem } = require('../../common/safety/test-data-marker');
+const { hmrTestMarkerProblem } = require('../../common/safety/hmr-test-case-allowlist');
 const { gatewayForPass } = require('./queue/dispatcher');
 const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
 const bitrixDealApi = require('./bitrix-deal.api');
@@ -65,7 +65,7 @@ async function detectHmrQuotations(overrides = {}) {
     const request = caseRecord && caseRecord.serviceRequest;
     if (!request || linkProfileProblem(link, HMR_PROFILE)) continue; // defence in depth: a link of another profile is never read
     if (quotationCaseProblem({ ...caseRecord, bitrixDealLink: link }, request, ctx.env)) continue;
-    if (testMarkerProblem(request.patientName, ctx.env)) continue; // outside explicit production data only E2E-TEST records are used
+    if (hmrTestMarkerProblem(caseRecord, request, ctx.env)) continue; // outside explicit production data only E2E-TEST records (and an explicitly allowlisted Case) are used
 
     const read = await ctx.api.getDeal(link.bitrixDealId, { env: ctx.env, serviceKey: MORTAL_SERVICE_KEY, capability: 'quotation' });
     if (read.status !== 'ok') {
