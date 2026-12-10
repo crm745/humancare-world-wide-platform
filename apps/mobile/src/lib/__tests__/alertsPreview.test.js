@@ -65,7 +65,7 @@ describe('the screen', () => {
     expect(screen).toContain("{loading && gate.visible && <RowsSkeleton label={t('sk_loading_notifications')} count={5} lines={2} />}");
     expect(screen).toContain('{error && !data && <LoadFailure titleKey="lf_title_notifications" error={error} onRetry={reload} />}');
     expect(screen).toContain('${read ? \'opacity-55\' : \'\'}');
-    expect(screen).toContain('timeAgo(n.createdAt)');
+    expect(screen).toContain('timeAgo(n.createdAt, t)'); // the time in the person's language (localization phase 1)
     expect(screen).toContain("<TopBar title={t('notifications_title')} />");
     expect(screen).toContain("<Button title={t('btn_return_home')} onPress={goBack} />");
     expect(screen).toContain('useSkeletonGate(loading)');

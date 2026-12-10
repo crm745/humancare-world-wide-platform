@@ -107,7 +107,9 @@ describe('fallback behaviour', () => {
     const own = Object.assign(new Error('Could not reach the server. Please try again.'), { code: 'network' });
     expect(errorText(own, tFor('JA'))).toBe(I18N.JA.err_network_short);
     const login = Object.assign(new Error('Invalid credentials'), { status: 401, code: 'invalid_credentials' });
-    expect(errorText(login, tFor('JA'))).toBe('Invalid credentials'); // not a request/upload code: unchanged
+    // not a request/upload code; since localization phase 1 the known auth texts are shown in the person's language (lib/authErrors.js), and English is unchanged
+    expect(errorText(login, tFor('JA'))).toBe(I18N.JA.auth_err_credentials);
+    expect(errorText(login, tFor('EN'))).toBe('Invalid credentials');
   });
 });
 

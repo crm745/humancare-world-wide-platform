@@ -1,3 +1,6 @@
+import SERVICES from '../data/services.json';
+import { AIRLINE_MODE_LABELS } from '../data/mock';
+
 // What the Service Detail page says, in the person's language. data/services.json holds the English text (and the service names that are SENT with a request, so it is not changed); every text
 // of it has a dictionary key: sd_<service>_title / _desc / _f1..f4, and the stat labels and values with words in them. Anything without a key (a number like "3,500+") is shown as it is.
 export const STAT_LABEL_KEYS = Object.freeze({
@@ -34,6 +37,21 @@ export const STAT_VALUE_KEYS = Object.freeze({
 
 // The dictionary text of a key, or `fallback` when the language has none (the dictionary returns the key itself then).
 const word = (t, key, fallback) => { const text = t(key); return text && text !== key ? text : fallback; };
+
+// A service name as it is SENT with a request ("Medical Escort (Commercial Airlines) — Wheelchair (CAW)"), as the person reads it. DISPLAY ONLY: what is stored and sent stays English.
+// Only an exact name of data/services.json (with, at most, an exact airline travel type) is translated; anything else is shown as it is.
+export function serviceDisplayName(sentName, t) {
+  const text = String(Array.isArray(sentName) ? sentName[0] || '' : sentName || '');
+  const [title, variant, ...rest] = text.split(' — ');
+  const key = Object.keys(SERVICES).find((k) => SERVICES[k].title === title);
+  if (!key || rest.length) return text;
+  const name = word(t, `sd_${key}_title`, title);
+  if (variant === undefined) return name;
+  const mode = Object.keys(AIRLINE_MODE_LABELS).find((m) => AIRLINE_MODE_LABELS[m] === variant);
+  if (!mode) return text;
+  const code = (variant.match(/\([A-Z]+\)$/) || [''])[0]; // the airline's own code, "(CAS)" / "(CAW)"
+  return `${name} — ${word(t, `rd_travel_${mode}`, variant)} ${code}`.trim();
+}
 
 // `local`: the service's bundled content (data/services.json); `serviceKey`: its key there ("air", "ground" ...).
 export function localizedServiceContent(local, serviceKey, t) {

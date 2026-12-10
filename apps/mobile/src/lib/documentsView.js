@@ -1,6 +1,7 @@
 // What the My Documents screen shows, worked out from the fields the API already returns: file type, size, the
 // "added to case" date, the search and the count. Pure (no React, no native modules), so it can be unit-tested.
 import { formatDisplayDate } from './requestShape';
+import { formatFileSizeText } from './fileSizeText';
 
 const TYPE_BY_EXTENSION = {
   pdf: { kind: 'pdf', label: 'PDF' },
@@ -21,12 +22,11 @@ export function fileTypeOf(name) {
   return Object.hasOwn(TYPE_BY_EXTENSION, extension) ? TYPE_BY_EXTENSION[extension] : { kind: 'other', label: extension ? extension.slice(0, 5).toUpperCase() : '' };
 }
 
-// "42 KB", "1.4 MB"; nothing when the size is not known.
+// "42 KB", "1.4 MB" in the language the app shows (lib/fileSizeText.js); nothing when the size is not known.
 export function formatFileSize(bytes) {
   const n = Number(bytes);
   if (bytes == null || !Number.isFinite(n) || n <= 0) return '';
-  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return formatFileSizeText(n);
 }
 
 // "PDF · 42 KB", or just one of them, or nothing.

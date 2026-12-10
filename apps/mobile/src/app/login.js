@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Image, Pressable, View } from 'react-native';
+import { Image, Pressable, View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { ArrowRight, Building2 } from 'lucide-react-native';
 import { useApp } from '../state/AppContext';
@@ -28,19 +28,21 @@ const LOGO_RATIO = 2440 / 1405;
 
 // The Mobile Login / Email Login switch.
 function ModeToggle({ mode, onChange, t }) {
+  const size = useWindowDimensions().width < 360 ? 'text-[13.5px]' : 'text-[15px]'; // a small phone: each half is only about 125 wide
   const tab = (key, label) => {
     const on = mode === key;
     return (
       <Pressable
         key={key} onPress={() => onChange(key)} accessibilityRole="tab" accessibilityState={{ selected: on }}
-        className={`flex-1 items-center justify-center rounded-full py-3.5 ${on ? 'bg-primary' : ''}`}
+        className={`min-w-0 flex-1 items-center justify-center rounded-full px-2 py-3.5 ${on ? 'bg-primary' : ''}`}
       >
-        <Text className={`font-inter-bold text-[15px] ${on ? 'text-white' : 'text-muted'}`}>{label}</Text>
+        {/* A long label ("Anmeldung per Mobilnummer") takes two centred lines inside its own half; with a large system font it shrinks rather than break a word or leave the pill. */}
+        <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={1.2} className={`text-center font-inter-bold ${size} ${on ? 'text-white' : 'text-muted'}`}>{label.replace(/-/g, '\u2011') /* "E-Mail" is never split at its hyphen */}</Text>
       </Pressable>
     );
   };
   return (
-    <View accessibilityRole="tablist" className="mb-[22px] flex-row rounded-full border border-field bg-input p-1">
+    <View accessibilityRole="tablist" className="mb-[22px] flex-row gap-1 rounded-full border border-field bg-input p-1">
       {tab('phone', t('login_tab_mobile'))}
       {tab('email', t('login_tab_email'))}
     </View>

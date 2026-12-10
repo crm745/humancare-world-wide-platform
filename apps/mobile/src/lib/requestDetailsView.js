@@ -10,11 +10,12 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import SERVICES from '../data/services.json';
 import { getDateLocale, formatDate, formatDayMonth, formatTime } from './dateFormat';
-import { displayNameOf } from './countryNames';
+import { displayNameOf, placeText } from './countryNames';
 import { careLevelText, storedServiceName, toUiStatus } from './requestShape';
 import { TRACKING_STEPS, stepsFor, trackingPosition } from './requestTracking';
 import { documentHistory, reviewBanner, reviewState } from './requestDocuments';
 import { formatSize } from './documentHistoryView';
+import { documentGuidanceText, documentNameText, documentStatusText } from './documentText';
 import { badgeFor, serviceKeyOf, serviceTitleKey } from './myRequestsView';
 import { isNewTeleRequest, TELE_SCOPE_LABEL_KEYS, TELE_TYPE_LABEL_KEYS } from './teleConsultation';
 import { corporateFromRequest, corporateText, isNewCorporateRequest } from './corporateMedical';
@@ -87,7 +88,7 @@ export function genderLabel(value, t) {
 export function countryLabel(value) {
   const v = textOf(value);
   if (/^[A-Za-z]{2}$/.test(v)) return displayNameOf(v.toUpperCase()) || v;
-  return v;
+  return placeText(v); // a stored English country name, in the person's language; anything else as stored
 }
 
 // "+91 98765 43210" from "+919876543210" or "+91 9876543210"; the stored text when it cannot be read as a number.
@@ -241,11 +242,11 @@ export function documentRows(request, t) {
   const workflow = reviewState(request) !== null;
   const rows = workflow
     ? documentHistory(request.requestDocuments).filter((d) => d.isCurrent).map((d) => ({
-      id: d.id, name: d.name, type: typeLabel('Medical Report', t), size: d.sizeBytes, at: d.uploadedAt, openable: false,
-      status: d.status, statusLabel: d.statusLabel, reason: d.rejectionReason || d.guidance || null,
+      id: d.id, name: documentNameText(d.name, t), type: typeLabel('Medical Report', t), size: d.sizeBytes, at: d.uploadedAt, openable: false,
+      status: d.status, statusLabel: documentStatusText(d.status, t, d.statusLabel), reason: d.rejectionReason || documentGuidanceText(d.status, t, d.guidance) || null,
     }))
     : ((request && request.case && request.case.documents) || []).map((d) => ({
-      id: d.id, name: textOf(d.name) || 'Document', type: typeLabel(d.type, t), size: d.fileSizeBytes, at: d.uploadedAt, openable: true, status: null, statusLabel: null, reason: null,
+      id: d.id, name: textOf(d.name) || documentNameText('Document', t), type: typeLabel(d.type, t), size: d.fileSizeBytes, at: d.uploadedAt, openable: true, status: null, statusLabel: null, reason: null,
     }));
   return rows.map((r) => {
     const ext = extOf(r.name);
@@ -348,10 +349,10 @@ export function detailsView(request, t) {
       ]),
     },
     // Medical Value Travel (new format): the two cities; its date is a medical detail below.
-    trip: mvt || marine ? { from: textOf(request.origin), to: textOf(request.destination), rows: [] } : tele || home || corporate ? { from: '', to: '', rows: [] } : {
+    trip: mvt || marine ? { from: placeText(textOf(request.origin)), to: placeText(textOf(request.destination)), rows: [] } : tele || home || corporate ? { from: '', to: '', rows: [] } : {
       charter: textOf(request.serviceKey) === 'privatecharter', // Private Charter names them Origin City / Destination City
-      from: textOf(request.origin),
-      to: textOf(request.destination),
+      from: placeText(textOf(request.origin)), // only a country in it is translated (lib/countryNames.js)
+      to: placeText(textOf(request.destination)),
       rows: compact([
         field('date', t(mortal ? 'rd_date_transfer' : 'rd_date_service'), formatDateOnly(request.preferredDate)),
         field('travelType', t('field_travel_type'), charterTravelLabel(request.travelType, t)),

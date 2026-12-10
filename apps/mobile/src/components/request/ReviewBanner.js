@@ -2,6 +2,7 @@ import { Clock } from 'lucide-react-native';
 import { Text, View } from 'react-native';
 import { useApp } from '../../state/AppContext';
 import { reviewBanner } from '../../lib/requestDocuments';
+import { reviewBannerText } from '../../lib/documentText';
 import { C, FONT, StatusLayout, WRAP } from './DetailsParts';
 import { COLORS } from '../../theme/colors';
 
@@ -20,7 +21,7 @@ export default function ReviewBanner({ request }) {
   if (banner.key === 'approved') return null;
   const tone = TONE[banner.tone] || TONE.info;
   return (
-    <StatusLayout bg={tone.bg} fg={tone.fg} Icon={Clock} title={banner.title}>
+    <StatusLayout bg={tone.bg} fg={tone.fg} Icon={Clock} title={reviewBannerText(banner, t)}>
       {banner.reason && (
         <View style={{ marginTop: 8 }}>
           <Text style={{ fontFamily: FONT[600], fontSize: 12.5, lineHeight: 16, color: C.muted }}>{t('rb_need_from_you')}</Text>

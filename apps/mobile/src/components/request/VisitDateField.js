@@ -65,7 +65,7 @@ export function VisitDateField({ label, required, value, onChange, error }) {
             onChange={(_event, selected) => selected && onChange(dateToString(selected))}
           />
           <Pressable onPress={() => setOpen(false)} className="mt-4 items-center rounded-xl bg-primary py-3.5">
-            <Text className="font-inter-bold text-[15px] text-white">Done</Text>
+            <Text className="font-inter-bold text-[15px] text-white">{t('lbl_done')}</Text>
           </Pressable>
         </Sheet>
       )}

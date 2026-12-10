@@ -5,6 +5,7 @@
 // Tracking Details screen draws), and a card with no steps shows no bar and no step text.
 import { isActiveRequest, cardView, serviceKeyOf, badgeFor } from './myRequestsView';
 import { buildTrackingDetails } from './trackingDetailsView';
+import { placeText } from './countryNames';
 import { isCommercialAirRequest } from './requestTracking';
 import { baseServiceName, transferTypeKey } from './requestDetailsView';
 import { relativeParts, relativeSpoken, relativeText } from './trackingBanner';
@@ -109,12 +110,13 @@ export function activeCardView(item, t) {
   const progress = progressOfRequest(item, t);
   const stage = progress && norm(progress.stage) !== norm(base.statusLabel) ? progress.stage : ''; // the stage is not repeated when it is the status
   const badge = badgeFor(item.status); // the same mapping as every card of My Requests
+  const route = base.route && base.route.from && base.route.to ? { from: placeText(base.route.from), to: placeText(base.route.to) } : null; // a country in the person's language; cities as stored
   const reference = item.id;
   const stepPhrase = progress ? t('mr_a11y_step', { n: progress.step, total: progress.total }) : '';
-  const routePhrase = base.route && base.route.from && base.route.to ? t('mr_a11y_route', { from: base.route.from, to: base.route.to }) : '';
+  const routePhrase = route ? t('mr_a11y_route', { from: route.from, to: route.to }) : '';
   return {
     key: base.key, id: item.rawId, name, variant, reference, statusLabel: base.statusLabel, badge,
-    route: base.route && base.route.from && base.route.to ? base.route : null,
+    route,
     progress, stage,
     label: [name, variant, reference, base.statusLabel, stepPhrase, stage, routePhrase].filter(Boolean).join(', '),
   };
@@ -150,6 +152,6 @@ export function matchesTrackingQuery(item, query, t) {
   if (!item) return false;
   const { name, variant } = nameAndVariant(item, t);
   const route = cardView(item, t).route || {};
-  const fields = [item.id, name, item.serviceType, variant, item.origin, item.destination, route.from, route.to];
+  const fields = [item.id, name, item.serviceType, variant, item.origin, item.destination, route.from, route.to, placeText(route.from), placeText(route.to)];
   return fields.some((f) => typeof f === 'string' && f.toLowerCase().includes(q));
 }

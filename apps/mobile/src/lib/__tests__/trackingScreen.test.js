@@ -54,18 +54,19 @@ describe('the Tracking Details screen is drawn to the design', () => {
     expect(card).not.toMatch(/RouteCard|RouteLine|function City|react-native-svg|SOFT_TEXT|const BANNER/);
     expect(screen).toContain("backgroundColor: '#F2F6FC'"); // the page keeps its light background
   });
-  test('the banner card: radius 20, overflow hidden, the 0 10 24 shadow (14%) on an outer layer so iOS does not clip it; no white strip, no border', () => {
-    expect(banner).toContain("borderRadius: 20, backgroundColor: GRADIENT.colors[1], shadowColor: NAVY, shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.14, shadowRadius: 24");
-    expect(banner).toContain("style={{ borderRadius: 20, overflow: 'hidden' }}");
-    expect(banner).not.toMatch(/backgroundColor: '#FFFFFF', borderRadius: 20|borderWidth: 1|const LINE/);
+  test('the banner card: white, radius 20, a 1px #E4E9F2 border, overflow hidden, the 0 10 24 shadow', () => {
+    expect(banner).toContain("backgroundColor: '#FFFFFF', borderRadius: 20, borderWidth: 1, borderColor: LINE, overflow: 'hidden'");
+    expect(banner).toContain("const LINE = '#E4E9F2';");
+    expect(banner).toContain("shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.1, shadowRadius: 24");
   });
-  test('the blue: a 135-degree gradient #4450B8 / #303A8F 48% / #222A6E behind the whole ticket', () => {
+  test('the top part: min height 158, padding 16, a 135-degree gradient #4450B8 / #303A8F 48% / #222A6E, and nothing else behind the text', () => {
+    expect(banner).toContain('minHeight: 158, padding: 16, backgroundColor: GRADIENT.colors[1]');
     expect(lib).toContain("colors: Object.freeze(['#4450B8', COLORS.primary, '#222A6E'])");
     expect(lib).toContain('locations: Object.freeze([0, 0.48, 1])');
     expect(lib).toContain('start: Object.freeze({ x: 0, y: 0 })');
     expect(lib).toContain('end: Object.freeze({ x: 1, y: 1 })');
     expect(banner).toContain('colors={GRADIENT.colors} locations={GRADIENT.locations} start={GRADIENT.start} end={GRADIENT.end}');
-    expect(banner.match(/<LinearGradient /g)).toHaveLength(1);
+    expect(banner.match(/<LinearGradient /g)).toHaveLength(1); // no photo fade, no vertical shade
   });
   test('the corner glow is a true radial fade (white 18% to nothing), never a solid circle', () => {
     expect(lib).toContain('export const GLOW = Object.freeze({ size: 240, opacity: 0.18 });');
@@ -73,57 +74,62 @@ describe('the Tracking Details screen is drawn to the design', () => {
     expect(banner).toContain('stopColor="#FFFFFF" stopOpacity={GLOW.opacity}');
     expect(banner).toContain('stopColor="#FFFFFF" stopOpacity={0}');
     expect(banner).toContain('fill="url(#tbGlow)"');
-    expect(banner).not.toMatch(/backgroundColor: 'rgba\(255,255,255,0\.1[0-9]*\)', *borderRadius|borderRadius: 120|borderRadius: GLOW/);
+    expect(banner).not.toMatch(/backgroundColor: 'rgba\(255,255,255,0\.1[0-9]*\)', *borderRadius|borderRadius: 120|borderRadius: GLOW/); // no View drawn as a circle
   });
-  test('the top part: padding 16 16 14, 12 between rows; row 1 is the white 28 chip, a 1x16 divider and the request number at 85% white', () => {
-    expect(banner).toContain('paddingTop: 16, paddingHorizontal: 16, paddingBottom: 14, gap: 12');
+  test('row 1: the white 28 chip (icon 15, 12.5/800 in the brand blue), a 1x16 divider and the request number that never wraps', () => {
     expect(banner).toContain("height: 28, borderRadius: 14, paddingHorizontal: 11, backgroundColor: '#FFFFFF'");
     expect(banner).toContain('<ServiceIcon serviceKey={d.chipIcon} size={15} color={NAVY}');
     expect(banner).toContain('fontFamily: FONT[800], fontSize: 12.5, color: BRAND');
     expect(banner).toContain("width: 1, height: 16, backgroundColor: 'rgba(255,255,255,0.35)'");
     expect(banner).toContain("numberOfLines={1} style={{ flexShrink: 0, fontFamily: FONT[700], fontSize: 12.5, letterSpacing: 0.375, color: 'rgba(255,255,255,0.85)' }}>{d.reference}");
   });
-  test('row 2: FROM / TO labels 11.5/14/700, 0.08em, 70% white, over the city at 21/27/800; the title of a service without a route is the same size', () => {
-    expect(banner).toContain("fontSize: 11.5, lineHeight: 14, letterSpacing: 0.92, textTransform: 'uppercase', color: 'rgba(255,255,255,0.7)'");
-    expect(banner).toContain("const BIG = { fontFamily: FONT[800], fontSize: 21, lineHeight: 27, color: '#FFFFFF' };");
-    expect(banner).toContain("{t('lbl_from')}");
-    expect(banner).toContain("{t('lbl_to')}");
-    expect(banner).toContain('{v.title}');
-    expect(banner).toContain('{v.subtitle}');
+  test('the title block: 14 below the row, 22/28/800 and 13.5/18, two lines each, as wide as the service\'s share (55% / 64%) allows and never reaching the picture', () => {
+    expect(banner).toContain('marginTop: 14,');
+    expect(banner).toContain("numberOfLines={2} ellipsizeMode=\"tail\" style={{ maxWidth: widths.title, fontFamily: FONT[800], fontSize: 22, lineHeight: 28, color: '#FFFFFF'");
+    expect(banner).toContain("fontFamily: FONT[400], fontSize: 13.5, lineHeight: 18, color: 'rgba(255,255,255,0.82)'");
+    expect(banner).toContain('textWidths({ image, cardWidth, screenWidth, title: texts.title })');
+    expect(banner).toContain('{texts.title}');
+    expect(banner).toContain('{texts.subtitle}');
   });
-  test('the drawn picture: bundled, fitted (contain), hidden from screen readers; no photo, no placeholder, no icon', () => {
+  test('the drawn picture: bundled, anchored bottom-right by the config, hidden from screen readers; no photo, no placeholder, no icon', () => {
     expect(banner).toContain("require('../../../assets/images/banner/banner-private-charter.png')");
-    expect(banner).toContain('accessible={false} importantForAccessibility="no" resizeMode="contain"');
-    expect(banner).not.toMatch(/uri:|https?:\/\//);
-    expect(banner).not.toMatch(/data\/images|IMAGES\[|services\.json|tracking-jet|photo/i);
-    expect(banner).not.toMatch(/width: 84|borderRadius: 42/);
-    expect(banner.match(/<ServiceIcon /g)).toHaveLength(1);
+    expect(banner).toContain("position: 'absolute', bottom: place.bottom, [side]: place.right, width: place.width, height: place.height");
+    expect(banner).toContain('accessible={false} importantForAccessibility="no"');
+    expect(banner).toContain('const image = d.bannerImage && PICTURES[d.bannerImage.image] ? d.bannerImage : null;');
+    expect(banner).toContain('{image ? (');
+    expect(banner).not.toMatch(/uri:|https?:\/\//); // nothing from the network
+    expect(banner).not.toMatch(/data\/images|IMAGES\[|services\.json|tracking-jet|photo/i); // no Service Details photo, no jet
+    expect(banner).not.toMatch(/width: 84|borderRadius: 42/); // no icon-in-a-circle placeholder
+    expect(banner.match(/<ServiceIcon /g)).toHaveLength(1); // the service icon is only the chip's (size 15)
+    expect(banner).toContain('<ServiceIcon serviceKey={d.chipIcon} size={15}');
     expect(fs.existsSync(path.join(__dirname, '../../../assets/images/tracking-jet.png'))).toBe(false);
   });
-  test('the tear line: 2px dashed, white 30%, 14 in from each side, a 20px #F2F6FC notch at each end', () => {
-    expect(banner).toContain("left: 14, right: 14, height: 2");
-    expect(banner).toContain('stroke="rgba(255,255,255,0.3)" strokeWidth={2} strokeDasharray="6 5"');
-    expect(banner).toContain('const NOTCH = 20;');
-    expect(banner).toContain("const PAGE = '#F2F6FC';");
-    expect(banner.match(/borderRadius: NOTCH \/ 2, backgroundColor: PAGE/g)).toHaveLength(2);
+  test('the bottom part: two equal cells with a 1px divider, a 38 rounded tile and a round 38 tile, 12/16/600 labels and 15/20/800 values, wrapping to two lines before an ellipsis', () => {
+    expect(banner).toContain("gap: 14, paddingVertical: 14, paddingHorizontal: 16, backgroundColor: '#FFFFFF'");
+    expect(banner).toContain("width: 1, alignSelf: 'stretch', backgroundColor: LINE");
+    expect(banner).toContain('width: 38, height: 38, borderRadius: round ? 19 : 11, backgroundColor: TILE');
+    expect(banner).toContain('const TILE = COLORS.primarySoft;');
+    expect(banner).toContain('fontFamily: FONT[600], fontSize: 12, lineHeight: 16, color: MUTED');
+    expect(banner).toContain('fontFamily: FONT[800], fontSize: 15, lineHeight: 20, color: valueColor');
+    expect(banner).toContain('<CalendarCheck size={20} color={BRAND}');
+    expect(banner).toContain('<Clock size={20} color={BRAND}');
+    // a longer translation of a label or a value wraps inside its cell (localization audit: German and Hindi were cut)
+    expect(banner).toContain('numberOfLines={2} ellipsizeMode="tail" style={{ fontFamily: FONT[600], fontSize: 12, lineHeight: 16, color: MUTED');
+    expect(banner).toContain('numberOfLines={2} ellipsizeMode="tail" style={{ fontFamily: FONT[800], fontSize: 15, lineHeight: 20, color: valueColor');
+    expect(banner).not.toMatch(/numberOfLines=\{1\} ellipsizeMode="tail"/);
+    expect(banner).toContain("t('tb_status_label')");
+    expect(banner).toContain("t('tb_updated_label')");
+    expect(banner).toContain('statusColorOf(d.status)');
   });
-  test('the bottom part: padding 14 16 16, equal columns 10 apart, labels 11.5/14/700 uppercase 0.06em 70% white, values 14.5/19/800 white', () => {
-    expect(banner).toContain("flexDirection: 'row', gap: 10, paddingTop: 14, paddingHorizontal: 16, paddingBottom: 16");
-    expect(banner).toContain("const FACT_LABEL = { fontFamily: FONT[700], fontSize: 11.5, lineHeight: 14, letterSpacing: 0.69, textTransform: 'uppercase', color: 'rgba(255,255,255,0.7)' };");
-    expect(banner).toContain("const FACT_VALUE = { marginTop: 4, fontFamily: FONT[800], fontSize: 14.5, lineHeight: 19, color: '#FFFFFF' };");
-    expect(banner).toContain('v.facts.map((f) => (');
-    expect(banner).toContain("flex: 1, minWidth: 0, alignItems: 'flex-start'");
-    expect(banner).not.toMatch(/CalendarCheck|<Clock|statusColorOf|tb_status_label|tb_updated_label/);
-  });
-  test('right to left: the screen\'s direction runs the rows the other way; the text aligns to the start and end', () => {
-    expect(banner).not.toContain('row-reverse');
-    expect(banner).toContain("const start = isRTL ? 'right' : 'left';");
+  test('right to left: the screen\'s direction runs the rows the other way; the text aligns right and the picture sits at the bottom-left with the same offsets', () => {
+    expect(banner).not.toContain('row-reverse'); // the screen's direction (rtl) already runs a row the other way
+    expect(banner).toContain("const align = isRTL ? 'right' : 'left';");
     expect(banner).toContain("const side = isRTL ? 'left' : 'right';");
   });
   test('the card is one spoken element and the time moves on once a minute', () => {
-    expect(banner).toContain('accessible accessibilityRole="summary" accessibilityLabel={v.label}');
+    expect(banner).toContain('accessible accessibilityRole="summary" accessibilityLabel={label}');
     expect(banner).toContain('startMinuteTicker(() => setNow(Date.now()))');
-    expect(lib).toContain('bannerAccessibilityLabel({');
+    expect(banner).toContain('bannerAccessibilityLabel(');
   });
   test('the timeline: a "Progress" label over a card, 26px markers (check, ring and dot, grey ring), connectors, and the step text', () => {
     expect(card).toContain("t('td_progress')");

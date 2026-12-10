@@ -158,13 +158,13 @@ export function OtpScreen({ titleKey, identifier, contact, note, session, compac
             <Input large value={editValue} onChangeText={setEditValue} autoCapitalize="none" placeholder={t('ph_phone_or_email')} />
             <View className="mt-2.5 flex-row justify-end gap-4">
               <Text className="font-inter-bold text-[13.5px] text-faint" onPress={() => setEditing(false)}>{t('sos_modal_cancel')}</Text>
-              <Text className="font-inter-bold text-[13.5px] text-primary" onPress={savingEdit || isOffline ? undefined : saveEdit}>{savingEdit ? 'Sending…' : 'Save & resend'}</Text>
+              <Text className="font-inter-bold text-[13.5px] text-primary" onPress={savingEdit || isOffline ? undefined : saveEdit}>{savingEdit ? t('otp_sending') : t('otp_save_resend')}</Text>
             </View>
           </View>
         ) : (
           <Text className={`${compact ? 'mb-6 mt-1.5 text-[14px]' : 'mb-8 mt-3.5 text-center text-[15.5px]'} text-muted`}>
             {t('otp_sent_to')} <Text className="font-inter-bold text-navy">{contact || currentId}</Text>
-            {onChangeIdentifier ? <Text className="font-inter-bold text-[11px] text-primary" onPress={startEdit}> Edit</Text> : null}
+            {onChangeIdentifier ? <Text className="font-inter-bold text-[11px] text-primary" onPress={startEdit}>{` ${t('pd_edit')}`}</Text> : null}
           </Text>
         )}
 
@@ -172,13 +172,13 @@ export function OtpScreen({ titleKey, identifier, contact, note, session, compac
         {shownError ? <Text className={`mt-2.5 text-[13px] ${isTransientOtpKind(errorKind) ? 'text-muted' : 'text-danger'} ${compact ? '' : 'text-center'}`}>{shownError}</Text> : null}
         <View className={`items-center ${compact ? 'mt-4' : 'mt-5'}`}>
           {secondsLeft > 0 ? (
-            <Text className="text-[14.5px] text-faint">Resend OTP in {formatTime(secondsLeft)}</Text>
+            <Text className="text-[14.5px] text-faint">{t('otp_resend_in', { time: formatTime(secondsLeft) })}</Text>
           ) : onResend ? (
             <Pressable onPress={resend} disabled={resending || isOffline} accessibilityRole="button" accessibilityState={{ disabled: resending || isOffline }} accessibilityHint={isOffline ? t('net_offline_text') : undefined} style={isOffline ? { opacity: 0.45 } : undefined}>
-              <Text className="font-inter-bold text-[14.5px] text-primary">{resending ? 'Resending…' : 'Resend OTP'}</Text>
+              <Text className="font-inter-bold text-[14.5px] text-primary">{resending ? t('otp_resending') : t('otp_resend_btn')}</Text>
             </Pressable>
           ) : (
-            <Text className="text-[14.5px] text-faint">{"Didn't get it? Go back and try again."}</Text>
+            <Text className="text-[14.5px] text-faint">{t('otp_no_resend')}</Text>
           )}
         </View>
         {recaptcha ? <RecaptchaNotice /> : null}

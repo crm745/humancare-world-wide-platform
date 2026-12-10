@@ -29,10 +29,20 @@ export function switchTab(target) {
   router.navigate(target);
 }
 
+// ---- destinations that may come from outside -----------------------------------------------------------------------------------------
+// The password reset screens carry "where to go back to" in their address, so anyone who can send a link can write it. Only these two are ever used; anything else (another site,
+// "//host", another scheme, a repeated parameter, nothing at all) is the patient Login.
+export const RESET_ORIGINS = ['/login', '/corporate-login'];
+export const safeResetOrigin = (value) => (typeof value === 'string' && RESET_ORIGINS.includes(value) ? value : '/login');
+
+// A screen of this app: one leading "/" and then not another "/" or "\". Expo Router hands anything with a scheme or "//" to the system (another site, another app), which navReplace never does.
+const isAppPath = (target) => /^\/(?![/\\])/.test(String(pathOf(target) || ''));
+
 // Mirrors the prototype's navReplace(): clear history, then show `path`.
 // A tab (Home after a request is sent, "All Active Requests") while the tabs are on screen: go back to them in place, so the screens that are already built are shown, and whatever sits above
 // them is closed. Everything else (sign-in, sign-out, a screen that is not a tab, or a tab when none is on screen yet) clears the history and replaces, exactly as before.
 export function navReplace(path) {
+  if (!isAppPath(path)) return;
   if (!replaceGuard.allow(targetKey(path))) return;
   if (tabsMounted > 0 && isTabTarget(path)) {
     // The tab is already built, so its params would not change if they were the same as last time ("All Active Requests" twice): `at` makes each request new, and the screen reads it.

@@ -76,7 +76,8 @@ function ServiceCard() {
   return (
     <View className="flex-row items-center gap-3 rounded-2xl border border-line bg-white px-3 py-2">
       <ServiceIconTile serviceKey={key} />
-      <Text className="min-w-0 flex-1 font-inter-bold text-[14px] text-navy" numberOfLines={2}>{t(tile.title)}</Text>
+      {/* No line limit: a long service name (Private Charter in English at 320 px) wraps to a third line instead of being cut off. */}
+      <Text className="min-w-0 flex-1 font-inter-bold text-[14px] text-navy">{t(tile.title)}</Text>
       <Pressable
         onPress={change} accessibilityRole="button" accessibilityLabel={t('req_change_service')}
         className="min-h-[44px] min-w-[44px] items-center justify-center px-2 active:opacity-70"

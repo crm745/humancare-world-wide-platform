@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useApp } from '../state/AppContext';
 import { errorText } from '../lib/errorText';
-import { navReplace } from '../lib/nav';
+import { navReplace, safeResetOrigin } from '../lib/nav';
 import { apiPost } from '../lib/api';
 import { BackButton, Body, Screen } from '../components/layout';
 import { Button, Heading, Spacer, Text } from '../components/ui';
@@ -12,7 +12,8 @@ import { NeedsInternet } from '../components/network/NeedsInternet';
 
 export default function ResetPassword() {
   const { t, toast } = useApp();
-  const { identifier, origin = '/login' } = useLocalSearchParams();
+  const { identifier, origin: requestedOrigin } = useLocalSearchParams();
+  const origin = safeResetOrigin(requestedOrigin); // from the address, so never used as it arrives
   const [code, setCode] = useState('');
   const [pwd1, setPwd1] = useState('');
   const [pwd2, setPwd2] = useState('');
