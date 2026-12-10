@@ -24,7 +24,7 @@
 const os = require('os');
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isCommercialDealKey } = require('./bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, MORTAL_SERVICE_KEY } = require('./bitrix-config');
 const { quotationCaseProblem, quotationServiceKeys } = require('../quotations/quotation-eligibility');
 const { serviceCapabilityStatus } = require('./deal-services');
 const { serviceValueProblem } = require('./deal-document-safeguards');
@@ -32,7 +32,7 @@ const { testMarkerProblem, isProductionDataEnvironment } = require('../../common
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { gatewayForPass } = require('./queue/dispatcher');
 const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
-const { resolveProfile, activeProfileName } = require('./bitrix-profiles');
+const { resolveProfile, activeProfileName, HMR_PROFILE } = require('./bitrix-profiles');
 const { linkProfileProblem, dealProblem, isClosedStage } = require('./bitrix-profile-runtime');
 const bitrixDealApi = require('./bitrix-deal.api');
 const defaultStore = require('./quotation-sync.store');
@@ -58,6 +58,11 @@ class LeaseLostError extends Error {
 class ConcurrentChangeError extends Error {
   constructor() { super('The quotation changed during processing; nothing was written.'); this.name = 'ConcurrentChangeError'; }
 }
+
+// HMR (mortal) is synchronized exactly like Commercial in everything that matters here: no review step, no Private Charter identity binding and no "replaced under the
+// same file id" hold (so the unpublished-version rules are the plain ones), the accepted-quotation / invoice protection applies, and the downloaded file's checksum is
+// named in the audit trail. Private Charter is the only service that is not "direct".
+const isDirectQuotationKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey);
 
 const makeWorkerId = () => `${os.hostname()}:${process.pid}:${crypto.randomBytes(4).toString('hex')}`.slice(0, 64);
 
@@ -181,8 +186,8 @@ async function writeVersion(ctx, claim, link, caseRecord, content) {
   let stagedUnused = false;
   const result = await ctx.prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM cases WHERE id = ${caseRecord.id} FOR UPDATE`; // serialises every quotation writer of this Case
-    // A Commercial Case whose quotation was accepted, or that has an invoice, takes no new or changed version. Decided under the same lock as the write.
-    if (isCommercialDealKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey)) {
+    // A Commercial or HMR Case whose quotation was accepted, or that has an invoice, takes no new or changed version. Decided under the same lock as the write.
+    if (isDirectQuotationKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey)) {
       const protectedBy = await commercialProtection(tx, caseRecord.id);
       if (protectedBy) {
         const done = await ctx.store.writeResult(tx, claim, { status: 'completed', lastError: protectedBy.code });
@@ -210,11 +215,11 @@ async function writeVersion(ctx, claim, link, caseRecord, content) {
       validationError: content.money.error, lastSeenAt: ctx.now(),
     };
     // Private Charter: other bytes under the file id the head already has, or held bytes that no person has published yet.
-    const hold = !isCommercialDealKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey) && Boolean(head) && (head.sha256 !== content.sha256
+    const hold = !isDirectQuotationKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey) && Boolean(head) && (head.sha256 !== content.sha256
       ? head.bitrixFileId === content.fileId
       : !head.publishedAt && await isHeld(tx, head));
     // Commercial publication is automatic, so its trail also names the downloaded file's checksum.
-    const proof = isCommercialDealKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey) ? { sha256: content.sha256 } : {};
+    const proof = isDirectQuotationKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey) ? { sha256: content.sha256 } : {};
     if (decision.action === 'create') {
       const row = await tx.caseQuotation.create({
         data: { caseId: caseRecord.id, dealLinkId: link.id, versionNumber: decision.versionNumber, ...fields, status: 'draft', workingSlot: 1, scanStatus: 'pending', revision: 0 },
@@ -257,15 +262,24 @@ async function asksContentCheck(ctx, claim) {
 }
 
 // ---- one event ------------------------------------------------------------------------------------------------------------
-async function processQuotationEvent(ctx, claim) {
-  // The profile decides the pipeline's quotation fields, category, reference field and closed stages (BITRIX_DEAL_PROFILE, no default).
-  const profile = resolveProfile(ctx.env);
+// `lane` is how the event was found: 'default' (Private Charter and Commercial: the profile named by BITRIX_DEAL_PROFILE, no default) or 'hmr' (found by the HMR finder:
+// HMR's FIXED profile, never BITRIX_DEAL_PROFILE). A lane only ever processes its own services: an HMR Case in the default lane, or another service's in the HMR lane,
+// is refused before any Bitrix24 call.
+async function processQuotationEvent(ctx, claim, lane = 'default') {
+  const mortalLane = lane === 'hmr';
+  // The profile decides the pipeline's quotation fields, category, reference field and closed stages.
+  const profile = mortalLane ? HMR_PROFILE : resolveProfile(ctx.env);
   if (!profile) {
     ctx.log.error(`[quotation-sync] event ${claim.id}: not processed (profile_not_configured).`);
     return { outcome: 'profile_not_configured' };
   }
   const link = await ctx.prisma.bitrixDealLink.findUnique({ where: { caseId: claim.caseId }, include: { case: { include: { serviceRequest: true } } } });
   if (!link || !link.bitrixDealId || link.bitrixDealId !== claim.dealId) return failDefinitively(ctx, claim, 'deal_not_linked');
+  const linkedKey = link.case && link.case.serviceRequest && link.case.serviceRequest.serviceKey;
+  if (isMortalDealKey(linkedKey) !== mortalLane) {
+    ctx.log.error(`[quotation-sync] event ${claim.id}: not processed (service_lane_mismatch).`);
+    return { outcome: 'service_lane_mismatch' };
+  }
   // A Case's Deal of the other profile is never read: nothing is called and the event is left as it is.
   const linkIssue = linkProfileProblem(link, profile);
   if (linkIssue) {
@@ -279,28 +293,29 @@ async function processQuotationEvent(ctx, claim) {
   const caseRecord = link.case;
   const request = caseRecord && caseRecord.serviceRequest;
   const commercial = isCommercialDealKey(request && request.serviceKey);
-  // A Commercial event waits untouched while its switch is off, or (outside explicit production) for a record without the E2E-TEST marker.
-  if (commercial) {
+  const direct = commercial || mortalLane; // Commercial or HMR: no Private Charter identity binding, no review hold
+  // A Commercial or HMR event waits untouched while its switch is off, or (outside explicit production) for a record without the E2E-TEST marker.
+  if (direct) {
     const blocked = !serviceCapabilityStatus(request.serviceKey, 'quotation', ctx.env).allowed ? 'quotation_switched_off' : testMarkerProblem(request.patientName, ctx.env);
     if (blocked) {
       ctx.log.warn(`[quotation-sync] event ${claim.id}: not processed (${blocked}).`);
       return { outcome: blocked };
     }
   }
-  if (quotationCaseProblem(caseRecord && { ...caseRecord, bitrixDealLink: link }, request)) return failDefinitively(ctx, claim, 'case_not_eligible', caseRecord);
-  // A Commercial read names its service, so the API client checks that service's switches and no Private Charter one.
-  const access = { env: ctx.env, ...(commercial && { serviceKey: request.serviceKey, capability: 'quotation' }) };
+  if (quotationCaseProblem(caseRecord && { ...caseRecord, bitrixDealLink: link }, request, ctx.env)) return failDefinitively(ctx, claim, 'case_not_eligible', caseRecord);
+  // A Commercial or HMR read names its service, so the API client checks that service's switches and no Private Charter one.
+  const access = { env: ctx.env, ...(direct && { serviceKey: request.serviceKey, capability: 'quotation' }) };
   if (CLOSED_CASE_STATUSES.has(caseRecord.status)) return complete(ctx, claim, 'case_closed', 'case_closed');
 
   const read = await ctx.api.getDeal(claim.dealId, access);
   if (read.status === 'not_found') return failDefinitively(ctx, claim, 'deal_not_found', caseRecord);
   if (read.status !== 'ok') return retryLater(ctx, claim, 'bitrix_read_failed', caseRecord);
   const deal = read.deal;
-  // Commercial also needs the travel type's own Required Service (Stretcher 2848, Wheelchair 2850).
-  const dealIssue = dealProblem(profile, deal, claim.dealId, caseRecord.referenceNumber) || (commercial ? serviceValueProblem(request.serviceKey, deal) : null);
+  // Commercial also needs the travel type's own Required Service (Stretcher 2848, Wheelchair 2850); HMR needs its own (the configured, verified option).
+  const dealIssue = dealProblem(profile, deal, claim.dealId, caseRecord.referenceNumber) || (direct ? serviceValueProblem(request.serviceKey, deal, ctx.env) : null);
   if (dealIssue) return failDefinitively(ctx, claim, dealIssue, caseRecord);
   // Private Charter: no file is read, downloaded or stored from a Deal whose identity is not verified (private-charter-identity.js).
-  if (!commercial) {
+  if (!direct) {
     const identity = await privateCharterReadProblem({ prisma: ctx.prisma, env: ctx.env, profile, caseRecord, dealId: claim.dealId, deal });
     if (identity === 'run_secret_missing') return retryLater(ctx, claim, identity, caseRecord);
     if (identity) return failDefinitively(ctx, claim, `identity_${identity}`, caseRecord);
@@ -317,10 +332,11 @@ async function processQuotationEvent(ctx, claim) {
     ctx.log.error(`[ALERT] Bitrix24 quotation file removed for case ${caseRecord.id} (deal ${claim.dealId}); the stored version is unchanged.`);
     return complete(ctx, claim, 'file_removed', 'file_removed', quotationAudit('quotation.file_removed_in_bitrix', claim, caseRecord, head, { reasonCode: 'file_empty_in_bitrix' }));
   }
-  if (sameAsHead(signature, head) && (commercial || !(await asksContentCheck(ctx, claim)))) return complete(ctx, claim, 'unchanged', 'unchanged');
+  if (sameAsHead(signature, head) && (direct || !(await asksContentCheck(ctx, claim)))) return complete(ctx, claim, 'unchanged', 'unchanged');
 
   // Only now the file itself: the one extra read that carries the download link, then the download.
-  const fileRead = await ctx.api.getDealFileField(claim.dealId, quotationFields.FILE, access);
+  // HMR: this read is separate from the identity read above, so it also asserts the Deal's own category (Category 16) in its answer; a missing category is a refusal.
+  const fileRead = await ctx.api.getDealFileField(claim.dealId, quotationFields.FILE, mortalLane ? { ...access, expectedCategoryId: profile.categoryId } : access);
   if (fileRead.status === 'not_found') return failDefinitively(ctx, claim, 'deal_not_found', caseRecord);
   if (fileRead.status !== 'ok') return retryLater(ctx, claim, 'bitrix_file_read_failed', caseRecord);
   if (!fileRead.file || fileRead.file.id !== signature.fileId) return retryLater(ctx, claim, 'file_changed_during_read', caseRecord);
@@ -352,7 +368,7 @@ async function processQuotationEvent(ctx, claim) {
   // file id, or it could never match the Deal again.
   const latest = await ctx.prisma.caseQuotation.findFirst({ where: { caseId: caseRecord.id }, orderBy: { versionNumber: 'desc' } });
   if (latest && decideVersion(latest, fingerprint).action === 'unchanged') {
-    if (commercial || !holdsOldReference(latest, claim, signature)) return complete(ctx, claim, 'unchanged', 'unchanged_content');
+    if (direct || !holdsOldReference(latest, claim, signature)) return complete(ctx, claim, 'unchanged', 'unchanged_content');
     return settle(() => adoptReference(ctx, claim, caseRecord, content, signature));
   }
 
@@ -383,7 +399,14 @@ async function runQuotationSync(overrides = {}) {
   const results = [];
   // Each service has its own batch, so one service's backlog never takes another's place.
   const ids = [];
+  const hmrIds = new Set(); // found by the HMR finder: processed in the HMR lane only
   for (const serviceKey of services) {
+    if (serviceKey === MORTAL_SERVICE_KEY) {
+      const found = await ctx.store.findHmrCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env));
+      for (const id of found) hmrIds.add(id);
+      ids.push(...found);
+      continue;
+    }
     ids.push(...(serviceKey === PRIVATE_CHARTER_KEY
       ? await ctx.store.findCandidateIds(ctx.prisma, BATCH_SIZE, scope, activeProfileName(ctx.env))
       : await ctx.store.findCommercialCandidateIds(ctx.prisma, BATCH_SIZE, scope, serviceKey, isProductionDataEnvironment(ctx.env))));
@@ -393,7 +416,7 @@ async function runQuotationSync(overrides = {}) {
     if (!claim) continue;
     claimed += 1;
     try {
-      results.push({ eventId: id, ...(await processQuotationEvent(ctx, claim)) });
+      results.push({ eventId: id, ...(await processQuotationEvent(ctx, claim, hmrIds.has(id) ? 'hmr' : 'default')) });
     } catch (err) {
       // Rolled back or unknown: nothing partial exists. The lease expires and recovery retries the event.
       ctx.log.error(`[quotation-sync] event ${claim.id}: ${err && err.name ? err.name : 'error'}; left for lease recovery.`);

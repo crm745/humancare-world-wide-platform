@@ -7,6 +7,7 @@
 // this worker claimed, locked_by, a lease still in the future); 0 rows = the lease was lost and the worker writes nothing else.
 const { QUOTATION_SYNC_EVENT, QUOTATION_ENTITY_TYPE } = require('./quotation-outbox');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
+const { MORTAL_SERVICE_KEY } = require('./bitrix-config');
 const { normalizeCaseIds, SYNTHETIC_IDENTITY_PREFIX } = require('./deal-outbox.store');
 const { TEST_MARKER } = require('../../common/safety/test-data-marker');
 
@@ -61,6 +62,30 @@ async function findCommercialCandidateIds(db, limit, scope, serviceKey, producti
   return rows.map((r) => Number(r.id));
 }
 
+// Due events of HUMAN MORTAL REMAINS: its own finder, never shared with Commercial's (which is bound to the "actual" profile). A linked Deal of the "hmr" profile in
+// Category 16 with a Deal ID, no Lead, never a synthetic identity and, unless `productionData`, only an E2E-TEST record, and an event stamped "hmr".
+async function findHmrCandidateIds(db, limit, scope, productionData) {
+  const caseIds = normalizeCaseIds(scope && scope.caseIds);
+  const rows = await db.$queryRawUnsafe(
+    `SELECT o.id AS id
+     FROM integration_outbox o
+     JOIN cases c ON c.id = o.case_id
+     JOIN service_requests sr ON sr.id = c.service_request_id
+     JOIN bitrix_deal_links l ON l.case_id = c.id
+     WHERE o.event_type = ? AND o.entity_type = ? AND o.status = 'pending'
+       AND o.next_attempt_at <= UTC_TIMESTAMP(3)
+       AND (o.locked_until IS NULL OR o.locked_until <= UTC_TIMESTAMP(3))
+       AND sr.service_key = ? AND sr.bitrix_lead_id IS NULL AND l.profile = 'hmr' AND l.category_id = '16' AND l.bitrix_deal_id IS NOT NULL
+       AND sr.patient_name NOT LIKE ? AND (? = 1 OR sr.patient_name LIKE ?)
+       AND JSON_UNQUOTE(JSON_EXTRACT(o.payload, '$.profile')) = 'hmr'
+       ${caseIds ? `AND o.case_id IN (${marks(caseIds)})` : ''}
+     ORDER BY o.id
+     LIMIT ?`,
+    QUOTATION_SYNC_EVENT, QUOTATION_ENTITY_TYPE, MORTAL_SERVICE_KEY, `${SYNTHETIC_IDENTITY_PREFIX}%`, productionData ? 1 : 0, `${TEST_MARKER}%`, ...(caseIds || []), limit,
+  );
+  return rows.map((r) => Number(r.id));
+}
+
 /** Takes one due event, or null when it cannot be taken (someone else holds it, or it is not due). */
 async function claim(db, { id, workerId, leaseSeconds }) {
   return db.$transaction(async (tx) => {
@@ -111,4 +136,4 @@ async function recoverExpiredLeases(db, { maxClaims, caseIds }) {
   return { failed: Number(failed), pending: Number(pending) };
 }
 
-module.exports = { findCandidateIds, findCommercialCandidateIds, claim, writeResult, recoverExpiredLeases, cleanError };
+module.exports = { findCandidateIds, findCommercialCandidateIds, findHmrCandidateIds, claim, writeResult, recoverExpiredLeases, cleanError };

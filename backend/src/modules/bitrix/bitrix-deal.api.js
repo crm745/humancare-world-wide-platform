@@ -348,6 +348,12 @@ async function getDealFileField(dealId, fieldName, options) {
   const item = data.result && typeof data.result === 'object' && !Array.isArray(data.result) ? data.result.item : null;
   if (!item || typeof item !== 'object' || Array.isArray(item)) return { status: 'uncertain', reason: 'unexpected_shape' };
   if (String(item.id) !== String(dealId)) return { status: 'uncertain', reason: 'wrong_deal' };
+  // OPT-IN (HMR only): the Deal's own category, as this very answer reports it (crm.item.get returns `categoryId`, verified against the portal), must be the one the
+  // caller expects. This read is separate from the identity read, so a Deal moved to another pipeline in between is caught here. A missing or different category is
+  // never read as valid. A caller that passes nothing (Private Charter, Commercial, the test pipeline) is exactly as before.
+  if (options && options.expectedCategoryId !== undefined && (item.categoryId === undefined || item.categoryId === null || String(item.categoryId) !== String(options.expectedCategoryId))) {
+    return { status: 'uncertain', reason: 'category_mismatch' };
+  }
   // Bitrix returns an empty field as an explicit null. A key that is not in the answer at all is not "empty": it may be a wrong
   // field name or a permission problem, so it is not read as "no file".
   if (!Object.prototype.hasOwnProperty.call(item, fieldName)) return { status: 'uncertain', reason: 'field_not_in_answer' };

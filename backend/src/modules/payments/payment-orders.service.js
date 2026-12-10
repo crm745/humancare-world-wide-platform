@@ -18,7 +18,7 @@
 // Lock order: invoice FIRST, then the payment row (the quotation is only read), as in M7.
 const { prisma } = require('../../db/prisma');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
-const { isCommercialDealKey } = require('../bitrix/bitrix-config');
+const { isCommercialDealKey, isMortalDealKey } = require('../bitrix/bitrix-config');
 const { quotationCaseProblem } = require('../quotations/quotation-eligibility');
 const { isUnderDealReview } = require('../../common/constants/deal-review.constants');
 const { partialPaymentAllowed, isPrivateCharterInvoice } = require('./partial-payment-authority');
@@ -110,8 +110,11 @@ const ownedBy = (invoice, userId) => Boolean(invoice && invoice.case && invoice.
 const utcDay = (value) => { const d = new Date(value); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
 const isOverdue = (dueDate, now) => Boolean(dueDate) && utcDay(now) > utcDay(dueDate);
 
-// Private Charter by its service key, as before; Commercial only as an eligible quotation Case (quotations/quotation-eligibility.js).
-const payableService = (caseRecord, request) => request.serviceKey === PRIVATE_CHARTER_KEY || (isCommercialDealKey(request.serviceKey) && !quotationCaseProblem(caseRecord, request));
+// Private Charter by its service key, as before; Commercial and HMR only as an eligible quotation Case (quotations/quotation-eligibility.js; for HMR that includes its
+// own quotation switch, so with it off no HMR invoice is payable). HMR is full payment only: partial-payment-authority.js refuses any part payment for every service but
+// Private Charter, and no Operations authority exists.
+const payableService = (caseRecord, request) => request.serviceKey === PRIVATE_CHARTER_KEY
+  || ((isCommercialDealKey(request.serviceKey) || isMortalDealKey(request.serviceKey)) && !quotationCaseProblem(caseRecord, request));
 
 // The public error code naming why this invoice may not receive a new payment order, or null.
 function eligibilityProblem(invoice, now) {

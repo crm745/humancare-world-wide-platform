@@ -62,6 +62,9 @@ const MORTAL_SERVICE_KEY = 'mortal';
 const MORTAL_DEAL_FLAG = 'BITRIX_MORTAL_REMAINS_DEAL_ENABLED';
 const MORTAL_REQUIRED_SERVICE_VARIABLE = 'BITRIX_MORTAL_REMAINS_REQUIRED_SERVICE_OPTION_ID';
 const MORTAL_DOCUMENT_AUTO_SHARE_FLAG = 'BITRIX_MORTAL_REMAINS_DOCUMENT_AUTO_SHARE_ENABLED';
+// HMR quotations: its OWN switch, OFF unless exactly "true". It is read by deal-services.js (serviceCapabilityStatus('mortal', 'quotation')), which also needs the master
+// switch, the HMR Deal switch and the verified Required Service option. No Private Charter or Commercial switch is read, and none of them opens HMR.
+const MORTAL_QUOTATION_FLAG = 'BITRIX_MORTAL_REMAINS_QUOTATION_ENABLED';
 const MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE = 'BITRIX_MORTAL_REMAINS_DOCUMENT_AUTO_SHARE_ADMIN_ID';
 const isMortalDealKey = (serviceKey) => serviceKey === MORTAL_SERVICE_KEY;
 const isMortalDealRequested = (env = process.env) => env[MORTAL_DEAL_FLAG] === 'true';
@@ -207,7 +210,7 @@ module.exports = {
   COMMERCIAL_CAPABILITY_FLAGS,
   dealFlagState,
   isCommercialDealKey,
-  MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, MORTAL_DOCUMENT_AUTO_SHARE_FLAG, MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE,
+  MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, MORTAL_DOCUMENT_AUTO_SHARE_FLAG, MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE, MORTAL_QUOTATION_FLAG,
   isMortalDealKey, isMortalDealRequested, isMortalDealEnabled, isMortalDocumentAutoShareRequested, isMortalDocumentAutoShareEnabled,
   mortalRequiredServiceOption, mortalDocumentAutoShareAdminId, isCaseDocumentDealKey,
   isQuotationSyncRequested,

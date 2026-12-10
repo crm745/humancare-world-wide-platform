@@ -3,7 +3,7 @@
 // Pure: no database, no network. The switches themselves are read by bitrix-config.js.
 //
 // Used by the Deal worker (which services it serves), the manual recovery, document sharing and the inbound side (inbox and reconciliation sweep).
-// Quotations: Private Charter and Commercial (modules/quotations/quotation-eligibility.js).
+// Quotations: Private Charter, Commercial and (behind its own switch) HMR (modules/quotations/quotation-eligibility.js).
 //
 // Pipeline ownership: a definition names the profiles it supports; category, initial stage and Case reference field come from that profile
 // (bitrix-profiles.js). There is still ONE active profile (BITRIX_DEAL_PROFILE); a service whose profiles do not include it is not processed.
@@ -13,7 +13,7 @@
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const {
   COMMERCIAL_DEAL_FLAGS, COMMERCIAL_CAPABILITY_FLAGS, dealFlagState, isBitrixSyncEnabled, isPrivateCharterDealWorkerActive, isQuotationSyncActive,
-  MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, MORTAL_DOCUMENT_AUTO_SHARE_FLAG, MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE,
+  MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, MORTAL_DOCUMENT_AUTO_SHARE_FLAG, MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE, MORTAL_QUOTATION_FLAG,
   isMortalDealKey, isMortalDealRequested, isMortalDocumentAutoShareRequested, mortalRequiredServiceOption, mortalDocumentAutoShareAdminId,
 } = require('./bitrix-config');
 const { resolveProfile, PROFILE_ACTUAL, PROFILE_TEST, HMR_PROFILE, PROFILE_HMR } = require('./bitrix-profiles');
@@ -129,7 +129,15 @@ function serviceCapabilityStatus(serviceKey, capability, env = process.env) {
     // shared file needs its own switch and the master switch; this capability check does NOT read the verified option. The option is still REQUIRED for a removal to
     // happen: the worker verifies the Deal first (dealVerificationProblem -> serviceValueProblem), and without the configured Required Service option no HMR Deal can be
     // verified ('required_service_unverified'), so the removal goes to a person and no file is touched. Fail closed: a file is removed only from a verified HMR Deal.
-    // With the HMR switch off nothing is shared or removed. HMR has no stage synchronization or quotation.
+    // With the HMR switch off nothing is shared or removed. HMR has no stage synchronization.
+    // 'quotation': its OWN switch (BITRIX_MORTAL_REMAINS_QUOTATION_ENABLED) AND everything Deal creation needs (HMR switch, master switch, the verified Required Service
+    // option). No Private Charter or Commercial flag is read. Off, absent or invalid = not allowed (an invalid value is alerted by reportMortalDealConfiguration).
+    if (capability === 'quotation') {
+      const state = dealFlagState(MORTAL_QUOTATION_FLAG, env);
+      if (state === 'off') return verdict('switched_off');
+      if (state === 'invalid') return verdict('configuration_invalid');
+      return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
+    }
     if (capability === 'documents_share') return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
     if (capability === 'documents_revoke') return verdict(!isBitrixSyncEnabled(env) ? 'master_switch_off' : isMortalDealRequested(env) ? null : 'switched_off');
     return verdict('capability_not_supported');
@@ -176,6 +184,7 @@ function reportCommercialDealConfiguration(env = process.env, log = console) {
 function reportMortalDealConfiguration(env = process.env, log = console) {
   const status = dealServiceStatus(MORTAL_SERVICE_KEY, env);
   if (status.problems.length) log.error(`[ALERT] Bitrix24 Deal configuration: ${MORTAL_SERVICE_KEY} is disabled (${status.problems.join(', ')}); check ${MORTAL_DEAL_FLAG} and ${MORTAL_REQUIRED_SERVICE_VARIABLE}.`);
+  if (dealFlagState(MORTAL_QUOTATION_FLAG, env) === 'invalid') log.error(`[ALERT] Bitrix24 HMR configuration: ${MORTAL_QUOTATION_FLAG} has an invalid value and is treated as off.`);
   const autoShareState = dealFlagState(MORTAL_DOCUMENT_AUTO_SHARE_FLAG, env);
   if (autoShareState === 'invalid') {
     log.error(`[ALERT] Bitrix24 HMR configuration: ${MORTAL_DOCUMENT_AUTO_SHARE_FLAG} has an invalid value and is treated as off.`);

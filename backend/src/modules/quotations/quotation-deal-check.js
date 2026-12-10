@@ -9,7 +9,8 @@ const { serviceValueProblem } = require('../bitrix/deal-document-safeguards');
 const { privateCharterReadProblem } = require('../bitrix/private-charter-identity');
 const { quotationFieldsForProfile, readQuotationSignature, sameAsHead, NO_FILE, enqueueQuotationContentCheck } = require('../bitrix/quotation-outbox');
 const { isQuotationSyncActive } = require('../bitrix/bitrix-config');
-const { resolveProfile, PROFILE_ACTUAL } = require('../bitrix/bitrix-profiles');
+const { resolveProfile, PROFILE_ACTUAL, HMR_PROFILE, HMR_QUOTED_STAGE_ID } = require('../bitrix/bitrix-profiles');
+const { isMortalDealKey } = require('../bitrix/bitrix-config');
 const bitrixDealApi = require('../bitrix/bitrix-deal.api');
 const { REQUIRED_STAGE_ID } = require('./quotation-auto-publish.config');
 
@@ -22,7 +23,8 @@ async function privateCharterProblem({ prisma, env }, profile, q, deal) {
 
 // The Deal must be this Case's Deal, in the stage "Quoted", still holding exactly this file, amount and currency (and, Commercial, the travel type's own
 // Required Service). Resolves { problem } (a short code) or { facts } (what was verified, for the audit trail).
-async function checkDeal({ prisma, api, env }, profile, q, { caseRecord, serviceKey, commercial }) {
+// `requiredStage` is the one stage a quotation may be published in (the Private Charter / Commercial "Quoted" stage unless the caller names its own: HMR's).
+async function checkDeal({ prisma, api, env }, profile, q, { caseRecord, serviceKey, commercial, requiredStage = REQUIRED_STAGE_ID }) {
   const fields = quotationFieldsForProfile(profile);
   const link = await prisma.bitrixDealLink.findUnique({ where: { caseId: q.caseId } });
   if (!link || !link.bitrixDealId || link.bitrixDealId !== q.bitrixDealId) return { problem: 'deal_not_linked' };
@@ -33,12 +35,12 @@ async function checkDeal({ prisma, api, env }, profile, q, { caseRecord, service
   const read = await api.getDeal(q.bitrixDealId, { env, ...(commercial && { serviceKey, capability: 'quotation' }) });
   if (read.status !== 'ok') return { problem: 'bitrix_unavailable' };
   if (dealProblem(profile, read.deal, q.bitrixDealId, caseRecord.referenceNumber)) return { problem: 'deal_mismatch' };
-  if (commercial && serviceValueProblem(serviceKey, read.deal)) return { problem: 'travel_type_mismatch' };
+  if (commercial && serviceValueProblem(serviceKey, read.deal, env)) return { problem: 'travel_type_mismatch' };
   if (!commercial) {
     const identity = await privateCharterProblem({ prisma, env }, profile, q, read.deal);
     if (identity) return { problem: identity };
   }
-  if (read.deal.STAGE_ID !== REQUIRED_STAGE_ID) return { problem: 'stage_not_quoted' };
+  if (read.deal.STAGE_ID !== requiredStage) return { problem: 'stage_not_quoted' };
   const signature = readQuotationSignature(read.deal, fields);
   if (signature.fileId === NO_FILE || signature.fileId === 'invalid' || !sameAsHead(signature, q)) return { problem: 'bitrix_content_differs' };
   return { facts: { serviceKey, bitrixDealId: q.bitrixDealId, bitrixStageId: read.deal.STAGE_ID, dealSyncStatus: link.syncStatus ?? null, scanStatus: q.scanStatus } };
@@ -51,6 +53,31 @@ async function checkCommercialDealNow({ prisma, api, env }, q, caseRecord) {
   if (!profile || profile.name !== PROFILE_ACTUAL || !quotationFieldsForProfile(profile)) return { problem: 'bitrix_unavailable' };
   try {
     return await checkDeal({ prisma, api: api || bitrixDealApi, env }, profile, q, { caseRecord, serviceKey: caseRecord.serviceRequest.serviceKey, commercial: true });
+  } catch {
+    return { problem: 'bitrix_unavailable' };
+  }
+}
+
+// The same check for a PERSON's publication of an HMR quotation, on HMR's FIXED profile (never BITRIX_DEAL_PROFILE). It is Commercial's strict check (the link, the
+// Deal ID, Category 16, the exact Case reference, the Required Service option, the Quoted stage C16:UC_HE6L52, and the stored file id, amount and currency) PLUS the
+// bytes of the live file against the stored checksum, with the Deal read again afterwards: a PDF changed while it was being fetched is seen too. Read only: nothing
+// is written and no synchronization is queued. Anything that cannot be read (a switch off, Bitrix24 unreachable, a category that is missing) is a problem: nothing is
+// published on an unchecked Deal.
+async function checkHmrDealNow({ prisma, api, env }, q, caseRecord) {
+  const fields = quotationFieldsForProfile(HMR_PROFILE);
+  const serviceKey = caseRecord && caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey;
+  if (!fields || !isMortalDealKey(serviceKey)) return { problem: 'bitrix_unavailable' };
+  const ctx = { prisma, api: api || bitrixDealApi, env };
+  const found = { caseRecord, serviceKey, commercial: true, requiredStage: HMR_QUOTED_STAGE_ID };
+  try {
+    const first = await checkDeal(ctx, HMR_PROFILE, q, found);
+    if (first.problem) return first;
+    const field = await ctx.api.getDealFileField(q.bitrixDealId, fields.FILE, { env, serviceKey, capability: 'quotation', expectedCategoryId: HMR_PROFILE.categoryId });
+    if (field.status !== 'ok') return { problem: 'bitrix_file_unverified' };
+    if (!field.file || field.file.id !== q.bitrixFileId) return { problem: 'bitrix_content_differs' };
+    const download = await ctx.api.downloadBitrixFile(field.file, { env, serviceKey, capability: 'quotation' });
+    if (download.sha256 !== q.sha256) return { problem: 'bitrix_file_changed' };
+    return await checkDeal(ctx, HMR_PROFILE, q, found);
   } catch {
     return { problem: 'bitrix_unavailable' };
   }
@@ -127,4 +154,4 @@ async function checkPrivateCharterDealNow({ prisma, api, env }, q) {
   }
 }
 
-module.exports = { checkDeal, checkForAutomation, checkCommercialDealNow, checkPrivateCharterDealNow };
+module.exports = { checkDeal, checkForAutomation, checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow };

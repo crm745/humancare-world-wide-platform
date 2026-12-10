@@ -177,6 +177,12 @@ const HMR_OPTIONS = Object.freeze({
   // The STORED urgency values (request.constants URGENCY): critical_6h | urgent_24h | planned
   TREATMENT_URGENCY: Object.freeze({ critical_6h: 7264, urgent_24h: 7266, planned: 7268 }), // Critical within 6h | Urgent 24h | Planned
 });
+// HMR's Quoted stage: the one stage in which a quotation may be published (quotations/quotation-deal-check.js). Taken from HMR_STAGES' own key, never retyped.
+const HMR_QUOTED_STAGE_ID = 'C16:UC_HE6L52';
+// HMR's quotation fields. Category 16 REUSES the actual pipeline's three (the Quotation PDF - Application single-file field and the Deal's standard Amount and
+// Currency), by reference to the same constants: no new Bitrix field exists for HMR. The sharing is approved only for these exact three ids, each in its own
+// role (SHARED_ACTUAL_HMR below, enforced by assertDisjoint); a Deal is told apart by its category, profile, reference and Required Service, never by these fields.
+const HMR_QUOTATION_FIELD = Object.freeze({ FILE: ACTUAL_QUOTATION_FIELD.FILE, AMOUNT: ACTUAL_QUOTATION_FIELD.AMOUNT, CURRENCY: ACTUAL_QUOTATION_FIELD.CURRENCY });
 const HMR_PROFILE = Object.freeze({
   name: PROFILE_HMR,
   categoryId: 16,
@@ -186,6 +192,8 @@ const HMR_PROFILE = Object.freeze({
   // The shared HumanCare Case Reference Deal field (a plain string); the Deal lookup, reconciliation and the document checks match on it exactly.
   referenceField: ACTUAL_FIELD.CASE_REFERENCE,
   closedStageIds: Object.freeze(['C16:WON', 'C16:LOSE', 'C16:APOLOGY']),
+  quotationFields: HMR_QUOTATION_FIELD,
+  quotationFileMultiple: false, // verified: Quotation PDF - Application is a File field, Multiple: No (exactly one file is read); the Supporting Documents field is NOT this one
   stageIds: Object.freeze(Object.keys(HMR_STAGES)),
   workflowStageIds: Object.freeze(Object.keys(HMR_STAGES).filter((id) => HMR_STAGES[id].workflow)),
   services: Object.freeze(['mortal']),
@@ -257,22 +265,64 @@ function documentsConfig(profile) {
   return { documentsField: profile.documentsField, documentsMultiple: profile.documentsMultiple };
 }
 
-// Self-check used by tests and at load: nothing of the actual profile appears in the test profile or the other way round.
-function assertDisjoint() {
-  const testIds = new Set([String(TEST_PROFILE.categoryId), TEST_PROFILE.newStageId, TEST_PROFILE.documentsField, ...TEST_PROFILE.stageIds, ...Object.values(FIELD), ...Object.values(QUOTATION_FIELD)]);
-  const actualIds = [String(ACTUAL_PROFILE.categoryId), ACTUAL_PROFILE.newStageId, ACTUAL_PROFILE.documentsField, ...ACTUAL_PROFILE.stageIds, ...Object.values(ACTUAL_FIELD), ...Object.values(ACTUAL_QUOTATION_FIELD)];
-  const shared = actualIds.filter((id) => testIds.has(id));
-  if (shared.length) throw new Error(`Bitrix profiles share ids: ${shared.join(', ')}`);
-  // HMR shares only the Case Reference Deal field (a plain string) with the actual profile; nothing else with either other profile.
-  const hmrIds = [String(HMR_PROFILE.categoryId), HMR_PROFILE.newStageId, HMR_PROFILE.documentsField, ...HMR_PROFILE.stageIds, ...Object.values(HMR_FIELD)];
-  const others = new Set([...testIds, ...actualIds.filter((id) => id !== ACTUAL_FIELD.CASE_REFERENCE)]);
-  const hmrShared = hmrIds.filter((id) => others.has(id));
-  if (hmrShared.length) throw new Error(`The HMR profile shares ids: ${hmrShared.join(', ')}`);
+// The ONLY ids the actual and HMR profiles may both use, each bound to the ROLE it plays. Anything else shared between them is refused at load. An id here
+// is valid only in its own role on BOTH sides (a quotation PDF id as a documents field, an amount as a reference field, ... is refused). Every entry is built from
+// the existing constants, so it cannot drift from the profiles; do not add an entry without an explicit approval.
+const SHARED_ACTUAL_HMR = Object.freeze([
+  Object.freeze({ role: 'case_reference', id: ACTUAL_FIELD.CASE_REFERENCE }),
+  Object.freeze({ role: 'quotation_file', id: ACTUAL_QUOTATION_FIELD.FILE }),
+  Object.freeze({ role: 'quotation_amount', id: ACTUAL_QUOTATION_FIELD.AMOUNT }),
+  Object.freeze({ role: 'quotation_currency', id: ACTUAL_QUOTATION_FIELD.CURRENCY }),
+]);
+
+// [{ id, role }] for every id a profile uses. `named` are the roles that may be shared; everything else carries the role 'own'.
+const quotationRolesOf = (fields) => (fields ? [['quotation_file', fields.FILE], ['quotation_amount', fields.AMOUNT], ['quotation_currency', fields.CURRENCY]] : []);
+function idsOf(profile, own, extra = []) {
+  return [
+    ['own', String(profile.categoryId)], ['own', profile.newStageId], ['own', profile.documentsField], ...profile.stageIds.map((id) => ['own', id]),
+    ...own.map((id) => ['own', id]), ['case_reference', profile.referenceField], ...quotationRolesOf(profile.quotationFields), ...extra,
+  ].filter(([, id]) => typeof id === 'string').map(([role, id]) => ({ role, id }));
+}
+
+// The problems between the three profiles, as readable lines (empty = none). Pure, so a test can hand it tampered profiles.
+function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = HMR_PROFILE, shared = SHARED_ACTUAL_HMR } = {}) {
+  const problems = [];
+  const testIds = new Set([String(test.categoryId), test.newStageId, test.documentsField, ...test.stageIds, ...Object.values(FIELD), ...Object.values(QUOTATION_FIELD)]);
+  const actualEntries = idsOf(actual, [...Object.values(ACTUAL_FIELD).filter((id) => id !== ACTUAL_FIELD.CASE_REFERENCE)]);
+  const actualSet = new Set(actualEntries.map((e) => e.id));
+  const actualIds = [String(actual.categoryId), actual.newStageId, actual.documentsField, ...actual.stageIds, ...Object.values(ACTUAL_FIELD), ...Object.values(actual.quotationFields)];
+  const sharedWithTest = actualIds.filter((id) => testIds.has(id));
+  if (sharedWithTest.length) problems.push(`Bitrix profiles share ids: ${sharedWithTest.join(', ')}`);
+
+  // The allow-list is exact: each entry names the very id both profiles use in that role, so a profile edited alone is caught here.
+  const roleIdOf = (profile, role) => { const hit = idsOf(profile, []).find((e) => e.role === role); return hit ? hit.id : undefined; };
+  for (const { role, id } of shared) {
+    if (roleIdOf(actual, role) !== id) problems.push(`the shared ${role} is not the actual profile's own ${role}`);
+    if (roleIdOf(hmr, role) !== id) problems.push(`the shared ${role} is not the HMR profile's own ${role}`);
+    if (testIds.has(id)) problems.push(`the shared ${role} is also a test-profile id`);
+  }
+  // Every id HMR uses: never a test id; an actual id only when it is an allow-list entry used by HMR in that same role.
+  const hmrShared = [];
+  for (const { role, id } of idsOf(hmr, Object.values(HMR_FIELD))) {
+    if (testIds.has(id)) { hmrShared.push(id); continue; }
+    if (!actualSet.has(id) && !actualIds.includes(id)) continue;
+    if (!shared.some((entry) => entry.id === id && entry.role === role)) hmrShared.push(id);
+  }
+  if (hmrShared.length) problems.push(`The HMR profile shares ids: ${[...new Set(hmrShared)].join(', ')}`);
+  return problems;
+}
+
+// Self-check used by tests and at load: nothing of the actual profile appears in the test profile or the other way round, and HMR shares with the actual profile ONLY
+// the allow-listed ids in their own roles (the Case reference, the Quotation PDF, the standard Amount and Currency). Its category, stages, documents field and own
+// fields stay disjoint, so no Deal of one pipeline can pass for the other's.
+function assertDisjoint(models) {
+  const problems = disjointProblems(models);
+  if (problems.length) throw new Error(problems[0]);
 }
 assertDisjoint();
 
 module.exports = {
-  PROFILE_HMR, HMR_PROFILE, HMR_STAGES, HMR_FIELD, HMR_OPTIONS, ALL_PROFILES,
+  PROFILE_HMR, HMR_PROFILE, HMR_STAGES, HMR_FIELD, HMR_OPTIONS, HMR_QUOTED_STAGE_ID, HMR_QUOTATION_FIELD, SHARED_ACTUAL_HMR, disjointProblems, ALL_PROFILES,
   PROFILE_TEST, PROFILE_ACTUAL, PROFILES, TEST_PROFILE, ACTUAL_PROFILE, ACTUAL_STAGES, COMMERCIAL_STAGES, ACTUAL_FIELD, ACTUAL_QUOTATION_FIELD, quotationFieldsOf, quotationFieldsForProfile, ACTUAL_OPTIONS,
   ACTUAL_CRITICAL_LEVEL_MULTIPLE,
   lookupActualStage, ACTUAL_STAGE_LOST, commercialStageRank, commercialKeyRank, documentsConfig, referenceFieldOf, activeProfileName, resolveProfile, profileForCategory, stampProfile, eventProfileProblem, assertDisjoint,

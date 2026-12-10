@@ -24,12 +24,12 @@ const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { quotationCaseProblem } = require('./quotation-eligibility');
-const { checkCommercialDealNow, checkPrivateCharterDealNow } = require('./quotation-deal-check');
+const { checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow } = require('./quotation-deal-check');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { commercialProtection, PROTECTIONS } = require('./commercial-quotation-protection');
 const { privateCharterProtection, PROTECTIONS: PRIVATE_CHARTER_PROTECTIONS } = require('./private-charter-quotation-protection');
 const { QUOTATION_SYNC_EVENT } = require('../bitrix/quotation-outbox');
-const { isCommercialDealKey } = require('../bitrix/bitrix-config');
+const { isCommercialDealKey, isMortalDealKey } = require('../bitrix/bitrix-config');
 const { isUnderDealReview, isReviewStatus } = require('../../common/constants/deal-review.constants');
 const { createQuotationStorage, sha256Of } = require('../bitrix/quotation-storage');
 const { WORKING_STATUSES } = require('../bitrix/quotation-versioning');
@@ -257,8 +257,10 @@ function audit(ctx, action, q, caseRecord, actor, { reasonCode, before, after } 
 // live (`evidence`: the sweep's, or this service's own check of a person's publication; no HTTP request can pass it). Private Charter rows are unchanged.
 const isCommercialCase = (caseRecord) => isCommercialDealKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey);
 const isPrivateCharterCase = (caseRecord) => Boolean(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey === PRIVATE_CHARTER_KEY);
+// HMR (mortal) takes Commercial's protection exactly: an accepted quotation, or any invoice, closes the Case to publication and to new versions.
+const isMortalCase = (caseRecord) => isMortalDealKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey);
 const protectionOf = async (db, caseRecord) => {
-  if (isCommercialCase(caseRecord)) return commercialProtection(db, caseRecord.id);
+  if (isCommercialCase(caseRecord) || isMortalCase(caseRecord)) return commercialProtection(db, caseRecord.id);
   return isPrivateCharterCase(caseRecord) ? privateCharterProtection(db, caseRecord.id) : null;
 };
 // Refuses a publication or a new version of a protected Case, whoever asks.
@@ -267,7 +269,7 @@ async function assertNotProtected(db, caseRecord) {
   if (protection) throw conflict(protection.code, protection.message);
 }
 function commercialFacts(q, caseRecord, evidence) {
-  if (!isCommercialCase(caseRecord)) return {};
+  if (!isCommercialCase(caseRecord) && !isMortalCase(caseRecord)) return {};
   return {
     ...evidence, sha256: q.sha256, bitrixFileId: q.bitrixFileId, sizeBytes: q.sizeBytes,
     amount: decimalText(q.amount), currency: q.currency,
@@ -277,7 +279,7 @@ function commercialFacts(q, caseRecord, evidence) {
 // A Commercial or Private Charter publication (by a person or automatic), and an automatic confirmation, re-reads the review state under the Case lock (a
 // locking read: a review may have just opened). Private Charter: a link that has meanwhile disappeared or been left in "error" is refused too.
 async function assertNotUnderReview(tx, caseRecord) {
-  if (!isCommercialCase(caseRecord) && !isPrivateCharterCase(caseRecord)) return;
+  if (!isCommercialCase(caseRecord) && !isPrivateCharterCase(caseRecord) && !isMortalCase(caseRecord)) return;
   const [link] = (await tx.$queryRaw`SELECT sync_status AS syncStatus FROM bitrix_deal_links WHERE case_id = ${caseRecord.id} FOR UPDATE`) || [];
   if (isUnderDealReview(caseRecord) || isReviewStatus(link && link.syncStatus)) throw conflict('case_under_review', DEAL_REFUSALS.case_under_review);
   if (isPrivateCharterCase(caseRecord) && (!link || link.syncStatus === 'error')) throw conflict('deal_link_unresolved', DEAL_REFUSALS.deal_link_unresolved);
@@ -302,7 +304,7 @@ const DEAL_REFUSALS = {
   deal_identity_mismatch: 'The Bitrix24 Deal is not verified as this patient\'s Deal, so the quotation was not published.',
   deal_link_unresolved: 'The link between this Case and its Bitrix24 Deal is unresolved, so the quotation was not published. It must be checked first.',
 };
-const needsLiveCheck = (caseRecord) => isCommercialCase(caseRecord) || isPrivateCharterCase(caseRecord);
+const needsLiveCheck = (caseRecord) => isCommercialCase(caseRecord) || isPrivateCharterCase(caseRecord) || isMortalCase(caseRecord);
 async function liveDealCheck(ctx, quotationId, revision) {
   const q = await ctx.prisma.caseQuotation.findUnique({ where: { id: quotationId } });
   if (!q || q.status !== 'confirmed' || q.revision !== revision) return null;
@@ -311,7 +313,8 @@ async function liveDealCheck(ctx, quotationId, revision) {
   await assertNotProtected(ctx.prisma, caseRecord); // a protected Case is refused without a call to Bitrix24; asked again under the lock
   const commercial = isCommercialCase(caseRecord);
   if (isUnderDealReview(caseRecord)) throw conflict('case_under_review', DEAL_REFUSALS.case_under_review);
-  const result = commercial ? await checkCommercialDealNow(ctx, q, caseRecord) : await checkPrivateCharterDealNow(ctx, q);
+  // HMR has its own live check (its fixed profile, Category 16, option 2852, the Quoted stage C16:UC_HE6L52 and the file's bytes); it never reaches the other two.
+  const result = isMortalCase(caseRecord) ? await checkHmrDealNow(ctx, q, caseRecord) : commercial ? await checkCommercialDealNow(ctx, q, caseRecord) : await checkPrivateCharterDealNow(ctx, q);
   if (result.problem) throw conflict(result.problem, DEAL_REFUSALS[result.problem] || 'The Bitrix24 Deal does not match this quotation, so it was not published.');
   return { revision: q.revision, facts: result.facts };
 }
@@ -368,7 +371,7 @@ async function publishQuotation({ quotationId, adminId, adminRole, revision, val
     const live = await tx.caseQuotation.findFirst({ where: { caseId: caseRecord.id, liveSlot: 1 } });
     if (live && live.id !== q.id) {
       // What the transaction itself sees (assertNotProtected above; an acceptance committed meanwhile also fails the compare-and-set below).
-      if (live.status === 'accepted') throw conflict('accepted_quotation_immutable', (isCommercialCase(caseRecord) ? PROTECTIONS : PRIVATE_CHARTER_PROTECTIONS).accepted_quotation_immutable);
+      if (live.status === 'accepted') throw conflict('accepted_quotation_immutable', (isCommercialCase(caseRecord) || isMortalCase(caseRecord) ? PROTECTIONS : PRIVATE_CHARTER_PROTECTIONS).accepted_quotation_immutable);
       await casUpdate(tx, live, { status: 'superseded', supersededAt: ctx.now(), supersededById: q.id, liveSlot: null });
       await appendAuditLog(tx, audit(ctx, 'quotation.superseded', live, caseRecord, admin, {
         reasonCode: 'newer_version_published', before: { status: live.status }, after: { status: 'superseded', supersededById: q.id },

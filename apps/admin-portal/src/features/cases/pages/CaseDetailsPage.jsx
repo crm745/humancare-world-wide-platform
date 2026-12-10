@@ -144,8 +144,8 @@ export default function CaseDetailsPage() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          {/* Private Charter and Commercial Cases: the section hides itself when the server says this Case has no quotations. */}
-          {request && !mortal && <QuotationSection caseId={c.id} caseReference={c.referenceNumber} />}
+          {/* Private Charter, Commercial and Human Mortal Remains Cases: the section hides itself when the server says this Case has no quotations (for HMR, always while its own quotation switch is off). */}
+          {request && <QuotationSection caseId={c.id} caseReference={c.referenceNumber} />}
 
           <DetailSection title="Service">
             <FieldList>
