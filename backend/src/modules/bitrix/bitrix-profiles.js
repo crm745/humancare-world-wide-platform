@@ -1,9 +1,10 @@
-// Bitrix24 pipeline PROFILES. Two separate, frozen configurations that share nothing:
+// Bitrix24 pipeline PROFILES. The global test / actual profiles and fixed per-service HMR / HHC profiles:
 //
 //   test    the existing Test Pipeline (Category 38). Its ids live, unchanged, in bitrix-deal.js and bitrix-deal-stages.js; this
 //           file only POINTS at them, it does not copy or alter them.
-//   actual  the real "Air Ambulance" pipeline (Category 0), shared by Private Charter and Commercial Charter. Only Private
-//           Charter is implemented here (bitrix-deal-actual.js). Commercial Charter is not mapped and never uses this profile.
+//   actual  the real "Air Ambulance" pipeline (Category 0), shared by Private Charter and Commercial Charter.
+//   hmr     the fixed Human Mortal Remains pipeline (Category 16).
+//   hhc     the fixed Home Healthcare pipeline (Category 22).
 //
 // Rules this file enforces:
 //   * No implicit default. resolveProfile() returns the profile named by BITRIX_DEAL_PROFILE and NOTHING else: unset or unknown
@@ -201,10 +202,50 @@ const HMR_PROFILE = Object.freeze({
   services: Object.freeze(['mortal']),
 });
 
-// PROFILES is what BITRIX_DEAL_PROFILE may name (unchanged: test and actual). ALL_PROFILES also holds the profiles that belong to one service and are never selected
-// globally (HMR); it is what a stored stamp (an outbox event's payload.profile, a Deal link's profile) is read against.
+
+// ---- HHC profile: Home Healthcare, Category 22 ---------------------------------------------------------------------
+// A fourth fixed service profile. It is never selected through BITRIX_DEAL_PROFILE, so the existing
+// Private Charter / Commercial and HMR routing remains isolated.
+const PROFILE_HHC = 'hhc';
+const HOMECARE_STAGES = Object.freeze({
+  'C22:NEW': Object.freeze({ label: 'Enquiry', workflow: true, rank: 0 }),
+  'C22:UC_R55CKV': Object.freeze({ label: 'Quoted', workflow: true, rank: 1 }),
+});
+const HOMECARE_QUOTED_STAGE_ID = 'C22:UC_R55CKV';
+const HOMECARE_FIELD = Object.freeze({
+  CARE_REQUIREMENT: 'UF_CRM_1796987104',
+  CARETAKER_TYPES: 'UF_CRM_1796987365',
+  OXYGEN_REQUIRED: 'UF_CRM_1776769692349',
+});
+const HOMECARE_OPTIONS = Object.freeze({
+  CARE_REQUIREMENT: Object.freeze({ '12_hours': 7274, '24_hours': 7276 }),
+  CARETAKER: Object.freeze({ nurse: 7282, caretaker: 7284 }),
+});
+// HHC reuses the same verified quotation PDF, Amount and Currency fields as the other service pipelines.
+const HOMECARE_QUOTATION_FIELD = Object.freeze({
+  FILE: ACTUAL_QUOTATION_FIELD.FILE,
+  AMOUNT: ACTUAL_QUOTATION_FIELD.AMOUNT,
+  CURRENCY: ACTUAL_QUOTATION_FIELD.CURRENCY,
+});
+const HOMECARE_PROFILE = Object.freeze({
+  name: PROFILE_HHC,
+  categoryId: 22,
+  newStageId: 'C22:NEW',
+  documentsField: null, // HHC document sharing is a separate phase; reports remain securely stored in HumanCare for now.
+  documentsMultiple: true,
+  referenceField: 'TITLE', // correlation key only; the Bitrix-generated Case Reference field is never written
+  closedStageIds: Object.freeze([]),
+  quotationFields: HOMECARE_QUOTATION_FIELD,
+  quotationFileMultiple: false,
+  stageIds: Object.freeze(Object.keys(HOMECARE_STAGES)),
+  workflowStageIds: Object.freeze(Object.keys(HOMECARE_STAGES)),
+  services: Object.freeze(['homecare']),
+});
+
+// PROFILES is what BITRIX_DEAL_PROFILE may name (test and actual). ALL_PROFILES also holds fixed service profiles (HMR and HHC); it is what a stored stamp
+// (an outbox event's payload.profile, a Deal link's profile) is read against.
 const PROFILES = Object.freeze({ [PROFILE_TEST]: TEST_PROFILE, [PROFILE_ACTUAL]: ACTUAL_PROFILE });
-const ALL_PROFILES = Object.freeze({ ...PROFILES, [PROFILE_HMR]: HMR_PROFILE });
+const ALL_PROFILES = Object.freeze({ ...PROFILES, [PROFILE_HMR]: HMR_PROFILE, [PROFILE_HHC]: HOMECARE_PROFILE });
 
 // The profile named by BITRIX_DEAL_PROFILE, or null. There is deliberately no default, and "hmr" is not accepted here (it is not in PROFILES).
 function resolveProfile(env = process.env) {
@@ -212,10 +253,13 @@ function resolveProfile(env = process.env) {
   return Object.prototype.hasOwnProperty.call(PROFILES, name) ? PROFILES[name] : null;
 }
 
-// The profile's Case reference field code, or null when it is missing or not a UF_CRM_ user field. Callers refuse (fail closed) on null: the
-// Deal title, or any other field, is never substituted.
+// The profile's correlation field, or null when it is not explicitly configured. HHC uses TITLE only as its internal Case correlation key because Bitrix
+// generates its own Case Reference field; all other profiles require their configured UF_CRM_ field. There is no implicit title fallback.
 const REFERENCE_FIELD = /^UF_CRM_[A-Za-z0-9_]{1,60}$/;
-const referenceFieldOf = (profile) => (profile && typeof profile.referenceField === 'string' && REFERENCE_FIELD.test(profile.referenceField) ? profile.referenceField : null);
+const referenceFieldOf = (profile) => {
+  if (profile && profile.name === PROFILE_HHC && profile.referenceField === 'TITLE') return 'TITLE';
+  return profile && typeof profile.referenceField === 'string' && REFERENCE_FIELD.test(profile.referenceField) ? profile.referenceField : null;
+};
 
 // The profile named by BITRIX_DEAL_PROFILE as a bare name, or null.
 const activeProfileName = (env = process.env) => { const profile = resolveProfile(env); return profile ? profile.name : null; };
@@ -227,6 +271,7 @@ function profileForCategory(categoryId) {
   if (text === String(TEST_PROFILE.categoryId)) return TEST_PROFILE;
   if (text === String(ACTUAL_PROFILE.categoryId)) return ACTUAL_PROFILE;
   if (text === String(HMR_PROFILE.categoryId)) return HMR_PROFILE;
+  if (text === String(HOMECARE_PROFILE.categoryId)) return HOMECARE_PROFILE;
   return null;
 }
 
@@ -276,6 +321,11 @@ const SHARED_ACTUAL_HMR = Object.freeze([
   Object.freeze({ role: 'quotation_amount', id: ACTUAL_QUOTATION_FIELD.AMOUNT }),
   Object.freeze({ role: 'quotation_currency', id: ACTUAL_QUOTATION_FIELD.CURRENCY }),
 ]);
+const SHARED_ACTUAL_HHC = Object.freeze([
+  Object.freeze({ role: 'quotation_file', id: ACTUAL_QUOTATION_FIELD.FILE }),
+  Object.freeze({ role: 'quotation_amount', id: ACTUAL_QUOTATION_FIELD.AMOUNT }),
+  Object.freeze({ role: 'quotation_currency', id: ACTUAL_QUOTATION_FIELD.CURRENCY }),
+]);
 
 // [{ id, role }] for every id a profile uses. `named` are the roles that may be shared; everything else carries the role 'own'.
 const quotationRolesOf = (fields) => (fields ? [['quotation_file', fields.FILE], ['quotation_amount', fields.AMOUNT], ['quotation_currency', fields.CURRENCY]] : []);
@@ -287,7 +337,7 @@ function idsOf(profile, own, extra = []) {
 }
 
 // The problems between the three profiles, as readable lines (empty = none). Pure, so a test can hand it tampered profiles.
-function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = HMR_PROFILE, shared = SHARED_ACTUAL_HMR } = {}) {
+function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = HMR_PROFILE, shared = SHARED_ACTUAL_HMR, sharedHhc = SHARED_ACTUAL_HHC } = {}) {
   const problems = [];
   const testIds = new Set([String(test.categoryId), test.newStageId, test.documentsField, ...test.stageIds, ...Object.values(FIELD), ...Object.values(QUOTATION_FIELD)]);
   const actualEntries = idsOf(actual, [...Object.values(ACTUAL_FIELD).filter((id) => id !== ACTUAL_FIELD.CASE_REFERENCE)]);
@@ -311,12 +361,23 @@ function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = 
     if (!shared.some((entry) => entry.id === id && entry.role === role)) hmrShared.push(id);
   }
   if (hmrShared.length) problems.push(`The HMR profile shares ids: ${[...new Set(hmrShared)].join(', ')}`);
+  // HHC may share only the three approved quotation fields with the actual profile, each in its exact role.
+  for (const { role, id } of sharedHhc) {
+    if (roleIdOf(actual, role) !== id) problems.push(`the shared HHC ${role} is not the actual profile's own ${role}`);
+    if (roleIdOf(HOMECARE_PROFILE, role) !== id) problems.push(`the shared HHC ${role} is not the HHC profile's own ${role}`);
+    if (testIds.has(id)) problems.push(`the shared HHC ${role} is also a test-profile id`);
+  }
+  const hhcShared = [];
+  for (const { role, id } of idsOf(HOMECARE_PROFILE, Object.values(HOMECARE_FIELD))) {
+    if (testIds.has(id)) { hhcShared.push(id); continue; }
+    if (!actualSet.has(id) && !actualIds.includes(id)) continue;
+    if (!sharedHhc.some((entry) => entry.id === id && entry.role === role)) hhcShared.push(id);
+  }
+  if (hhcShared.length) problems.push(`The HHC profile shares ids: ${[...new Set(hhcShared)].join(', ')}`);
   return problems;
 }
 
-// Self-check used by tests and at load: nothing of the actual profile appears in the test profile or the other way round, and HMR shares with the actual profile ONLY
-// the allow-listed ids in their own roles (the Case reference, the Quotation PDF, the standard Amount and Currency). Its category, stages, documents field and own
-// fields stay disjoint, so no Deal of one pipeline can pass for the other's.
+// Self-check used by tests and at load: pipeline-owned ids stay disjoint. HMR and HHC may share only their explicit quotation allow-lists with actual.
 function assertDisjoint(models) {
   const problems = disjointProblems(models);
   if (problems.length) throw new Error(problems[0]);
@@ -324,7 +385,8 @@ function assertDisjoint(models) {
 assertDisjoint();
 
 module.exports = {
-  PROFILE_HMR, HMR_PROFILE, HMR_STAGES, HMR_FIELD, HMR_OPTIONS, HMR_QUOTED_STAGE_ID, HMR_QUOTATION_FIELD, SHARED_ACTUAL_HMR, disjointProblems, ALL_PROFILES,
+  PROFILE_HMR, HMR_PROFILE, HMR_STAGES, HMR_FIELD, HMR_OPTIONS, HMR_QUOTED_STAGE_ID, HMR_QUOTATION_FIELD, SHARED_ACTUAL_HMR,
+  PROFILE_HHC, HOMECARE_PROFILE, HOMECARE_STAGES, HOMECARE_FIELD, HOMECARE_OPTIONS, HOMECARE_QUOTED_STAGE_ID, HOMECARE_QUOTATION_FIELD, SHARED_ACTUAL_HHC, disjointProblems, ALL_PROFILES,
   PROFILE_TEST, PROFILE_ACTUAL, PROFILES, TEST_PROFILE, ACTUAL_PROFILE, ACTUAL_STAGES, COMMERCIAL_STAGES, ACTUAL_FIELD, ACTUAL_QUOTATION_FIELD, quotationFieldsOf, quotationFieldsForProfile, ACTUAL_OPTIONS,
   ACTUAL_CRITICAL_LEVEL_MULTIPLE,
   lookupActualStage, ACTUAL_STAGE_LOST, commercialStageRank, commercialKeyRank, documentsConfig, referenceFieldOf, activeProfileName, resolveProfile, profileForCategory, stampProfile, eventProfileProblem, assertDisjoint,

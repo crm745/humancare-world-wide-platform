@@ -11,7 +11,7 @@
 // event and must write nothing else.
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, dealRecoveryIdempotencyKey } = require('./deal-outbox');
-const { isCommercialDealKey, isMortalDealKey } = require('./bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey } = require('./bitrix-config');
 const { TEST_MARKER } = require('../../common/safety/test-data-marker');
 const { activationCutoffFor, cutoffConfig } = require('./commercial-activation-cutoff');
 
@@ -269,10 +269,47 @@ async function findMortalCandidateIds(db, status, limit, scope, profile, product
   return rows.map((row) => Number(row.id));
 }
 
+// HHC candidates. A pending event is offered only after the automatic approval timestamp exists;
+// an ambiguous event remains eligible for reconciliation even if the Case later closes. In non-
+// production-data environments, only E2E-TEST patients can reach the shared Bitrix portal.
+async function findHomecareCandidateIds(db, status, limit, scope, profile, productionData) {
+  const caseIds = normalizeCaseIds(scope && scope.caseIds);
+  const eventIds = normalizeEventIds(scope && scope.eventIds, caseIds);
+  const sql = `
+    SELECT o.id AS id
+    FROM integration_outbox o
+    JOIN cases c ON c.id = o.case_id
+    JOIN service_requests sr ON sr.id = c.service_request_id
+    WHERE o.event_type = ?
+      AND o.entity_type = ?
+      AND o.status = ?
+      AND o.next_attempt_at <= UTC_TIMESTAMP(3)
+      AND (o.locked_until IS NULL OR o.locked_until <= UTC_TIMESTAMP(3))
+      AND sr.service_key = 'homecare'
+      AND sr.homecare_approved_at IS NOT NULL
+      AND (o.status = 'ambiguous' OR (c.status NOT IN ('completed', 'cancelled') AND sr.status NOT IN ('completed', 'cancelled')))
+      AND sr.bitrix_lead_id IS NULL
+      AND (o.last_error IS NULL OR o.last_error NOT LIKE ?)
+      AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(o.payload, '$.profile')), 'test') = ?
+      AND UPPER(TRIM(sr.patient_name)) NOT LIKE ?
+      AND (o.status = 'ambiguous' OR ? = 1 OR sr.patient_name LIKE ?)
+      ${caseIds ? `AND o.case_id IN (${marks(caseIds)})` : ''}
+      ${eventIds ? `AND o.id IN (${marks(eventIds)})` : ''}
+    ORDER BY o.id
+    LIMIT ?`;
+  const rows = await db.$queryRawUnsafe(
+    sql,
+    DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, status, `${MANUAL_REVIEW_PREFIX}%`, profile, `${SYNTHETIC_IDENTITY_PREFIX}%`, productionData ? 1 : 0, `${TEST_MARKER}%`,
+    ...(caseIds || []), ...(eventIds || []), limit,
+  );
+  return rows.map((row) => Number(row.id));
+}
+
 // `serviceKey` names the ONE Deal service whose events are wanted (default Private Charter). A key with no Deal service gets nothing.
 // `productionData` and `runName` matter to Commercial only; they default to false and null (marker required, and no run: nothing is offered).
 async function findCandidateIds(db, status, limit, scope, profile = null, serviceKey = PRIVATE_CHARTER_KEY, productionData = false, runName = null, targets = [], env = process.env) {
   if (isMortalDealKey(serviceKey)) return findMortalCandidateIds(db, status, limit, scope, profile, productionData);
+  if (isHomecareDealKey(serviceKey)) return findHomecareCandidateIds(db, status, limit, scope, profile, productionData);
   if (serviceKey !== PRIVATE_CHARTER_KEY) {
     if (!isCommercialDealKey(serviceKey)) return [];
     if (scope) return findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName, env);
@@ -475,5 +512,5 @@ async function recoverExpiredLeases(db, { maxClaims, caseIds, eventIds, services
 
 module.exports = {
   normalizeCaseIds, normalizeEventIds, MAX_SCOPE_CASES, SCOPED_CANDIDATES_SQL, COMMERCIAL_SCOPED_CANDIDATES_SQL, SYNTHETIC_IDENTITY_PREFIX,
-  commercialDealEligibilityProblem, PRECHECK_REFERENCE_EXISTS, READBACK_REVIEW, findCandidateIds, claim, markExternalCallStarted, writeResult, writeRetry, recoverExpiredLeases, cleanError, MANUAL_REVIEW_PREFIX,
+  commercialDealEligibilityProblem, PRECHECK_REFERENCE_EXISTS, READBACK_REVIEW, findCandidateIds, findHomecareCandidateIds, claim, markExternalCallStarted, writeResult, writeRetry, recoverExpiredLeases, cleanError, MANUAL_REVIEW_PREFIX,
 };

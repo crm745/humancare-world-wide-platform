@@ -7,10 +7,11 @@
 //     "test", never as "actual". A link of the other profile is refused, not processed.
 //   * A Deal read from Bitrix must carry the profile's category and the exact Case reference in the profile's reference field; a Deal of
 //     another category (so another pipeline's Deal) never matches.
-const { ALL_PROFILES, TEST_PROFILE, PROFILE_TEST, PROFILE_ACTUAL, lookupActualStage, COMMERCIAL_STAGES, referenceFieldOf } = require('./bitrix-profiles');
+const { ALL_PROFILES, TEST_PROFILE, PROFILE_TEST, PROFILE_ACTUAL, PROFILE_HHC, HOMECARE_STAGES, lookupActualStage, COMMERCIAL_STAGES, referenceFieldOf } = require('./bitrix-profiles');
 const { isCommercialDealKey } = require('./bitrix-config');
 const { buildDealFields, DealMappingError } = require('./bitrix-deal');
 const { buildActualPrivateCharterFields } = require('./bitrix-deal-actual');
+const { buildHomecareDealFields } = require('./hhc-deal');
 const { lookupStage, LOST_REASON_FIELD } = require('./bitrix-deal-stages');
 
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -38,7 +39,7 @@ function linkProfileWhere(profile) {
 function dealProblem(profile, deal, dealId, reference) {
   if (!deal || typeof deal !== 'object') return 'deal_missing';
   const referenceField = referenceFieldOf(profile);
-  if (!referenceField) return 'reference_field_not_configured'; // never falls back to the Deal title
+  if (!referenceField) return 'reference_field_not_configured'; // HHC's explicit TITLE correlation is returned by referenceFieldOf; no implicit fallback
   if (dealId != null && String(deal.ID) !== String(dealId)) return 'deal_id_mismatch';
   if (String(deal.CATEGORY_ID) !== String(profile.categoryId)) return 'category_mismatch';
   if (deal[referenceField] !== reference) return 'reference_mismatch';
@@ -49,6 +50,10 @@ function dealProblem(profile, deal, dealId, reference) {
 function lookupProfileStage(profile, stageId, deal, options = {}) {
   // Commercial has its own stage table (bitrix-profiles.js). A caller that names no service is Private Charter, as before.
   if (profile.name === PROFILE_ACTUAL) return isCommercialDealKey(options.serviceKey) ? lookupActualStage(stageId, COMMERCIAL_STAGES) : lookupActualStage(stageId);
+  if (profile.name === PROFILE_HHC) {
+    const entry = HOMECARE_STAGES[stageId];
+    return entry ? { ok: true, entry } : { ok: false, code: 'unknown_stage' };
+  }
   return lookupStage(stageId, deal, { lostReasonField: options.lostReasonField === undefined ? LOST_REASON_FIELD : options.lostReasonField });
 }
 
@@ -56,6 +61,7 @@ function lookupProfileStage(profile, stageId, deal, options = {}) {
 function buildProfileDealFields(profile, caseRecord, request) {
   if (profile.name === PROFILE_ACTUAL) return buildActualPrivateCharterFields(caseRecord, request);
   if (profile.name === PROFILE_TEST) return buildDealFields(caseRecord, request);
+  if (profile.name === PROFILE_HHC) return buildHomecareDealFields(caseRecord, request);
   throw new DealMappingError('profile_unknown', 'The Bitrix profile is not known.');
 }
 

@@ -2,7 +2,7 @@
 // is written and passes the returned `data` (never the raw body) on to createRequest, which stores it like any other request.
 //
 // This module is deliberately self-contained: it imports nothing from the Teleconsultation or Mortal Remains modules (own address helper, own date
-// helpers). It uses only neutral shared code (libphonenumber-js and the oxygen flow-rate rule in request.constants.js).
+// helpers). It uses only neutral shared code (libphonenumber-js); HHC has its own whole-number oxygen rule.
 //
 // What the app sends and what is stored
 //   homeAddress       the Complete Home Address, as typed. Stored EXACTLY (no trimming, no line-ending conversion, no Unicode normalization) inside
@@ -29,7 +29,6 @@
 // also carry optional care lines (Nurse / Caretaker, Care Requirement, Care Level, Oxygen) between the header and the address; parseHomeDescription still reads them.
 // A request is "new format" only when its serviceKey is homecare AND this whole text parses (parseHomeDescription); anything else is legacy.
 const { parsePhoneNumberFromString } = require('libphonenumber-js');
-const { oxygenLpmProblem } = require('../../common/constants/request.constants');
 
 const HOME_SERVICE_KEY = 'homecare';
 const HOME_SERVICE_TYPE = 'Home Healthcare Services';
@@ -53,7 +52,7 @@ const OFFSET_MAX = 840;
 
 const ALLOWED_FIELDS = new Set([
   'serviceType', 'serviceKey', 'patientName', 'patientAge', 'patientGender', 'country', 'patientContact', 'homeAddress', 'preferredDate', 'utcOffsetMinutes',
-  'caretakerTypes', 'careRequirement', 'careLevel', 'equipOxygen', 'equipOxygenLpm', 'medicalHistory',
+  'caretakerTypes', 'careRequirement', 'careLevel', 'equipOxygen', 'equipOxygenLpm', 'medicalHistory', 'expectedMedicalReportCount',
 ]);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -239,6 +238,12 @@ function validateHomeRequest(body, { now = new Date() } = {}) {
   }
   if (body.serviceKey !== HOME_SERVICE_KEY) return { error: 'serviceKey must be "homecare" for Home Healthcare requests' };
   if (body.serviceType !== HOME_SERVICE_TYPE) return { error: `serviceType must be "${HOME_SERVICE_TYPE}" for Home Healthcare requests` };
+  // Older app builds do not send the count. Such a request is accepted as LEGACY: the count is stored as NULL, which the automatic-approval gate
+  // (homecare-approval.js) treats as unknown and never approves. A count that IS sent must still be a whole number from 0 to 10.
+  const countSent = body.expectedMedicalReportCount !== undefined && body.expectedMedicalReportCount !== null;
+  if (countSent && (!Number.isInteger(body.expectedMedicalReportCount) || body.expectedMedicalReportCount < 0 || body.expectedMedicalReportCount > 10)) {
+    return { error: 'expectedMedicalReportCount must be a whole number from 0 to 10' };
+  }
 
   // Patient
   if (typeof body.patientName !== 'string') return { error: 'patientName is required' };
@@ -306,9 +311,10 @@ function validateHomeRequest(body, { now = new Date() } = {}) {
   }
   if (oxygen === true) {
     if (missing(body.equipOxygenLpm)) return { error: 'equipOxygenLpm is required when Oxygen is Yes' };
-    const lpmProblem = oxygenLpmProblem(body.equipOxygenLpm);
-    if (lpmProblem) return { error: lpmProblem };
-    oxygenLpm = Number(body.equipOxygenLpm.toFixed(1)); // one decimal at most, so the text form is exactly what the parser expects
+    if (!Number.isInteger(body.equipOxygenLpm) || body.equipOxygenLpm < 0 || body.equipOxygenLpm > 15) {
+      return { error: 'equipOxygenLpm must be a whole number from 0 to 15' };
+    }
+    oxygenLpm = body.equipOxygenLpm; // HHC accepts whole LPM values only; never round or truncate.
   } else if (!missing(body.equipOxygenLpm)) {
     return { error: 'equipOxygenLpm is only accepted when Oxygen is Yes' };
   }
@@ -320,6 +326,7 @@ function validateHomeRequest(body, { now = new Date() } = {}) {
     data: {
       serviceType: HOME_SERVICE_TYPE,
       serviceKey: HOME_SERVICE_KEY,
+      homecareExpectedReportCount: countSent ? body.expectedMedicalReportCount : null,
       patientName: name,
       patientAge: age,
       patientGender: gender,

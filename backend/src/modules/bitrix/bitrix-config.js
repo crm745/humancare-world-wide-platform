@@ -58,6 +58,15 @@ const COMMERCIAL_CAPABILITY_FLAGS = Object.freeze({
 // master switch too. A bad value disables only HMR and never stops a process (like Commercial). Its Deal "Required Service" option id has NOT been verified in this
 // repository, so it is never hard-coded or guessed: it is read from BITRIX_MORTAL_REMAINS_REQUIRED_SERVICE_OPTION_ID (a positive whole number that a person verified
 // against the portal's field metadata). Unset or invalid = null = HMR stays inactive (fail closed). What else HMR needs is decided in deal-services.js.
+// Home Healthcare (Category 22) has its own Deal switch. Outbox rows may be written while this
+// switch is off; the worker leaves them pending until both this switch and the master switch are on.
+const HOMECARE_SERVICE_KEY = 'homecare';
+const HOMECARE_DEAL_FLAG = 'BITRIX_HOMECARE_DEAL_ENABLED';
+const HOMECARE_QUOTATION_FLAG = 'BITRIX_HOMECARE_QUOTATION_ENABLED';
+const isHomecareDealKey = (serviceKey) => serviceKey === HOMECARE_SERVICE_KEY;
+const isHomecareDealRequested = (env = process.env) => env[HOMECARE_DEAL_FLAG] === 'true';
+const isHomecareDealEnabled = (env = process.env) => isHomecareDealRequested(env) && isBitrixSyncEnabled(env);
+
 const MORTAL_SERVICE_KEY = 'mortal';
 const MORTAL_DEAL_FLAG = 'BITRIX_MORTAL_REMAINS_DEAL_ENABLED';
 const MORTAL_REQUIRED_SERVICE_VARIABLE = 'BITRIX_MORTAL_REMAINS_REQUIRED_SERVICE_OPTION_ID';
@@ -214,6 +223,7 @@ module.exports = {
   isCommercialDealKey,
   MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, MORTAL_DOCUMENT_AUTO_SHARE_FLAG, MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE, MORTAL_QUOTATION_FLAG, MORTAL_STAGE_SYNC_FLAG,
   isMortalDealKey, isMortalDealRequested, isMortalDealEnabled, isMortalDocumentAutoShareRequested, isMortalDocumentAutoShareEnabled,
+  HOMECARE_SERVICE_KEY, HOMECARE_DEAL_FLAG, HOMECARE_QUOTATION_FLAG, isHomecareDealKey, isHomecareDealRequested, isHomecareDealEnabled,
   mortalRequiredServiceOption, mortalDocumentAutoShareAdminId, isCaseDocumentDealKey,
   isQuotationSyncRequested,
   isQuotationSyncActive,

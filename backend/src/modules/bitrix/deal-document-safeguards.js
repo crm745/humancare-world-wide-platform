@@ -16,11 +16,12 @@
 //
 // Corporate Cases have no service request, so nothing here ever allows them.
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
-const { isCommercialDealKey, isMortalDealKey, isCaseDocumentDealKey, mortalRequiredServiceOption } = require('./bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, isCaseDocumentDealKey, isHomecareDealKey, mortalRequiredServiceOption } = require('./bitrix-config');
 const { FIELD, REQUIRED_SERVICE_PRIVATE_CHARTER } = require('./bitrix-deal');
 const { REQUIRED_SERVICE_OPTION } = require('./bitrix-deal-commercial');
 const { TEST_PROFILE, PROFILE_ACTUAL, PROFILE_HMR, profileForCategory } = require('./bitrix-profiles');
 const { dealProblem } = require('./bitrix-profile-runtime');
+const { REQUIRED_SERVICE_HHC } = require('./hhc-deal');
 const { commercialDealEligibilityProblem } = require('./deal-outbox.store');
 const { e2eDealProblem } = require('./commercial-e2e-identity');
 const { mortalDealEligibilityProblem } = require('./hmr-deal');
@@ -106,11 +107,16 @@ function serviceValueProblem(serviceKey, deal, env = process.env) {
   const commercial = isCommercialDealKey(serviceKey);
   const values = serviceValues(deal);
   if (isMortalDealKey(serviceKey)) {
-    // HMR: exactly its own verified option, and nothing else. Unverified (not configured) means no Deal can be verified, so nothing is attached AND nothing is removed
-    // (a removal also verifies the Deal first; it is held for a person with this code). Revocation therefore depends on the configured Required Service option.
+    // HMR: exactly its own verified option, and nothing else.
     const option = mortalRequiredServiceOption(env);
     if (option === null) return 'required_service_unverified';
     return values.length === 1 && values[0] === String(option) ? null : 'service_value_mismatch';
+  }
+  if (isHomecareDealKey(serviceKey)) {
+    // HHC Category 22: exactly its verified Required Service option.
+    return values.length === 1 && values[0] === String(REQUIRED_SERVICE_HHC)
+      ? null
+      : 'service_value_mismatch';
   }
   const commercialValues = Object.values(REQUIRED_SERVICE_OPTION).map(String);
   const privateCharter = String(REQUIRED_SERVICE_PRIVATE_CHARTER);

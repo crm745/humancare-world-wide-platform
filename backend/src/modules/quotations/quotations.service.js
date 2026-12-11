@@ -24,12 +24,11 @@ const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { quotationCaseProblem } = require('./quotation-eligibility');
-const { checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow } = require('./quotation-deal-check');
+const { checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow } = require('./quotation-deal-check');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { commercialProtection, PROTECTIONS } = require('./commercial-quotation-protection');
 const { privateCharterProtection, PROTECTIONS: PRIVATE_CHARTER_PROTECTIONS } = require('./private-charter-quotation-protection');
 const { QUOTATION_SYNC_EVENT } = require('../bitrix/quotation-outbox');
-const { isCommercialDealKey, isMortalDealKey } = require('../bitrix/bitrix-config');
 const { isUnderDealReview, isReviewStatus } = require('../../common/constants/deal-review.constants');
 const { createQuotationStorage, sha256Of } = require('../bitrix/quotation-storage');
 const { WORKING_STATUSES } = require('../bitrix/quotation-versioning');
@@ -104,6 +103,12 @@ async function loadCase(db, idOrReference) {
   if (quotationCaseProblem(caseRecord, caseRecord.serviceRequest)) throw httpError(404, 'Case not found', 'case_not_found');
   return caseRecord;
 }
+
+const {
+  isCommercialDealKey,
+  isMortalDealKey,
+  HOMECARE_SERVICE_KEY,
+} = require('../bitrix/bitrix-config');
 
 // ---- what an Admin sees ----------------------------------------------------------------------------------------------------------------
 const SCAN_MESSAGES = {
@@ -314,7 +319,14 @@ async function liveDealCheck(ctx, quotationId, revision) {
   const commercial = isCommercialCase(caseRecord);
   if (isUnderDealReview(caseRecord)) throw conflict('case_under_review', DEAL_REFUSALS.case_under_review);
   // HMR has its own live check (its fixed profile, Category 16, option 2852, the Quoted stage C16:UC_HE6L52 and the file's bytes); it never reaches the other two.
-  const result = isMortalCase(caseRecord) ? await checkHmrDealNow(ctx, q, caseRecord) : commercial ? await checkCommercialDealNow(ctx, q, caseRecord) : await checkPrivateCharterDealNow(ctx, q);
+  const serviceKey = caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey;
+  const result = isMortalCase(caseRecord)
+    ? await checkHmrDealNow(ctx, q, caseRecord)
+    : serviceKey === HOMECARE_SERVICE_KEY
+      ? await checkHomecareDealNow(ctx, q, caseRecord)
+      : commercial
+        ? await checkCommercialDealNow(ctx, q, caseRecord)
+        : await checkPrivateCharterDealNow(ctx, q);
   if (result.problem) throw conflict(result.problem, DEAL_REFUSALS[result.problem] || 'The Bitrix24 Deal does not match this quotation, so it was not published.');
   return { revision: q.revision, facts: result.facts };
 }

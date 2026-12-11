@@ -1,0 +1,61 @@
+// HHC-only automatic approval gate. The request is created before its optional reports upload,
+// so approval is based on the selected report count captured at submission and the clean Case
+// documents actually stored after ClamAV. A failed or unavailable scan never creates a document
+// row and therefore can never satisfy this gate.
+
+const HOMECARE_SERVICE_KEY = 'homecare';
+const MEDICAL_REPORT_TYPE = 'Medical Report';
+const { ensureHomecareDealCreation } = require('../bitrix/deal-outbox');
+
+/**
+ * Mark an HHC request internally approved when all reports selected at submission are present
+ * as clean, hash-verified Case documents. This does not move the Case to Active.
+ *
+ * Accepts a Prisma client or transaction client. Callers that already hold a transaction pass tx;
+ * upload callers open a transaction around this function.
+ */
+async function markHomecareApprovedIfReady(db, requestOrId, caseRecord = null, now = new Date()) {
+  const request = typeof requestOrId === 'object' && requestOrId !== null
+    ? requestOrId
+    : await db.serviceRequest.findUnique({
+      where: { id: Number(requestOrId) },
+      include: { case: true },
+    });
+
+  if (!request || request.serviceKey !== HOMECARE_SERVICE_KEY) return { approved: false, reason: 'not_homecare' };
+  if (request.homecareApprovedAt) return { approved: true, alreadyApproved: true };
+
+  const linkedCase = caseRecord || request.case || await db.case.findUnique({ where: { serviceRequestId: request.id } });
+  if (!linkedCase || linkedCase.serviceRequestId !== request.id) return { approved: false, reason: 'case_missing' };
+
+  const expected = request.homecareExpectedReportCount;
+  if (!Number.isInteger(expected) || expected < 0 || expected > 10) return { approved: false, reason: 'expected_report_count_invalid' };
+
+  const cleanCount = await db.document.count({
+    where: {
+      caseId: linkedCase.id,
+      type: MEDICAL_REPORT_TYPE,
+      scanStatus: 'clean',
+      sha256: { not: null },
+    },
+  });
+  if (cleanCount < expected) return { approved: false, reason: 'reports_pending', expected, cleanCount };
+
+  // Compare-and-set: two simultaneous final uploads can both observe the count, but only one
+  // transaction changes the approval timestamp. The Deal link and outbox event are written by
+  // that same winning transaction below.
+  const changed = await db.serviceRequest.updateMany({
+    where: { id: request.id, serviceKey: HOMECARE_SERVICE_KEY, homecareApprovedAt: null },
+    data: { homecareApprovedAt: now },
+  });
+  if (changed.count === 1) {
+    await ensureHomecareDealCreation(db, linkedCase, { ...request, homecareApprovedAt: now });
+    return { approved: true, alreadyApproved: false, expected, cleanCount };
+  }
+  const latest = await db.serviceRequest.findUnique({ where: { id: request.id }, select: { homecareApprovedAt: true } });
+  return latest && latest.homecareApprovedAt
+    ? { approved: true, alreadyApproved: true, expected, cleanCount }
+    : { approved: false, reason: 'approval_race_lost', expected, cleanCount };
+}
+
+module.exports = { HOMECARE_SERVICE_KEY, MEDICAL_REPORT_TYPE, markHomecareApprovedIfReady };

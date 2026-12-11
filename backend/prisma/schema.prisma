@@ -587,6 +587,10 @@ model ServiceRequest {
   // equip_oxygen, equip_oxygen_lpm, care_level and preferred_date.
   careRequirement   String?   @map("care_requirement") @db.VarChar(16) // "12_hours" | "24_hours"
   caretakerTypes    String?   @map("caretaker_types") @db.VarChar(255) // comma-joined, canonical order: "nurse" | "caretaker" | "nurse,caretaker"
+  // HHC only: number of medical reports selected at submission. Approval waits until this many clean Case documents exist.
+  homecareExpectedReportCount Int? @map("homecare_expected_report_count")
+  // HHC only: internal automatic-approval timestamp; this is not the Operations Active stage.
+  homecareApprovedAt DateTime? @map("homecare_approved_at")
   // Medical Value Travel only (validated by the API): the approved specialty label, and the typed name when the specialty is "Other". NULL on every other service
   // and on requests made before these columns (those keep them inside the description).
   specialty         String?   @db.VarChar(191)
@@ -661,6 +665,7 @@ model ServiceRequest {
 
   @@unique([userId, clientRequestId], map: "uq_service_requests_user_client_request")
   @@index([reviewStatus, createdAt])
+  @@index([serviceKey, homecareApprovedAt])
   @@map("service_requests")
 }
 

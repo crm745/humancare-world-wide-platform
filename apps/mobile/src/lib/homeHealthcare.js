@@ -1,6 +1,6 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { isValidMobileNumber, isValidName } from './validators';
-import { OXYGEN_LPM_MAX, parseOxygenLpm } from './requestForm';
+import { OXYGEN_LPM_MAX } from './requestForm';
 
 // Pure rules of the Home Healthcare Services request (no React, no native modules), kept apart so they can be unit-tested: what is valid, what is sent,
 // how the server's composed description is read back, and how a NEW-format request is told from a legacy one.
@@ -96,11 +96,19 @@ export function isValidServiceDate(value, now = new Date()) {
 }
 
 // ---- the Oxygen flow rate ------------------------------------------------------------------------------------------------------------------------------
-// Only asked when Oxygen is Yes, and then required. null = nothing wrong (not asked, or fine); 'required'; 'invalid' (not 0 < n <= 15, one decimal).
+// HHC accepts whole LPM values from 0 through 15. Other transport services keep their shared decimal-capable parser.
+export function parseHomeOxygenLpm(text) {
+  const clean = String(text == null ? '' : text).trim();
+  if (!/^(0|[1-9]\d?)$/.test(clean)) return null;
+  const value = Number(clean);
+  return Number.isInteger(value) && value >= 0 && value <= OXYGEN_LPM_MAX ? value : null;
+}
+
+// Only asked when Oxygen is Yes, and then required. null = nothing wrong (not asked, or fine); 'required'; 'invalid'.
 export function homeOxygenProblem(draft) {
   if (!draft || draft.homeOxygen !== 'yes') return null;
   if (!String(draft.oxygenLpm == null ? '' : draft.oxygenLpm).trim()) return 'required';
-  return parseOxygenLpm(draft.oxygenLpm) === null ? 'invalid' : null;
+  return parseHomeOxygenLpm(draft.oxygenLpm) === null ? 'invalid' : null;
 }
 
 // ---- what is wrong, in page order ---------------------------------------------------------------------------------------------------------------------
@@ -142,6 +150,7 @@ export function buildHomePayload(draft, now = new Date()) {
   return {
     serviceType: HOME_SERVICE_TYPE,
     serviceKey: HOME_SERVICE_KEY,
+    expectedMedicalReportCount: Array.isArray(d.files) ? d.files.length : 0,
     patientName: d.name,
     patientAge: Number(String(d.age).trim()),
     patientGender: d.gender,
@@ -154,7 +163,7 @@ export function buildHomePayload(draft, now = new Date()) {
     ...(caretakers.length ? { caretakerTypes: caretakers } : {}),
     ...(HOURS_KEYS.includes(d.homeCareHours) ? { careRequirement: d.homeCareHours } : {}),
     ...(LEVEL_KEYS.includes(d.homeCareLevel) ? { careLevel: d.homeCareLevel } : {}),
-    ...(d.homeOxygen === 'yes' ? { equipOxygen: true, equipOxygenLpm: parseOxygenLpm(d.oxygenLpm) } : {}),
+    ...(d.homeOxygen === 'yes' ? { equipOxygen: true, equipOxygenLpm: parseHomeOxygenLpm(d.oxygenLpm) } : {}),
     ...(d.homeOxygen === 'no' ? { equipOxygen: false } : {}),
     // Whitespace-only counts as not entered; otherwise the text goes exactly as typed.
     ...(String(d.desc == null ? '' : d.desc).trim() !== '' ? { medicalHistory: d.desc } : {}),

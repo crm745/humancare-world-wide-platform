@@ -12,6 +12,7 @@ const { isRequestReviewEnabled, PATIENT_DOCUMENT_SELECT } = require('../request-
 const { createReviewRequest } = require('../request-review/request-review.service');
 const { SAFE_DOCUMENT_SELECT } = require('../documents/document-response');
 const { findOwnedByClientRequestId, isUniqueViolation } = require('./client-request-id');
+const { markHomecareApprovedIfReady } = require('./homecare-approval');
 
 const VALID_STATUSES = ['submitted', 'in_progress', 'completed', 'cancelled'];
 
@@ -54,6 +55,7 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
     transportMode,
     careRequirement,
     caretakerTypes,
+    homecareExpectedReportCount,
     specialty,
     otherSpecialty,
     consultationType,
@@ -72,7 +74,7 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
     oxygenFlowLpm,
   } = data;
 
-  // A Commercial Stretcher / Wheelchair request also gets its Deal link and "bitrix.deal.create" event in the same transaction (database rows only).
+  // Commercial and automatically approved HHC requests get their Deal link and outbox event in the same transaction (database rows only).
   // Request, reference number, Case and first stage event are saved TOGETHER or not at all: a failure part-way leaves no request without its Case (and, with a key, no
   // half-saved submission that a retry would then be handed back). Nothing outside the database happens inside the transaction.
   // Human Mortal Remains uses the Deal workflow ONLY while its Deal service is active (its own switch, the master switch, a verified Required Service option). Decided once,
@@ -113,7 +115,11 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
           ...(transferScope !== undefined && { transferScope: transferScope || null }),
           ...(transportMode !== undefined && { transportMode: transportMode || null }),
           // Home Healthcare only (validated in home-healthcare.validation.js); the keys are left out for every other service so its write is unchanged.
-          ...(serviceKey === 'homecare' && { careRequirement: careRequirement || null, caretakerTypes: caretakerTypes || null }),
+          ...(serviceKey === 'homecare' && {
+            careRequirement: careRequirement || null,
+            caretakerTypes: caretakerTypes || null,
+            homecareExpectedReportCount,
+          }),
           // Medical Value Travel and Teleconsultation only (validated in their own validators); the keys are left out for every other service so its write is unchanged.
           ...(specialty !== undefined && { specialty: specialty || null }),
           ...(otherSpecialty !== undefined && { otherSpecialty: otherSpecialty || null }),
@@ -181,6 +187,7 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
       });
       if (isCommercialDealKey(request.serviceKey)) await enqueueCommercialDealCreation(tx, newCase, request);
       if (mortalDeal) await ensureMortalDealCreation(tx, newCase, request);
+      if (serviceKey === 'homecare') await markHomecareApprovedIfReady(tx, request, newCase);
       return request;
     });
   } catch (err) {
@@ -196,6 +203,8 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
   if (isCommercialDealKey(serviceKey)) return request;
   // Human Mortal Remains with an active Deal service: the Deal workflow (recorded above), never a Lead.
   if (mortalDeal) return request;
+  // HHC never creates a new Lead. Its Deal is queued only after its own automatic-approval gate opens.
+  if (serviceKey === 'homecare') return request;
   // Bitrix24 is best-effort: a CRM hiccup must never fail the patient's submission,
   // which has already been saved above by this point. While the switch is off nothing
   // is sent and nothing is recorded as failed (see bitrix-config.js).

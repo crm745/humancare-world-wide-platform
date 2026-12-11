@@ -143,7 +143,8 @@ async function createDeal(fields, options) {
 //   "uncertain"  anything else: the lookup failed, the answer was truncated (a next page exists), or Bitrix
 //                returned Deals that do not carry the reference (the filter may not be honoured). Never "none".
 // Bitrix's filter is only a request; every returned Deal is re-checked here for category and exact reference.
-// The pipeline searched is options.profile ({ categoryId, referenceField }, a profile object of bitrix-profiles.js); with none it is the Test
+// The pipeline searched is options.profile ({ categoryId, referenceField }, a profile object of bitrix-profiles.js); HHC explicitly uses TITLE as its internal Case correlation
+// key because Bitrix generates its own Case Reference. With no profile it is the Test
 // Pipeline (Category 38), exactly as before. A profile that is not usable (a category that is not a whole number, a reference field that is neither
 // UF_CRM_ user field; the Deal title is never accepted) is refused without a call. A Deal of another category is never matched, unless
 // options.anyCategory (Private Charter) asks for the reference in EVERY category: then a moved Deal counts. Such an answer must also PROVE it is
@@ -154,7 +155,8 @@ async function findDealsByReference(reference, options) {
     return { status: 'uncertain', dealIds: [], reason: 'reference_invalid' };
   }
   const wanted = options && options.profile ? options.profile : { categoryId: DEAL.CATEGORY_ID, referenceField: FIELD.REFERENCE };
-  if (!Number.isInteger(wanted.categoryId) || wanted.categoryId < 0 || !/^UF_CRM_[A-Za-z0-9_]{1,60}$/.test(String(wanted.referenceField))) {
+  const titleCorrelation = wanted && wanted.name === 'hhc' && wanted.referenceField === 'TITLE';
+  if (!Number.isInteger(wanted.categoryId) || wanted.categoryId < 0 || (!titleCorrelation && !/^UF_CRM_[A-Za-z0-9_]{1,60}$/.test(String(wanted.referenceField)))) {
     return { status: 'uncertain', dealIds: [], reason: 'profile_invalid' };
   }
   const anyCategory = Boolean(options && options.anyCategory);
@@ -443,7 +445,7 @@ async function downloadUnguarded(fileObject, { env = process.env, fetchImpl = (.
   const deadline = new Promise((_, reject) => { // rejects when the whole download has taken too long, a stalled body included
     timer = setTimeout(() => { controller.abort(); reject(new BitrixDealCallError('ambiguous', 'timeout', `download timed out after ${timeoutMs / 1000}s`)); }, timeoutMs);
   });
-  deadline.catch(() => {}); // never an unhandled rejection when the download finishes first
+  deadline.catch(() => { }); // never an unhandled rejection when the download finishes first
   let reader = null;
   try {
     let res;
@@ -470,7 +472,7 @@ async function downloadUnguarded(fileObject, { env = process.env, fetchImpl = (.
     let total = 0;
     if (res.body && typeof res.body.getReader === 'function') {
       reader = res.body.getReader();
-      for (;;) {
+      for (; ;) {
         const { done, value } = await Promise.race([reader.read(), deadline]);
         if (done) break;
         total += value.length;
@@ -493,7 +495,7 @@ async function downloadUnguarded(fileObject, { env = process.env, fetchImpl = (.
     };
   } finally {
     clearTimeout(timer);
-    if (reader) reader.cancel().catch(() => {}); // a no-op after a complete read; stops the transfer after an abort or an overrun
+    if (reader) reader.cancel().catch(() => { }); // a no-op after a complete read; stops the transfer after an abort or an overrun
   }
 }
 
