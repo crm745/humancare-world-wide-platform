@@ -67,8 +67,8 @@ export function HomeStep2() {
       {draft.homeOxygen === 'yes' && (
         <Anchor id="oxygenLpm">
           <Field
-            required label={t('home_oxygen_lpm')} placeholder={t('home_oxygen_lpm_placeholder')} keyboardType="decimal-pad" maxLength={4}
-            value={draft.oxygenLpm} onChangeText={(text) => updateDraft({ oxygenLpm: text.replace(/[^0-9.,]/g, '') })}
+            required label={t('home_oxygen_lpm')} placeholder={t('home_oxygen_lpm_placeholder')} keyboardType="number-pad" maxLength={2}
+            value={draft.oxygenLpm} onChangeText={(text) => updateDraft({ oxygenLpm: text.replace(/\D/g, '') })}
             error={lpmProblem === 'required' && attempted ? t('home_oxygen_lpm_required') : lpmProblem === 'invalid' ? t('home_oxygen_lpm_invalid', { max: OXYGEN_LPM_MAX }) : undefined}
           />
         </Anchor>

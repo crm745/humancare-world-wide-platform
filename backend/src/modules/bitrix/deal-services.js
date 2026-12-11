@@ -15,9 +15,11 @@ const {
   COMMERCIAL_DEAL_FLAGS, COMMERCIAL_CAPABILITY_FLAGS, dealFlagState, isBitrixSyncEnabled, isPrivateCharterDealWorkerActive, isQuotationSyncActive,
   MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, MORTAL_DOCUMENT_AUTO_SHARE_FLAG, MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE, MORTAL_QUOTATION_FLAG,
   isMortalDealKey, isMortalDealRequested, isMortalDocumentAutoShareRequested, mortalRequiredServiceOption, mortalDocumentAutoShareAdminId,
+  HOMECARE_SERVICE_KEY, HOMECARE_DEAL_FLAG, HOMECARE_QUOTATION_FLAG, isHomecareDealKey,
 } = require('./bitrix-config');
-const { resolveProfile, PROFILE_ACTUAL, PROFILE_TEST, HMR_PROFILE, PROFILE_HMR } = require('./bitrix-profiles');
+const { resolveProfile, PROFILE_ACTUAL, PROFILE_TEST, HMR_PROFILE, PROFILE_HMR, HOMECARE_PROFILE, PROFILE_HHC } = require('./bitrix-profiles');
 const { buildHmrDealFields } = require('./hmr-deal');
+const { buildHomecareDealFields } = require('./hhc-deal');
 const { buildProfileDealFields } = require('./bitrix-profile-runtime');
 const { buildActualCommercialFields } = require('./bitrix-deal-commercial');
 const { DealMappingError } = require('./bitrix-deal');
@@ -41,6 +43,18 @@ const mortal = () => definition({
   buildFields: (profile, caseRecord, request, options = {}) => {
     if (!profile || profile.name !== PROFILE_HMR) throw new DealMappingError('profile_unsupported', 'Human Mortal Remains is mapped for its own Category 16 profile only.');
     return buildHmrDealFields(caseRecord, request, { env: options.env });
+  },
+});
+
+// Home Healthcare: Category 22 on its own fixed profile. It is queued only after the HHC automatic-approval gate opens.
+const homecare = () => definition({
+  serviceKey: HOMECARE_SERVICE_KEY,
+  queue: PRIVATE_CHARTER_QUEUE,
+  flag: HOMECARE_DEAL_FLAG,
+  pipeline: { supportedProfiles: [PROFILE_HHC], fixedProfile: HOMECARE_PROFILE },
+  buildFields: (profile, caseRecord, request, options = {}) => {
+    if (!profile || profile.name !== PROFILE_HHC) throw new DealMappingError('profile_unsupported', 'Home Healthcare is mapped for its own Category 22 profile only.');
+    return buildHomecareDealFields(caseRecord, request, { env: options.env });
   },
 });
 
@@ -68,9 +82,9 @@ const DEAL_SERVICES = Object.freeze({
   commercialair_wheelchair: commercial('commercialair_wheelchair'),
 });
 
-// Services that run on a profile of their own (HMR). Kept apart from DEAL_SERVICES on purpose: that table is the set the Private Charter / Commercial paths iterate (the
-// inbound stage synchronization, its batches and exclusions), and HMR must never be picked up by them. dealServiceFor and every status function below know both.
-const OWN_PROFILE_SERVICES = Object.freeze({ [MORTAL_SERVICE_KEY]: mortal() });
+// Services that run on fixed profiles of their own (HMR and HHC). Kept apart from DEAL_SERVICES on purpose: that table is the set the Private Charter / Commercial paths
+// iterate (inbound stage synchronization, batches and exclusions), and neither HMR nor HHC is picked up by those paths.
+const OWN_PROFILE_SERVICES = Object.freeze({ [MORTAL_SERVICE_KEY]: mortal(), [HOMECARE_SERVICE_KEY]: homecare() });
 
 const own = (object, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(object, key);
 const dealServiceFor = (serviceKey) => (own(DEAL_SERVICES, serviceKey) ? DEAL_SERVICES[serviceKey] : own(OWN_PROFILE_SERVICES, serviceKey) ? OWN_PROFILE_SERVICES[serviceKey] : null);
@@ -124,6 +138,15 @@ function serviceCapabilityStatus(serviceKey, capability, env = process.env) {
   if (!service) return verdict('service_not_supported');
   if (capability === 'deal') return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
   if (!Object.prototype.hasOwnProperty.call(CAPABILITY_FLAG, capability)) return verdict('unknown_capability');
+  if (isHomecareDealKey(serviceKey)) {
+    if (capability !== 'quotation') return verdict('capability_not_supported');
+
+    const state = dealFlagState(HOMECARE_QUOTATION_FLAG, env);
+    if (state === 'off') return verdict('switched_off');
+    if (state === 'invalid') return verdict('configuration_invalid');
+
+    return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
+}
   if (isMortalDealKey(serviceKey)) {
     // HMR: sharing needs exactly what Deal creation needs (its own switch, the master switch, the verified Required Service option; no Commercial flag). Removing a
     // shared file needs its own switch and the master switch; this capability check does NOT read the verified option. The option is still REQUIRED for a removal to

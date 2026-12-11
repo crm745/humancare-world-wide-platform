@@ -18,7 +18,11 @@
 // Lock order: invoice FIRST, then the payment row (the quotation is only read), as in M7.
 const { prisma } = require('../../db/prisma');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
-const { isCommercialDealKey, isMortalDealKey } = require('../bitrix/bitrix-config');
+const {
+  isCommercialDealKey,
+  isMortalDealKey,
+  HOMECARE_SERVICE_KEY,
+} = require('../bitrix/bitrix-config');
 const { quotationCaseProblem } = require('../quotations/quotation-eligibility');
 const { isUnderDealReview } = require('../../common/constants/deal-review.constants');
 const { partialPaymentAllowed, isPrivateCharterInvoice } = require('./partial-payment-authority');
@@ -113,13 +117,20 @@ const isOverdue = (dueDate, now) => Boolean(dueDate) && utcDay(now) > utcDay(due
 // Private Charter by its service key, as before; Commercial and HMR only as an eligible quotation Case (quotations/quotation-eligibility.js; for HMR that includes its
 // own quotation switch, so with it off no HMR invoice is payable). HMR is full payment only: partial-payment-authority.js refuses any part payment for every service but
 // Private Charter, and no Operations authority exists.
-const payableService = (caseRecord, request) => request.serviceKey === PRIVATE_CHARTER_KEY
-  || ((isCommercialDealKey(request.serviceKey) || isMortalDealKey(request.serviceKey)) && !quotationCaseProblem(caseRecord, request));
+const payableService = (caseRecord, request, env = process.env) => request.serviceKey === PRIVATE_CHARTER_KEY
+  || (
+    (
+      isCommercialDealKey(request.serviceKey)
+      || isMortalDealKey(request.serviceKey)
+      || request.serviceKey === HOMECARE_SERVICE_KEY
+    )
+    && !quotationCaseProblem(caseRecord, request, env)
+  );
 
 // The public error code naming why this invoice may not receive a new payment order, or null.
-function eligibilityProblem(invoice, now) {
+function eligibilityProblem(invoice, now, env = process.env) {
   const serviceRequest = invoice.case && invoice.case.serviceRequest;
-  if (!serviceRequest || !payableService(invoice.case, serviceRequest)) return 'invoice_not_payable';
+  if (!serviceRequest || !payableService(invoice.case, serviceRequest, env)) return 'invoice_not_payable';
   if (invoice.source !== 'quotation' || invoice.status !== 'issued' || invoice.quotationId == null) return 'invoice_not_payable';
   if (!invoice.quotation || invoice.quotation.status !== 'accepted' || invoice.quotation.supersededAt) return 'quotation_not_active';
   if (invoice.case.closedAt || invoice.case.status === 'cancelled') return 'invoice_not_payable';
@@ -189,7 +200,7 @@ async function reserve(ctx, { userId, invoiceId, commercialCaseId, key, request 
       // payable (due date, status, quotation, Case...). Otherwise nothing is returned and nothing is changed: the row, its Razorpay order
       // and its audit trail stay exactly as they are (this throw writes nothing). A closed row returns only its status, as before.
       if (mine.status === 'pending' && mine.razorpayOrderId) {
-        const stale = eligibilityProblem(invoice, ctx.now());
+        const stale = eligibilityProblem(invoice, ctx.now(), ctx.env);
         if (stale) throw fail(stale);
       }
       // A part payment still open from before is neither handed out again nor given an order without a valid authorization (Private Charter: replayed as before).
@@ -197,7 +208,7 @@ async function reserve(ctx, { userId, invoiceId, commercialCaseId, key, request 
       return { kind: 'replay', payment: mine, invoice };
     }
 
-    const problem = eligibilityProblem(invoice, ctx.now());
+    const problem = eligibilityProblem(invoice, ctx.now(), ctx.env);
     if (problem) throw fail(problem);
     if (payments.some((p) => p.kind === 'payment' && p.status === 'pending')) throw fail('open_order_exists');
 
@@ -276,7 +287,7 @@ async function attachOrder(ctx, payment, order, action = 'payment.order_created'
       await orphan('payment_not_pending');
       return { problem: 'invoice_not_payable' };
     }
-    const problem = invoice ? eligibilityProblem(invoice, ctx.now()) : 'invoice_not_payable';
+    const problem = invoice ? eligibilityProblem(invoice, ctx.now(), ctx.env) : 'invoice_not_payable';
     if (problem) { // the invoice or quotation changed while Razorpay was being called: cancel locally, flag the external order
       await store.closePending(tx, payment.id, 'cancelled');
       await orphan(problem);
@@ -383,7 +394,7 @@ async function resumeWithoutOrder(ctx, payment, { create }) {
     const current = await store.loadPayment(tx, payment.id);
     if (!current || current.status !== 'pending' || current.razorpayOrderId) return 'invoice_not_payable';
     const invoice = await store.loadInvoice(tx, payment.invoiceId);
-    const found2 = invoice ? eligibilityProblem(invoice, ctx.now()) : 'invoice_not_payable';
+    const found2 = invoice ? eligibilityProblem(invoice, ctx.now(), ctx.env) : 'invoice_not_payable';
     if (found2) await store.closePending(tx, payment.id, 'cancelled');
     return found2;
   });

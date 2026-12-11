@@ -25,12 +25,12 @@
 //   Commercial       the same development databases (E2E-TEST records only), or EXPLICITLY configured production (common/safety/test-data-marker.js:
 //                    NODE_ENV, BITRIX_PRODUCTION_DATA_ENABLED and a non-development database together; NODE_ENV alone is refused)
 const { isQuotationSyncActive, isPrivateCharterAutoPublishRequested, bitrixHostProblem } = require('../bitrix/bitrix-config');
-const { commercialQuotationKeys } = require('./quotation-eligibility');
+const { commercialQuotationKeys, homecareQuotationOn } = require('./quotation-eligibility');
 const { DEVELOPMENT_DATABASES, isDevelopmentDatabase } = require('../../common/safety/development-databases');
 const { isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
 const { NON_PRODUCTION_NAME } = require('../../common/safety/case-reference');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
-const { resolveProfile, PROFILE_ACTUAL } = require('../bitrix/bitrix-profiles');
+const { resolveProfile, PROFILE_ACTUAL, HOMECARE_PROFILE } = require('../bitrix/bitrix-profiles');
 const { quotationFieldsForProfile } = require('../bitrix/quotation-outbox');
 
 // The Bitrix Category 0 stage the Deal must be in ("Quoted"). Fixed here on purpose: it is not configurable.
@@ -126,6 +126,8 @@ function readSettings(env = process.env) {
   if (!isRequested(env)) return { problem: 'switch_off' };
   const commercial = commercialQuotationKeys(env);
   const production = env.NODE_ENV === 'production';
+  // HHC is never auto-published in production: it is simply not added to serviceKeys below. Its flag must not affect the other services' production gates.
+  const homecareOn = homecareQuotationOn(env);
   if (production && !((commercial.length || isPrivateCharterAutoPublishRequested(env)) && isProductionDataEnvironment(env))) return { problem: 'refused_in_production' };
   const from = isUtcText(env.QUOTATION_AUTO_PUBLISH_FROM) ? new Date(env.QUOTATION_AUTO_PUBLISH_FROM) : null;
   // Only production Private Charter can run without the shared cutoff (it has its own).
@@ -141,13 +143,15 @@ function readSettings(env = process.env) {
   }
   const dbProblem = production ? null : databaseProblem(env);
   if (dbProblem) return { problem: dbProblem };
-  const profile = resolveProfile(env);
-  if (!profile || profile.name !== PROFILE_ACTUAL || String(profile.categoryId) !== '0') return { problem: 'profile_not_actual' };
-  if (!quotationFieldsForProfile(profile)) return { problem: 'quotation_fields_not_configured' };
+  const needsActualProfile = Boolean(commercial.length || isQuotationSyncActive(env) || isPrivateCharterAutoPublishRequested(env));
+  const profile = needsActualProfile ? resolveProfile(env) : HOMECARE_PROFILE;
+  if (needsActualProfile && (!profile || profile.name !== PROFILE_ACTUAL || String(profile.categoryId) !== '0')) return { problem: 'profile_not_actual' };
+  if (needsActualProfile && !quotationFieldsForProfile(profile)) return { problem: 'quotation_fields_not_configured' };
+  if (!production && homecareOn && !quotationFieldsForProfile(HOMECARE_PROFILE)) return { problem: 'homecare_quotation_fields_not_configured' };
   // Each service stands on its own: a Private Charter problem never removes a Commercial service.
   let privateCharterProblem = isQuotationSyncActive(env) ? null : 'quotation_sync_inactive';
   if (production) privateCharterProblem = privateCharterProductionProblem(env);
-  const serviceKeys = [...(privateCharterProblem ? [] : [PRIVATE_CHARTER_KEY]), ...(from ? commercial : [])];
+  const serviceKeys = [...(privateCharterProblem ? [] : [PRIVATE_CHARTER_KEY]), ...(from ? commercial : []), ...(!production && homecareOn ? ['homecare'] : [])];
   if (!serviceKeys.length) return { problem: commercial.length && !from ? 'cutoff_missing_or_invalid' : privateCharterProblem };
   const privateCharterFrom = production && !privateCharterProblem ? strictUtc(env.BITRIX_PRIVATE_CHARTER_AUTO_PUBLISH_FROM) : null;
   return { settings: { from, ...(privateCharterFrom && { privateCharterFrom }), adminId: Number(adminText), settleSeconds, profile, serviceKeys, developmentOnly: !production } };

@@ -9,8 +9,9 @@ const { serviceValueProblem } = require('../bitrix/deal-document-safeguards');
 const { privateCharterReadProblem } = require('../bitrix/private-charter-identity');
 const { quotationFieldsForProfile, readQuotationSignature, sameAsHead, NO_FILE, enqueueQuotationContentCheck } = require('../bitrix/quotation-outbox');
 const { isQuotationSyncActive } = require('../bitrix/bitrix-config');
-const { resolveProfile, PROFILE_ACTUAL, HMR_PROFILE, HMR_QUOTED_STAGE_ID } = require('../bitrix/bitrix-profiles');
-const { isMortalDealKey } = require('../bitrix/bitrix-config');
+const { resolveProfile, PROFILE_ACTUAL, HMR_PROFILE, HMR_QUOTED_STAGE_ID, HOMECARE_PROFILE, HOMECARE_QUOTED_STAGE_ID } = require('../bitrix/bitrix-profiles');
+const { isMortalDealKey, HOMECARE_SERVICE_KEY } = require('../bitrix/bitrix-config');
+const { homecareDealEligibilityProblem } = require('../bitrix/hhc-deal');
 const bitrixDealApi = require('../bitrix/bitrix-deal.api');
 const { REQUIRED_STAGE_ID } = require('./quotation-auto-publish.config');
 
@@ -83,6 +84,76 @@ async function checkHmrDealNow({ prisma, api, env }, q, caseRecord) {
   }
 }
 
+
+// HHC: verify the approved request, fixed Category 22 Deal, exact quotation
+// fields and the actual PDF bytes. The Deal is read again after downloading.
+async function checkHomecareDealNow({ prisma, api, env }, q, caseRecord) {
+  const request = caseRecord && caseRecord.serviceRequest;
+  if (!caseRecord || !request || request.serviceKey !== HOMECARE_SERVICE_KEY) {
+    return { problem: 'deal_identity_mismatch' };
+  }
+
+  const eligibility = homecareDealEligibilityProblem(
+    caseRecord,
+    request,
+    { allowClosed: true }
+  );
+  if (eligibility) return { problem: eligibility };
+
+  if (!Number.isInteger(request.userId) || request.userId < 1) {
+    return { problem: 'patient_missing' };
+  }
+  if (!caseRecord.referenceNumber ||
+      caseRecord.referenceNumber !== request.referenceNumber) {
+    return { problem: 'reference_mismatch' };
+  }
+
+  const fields = quotationFieldsForProfile(HOMECARE_PROFILE);
+  if (!fields) return { problem: 'bitrix_unavailable' };
+
+  const ctx = { prisma, api: api || bitrixDealApi, env };
+  const found = {
+    caseRecord,
+    serviceKey: HOMECARE_SERVICE_KEY,
+    commercial: true,
+    requiredStage: HOMECARE_QUOTED_STAGE_ID,
+  };
+
+  try {
+    const first = await checkDeal(ctx, HOMECARE_PROFILE, q, found);
+    if (first.problem) return first;
+
+    const field = await ctx.api.getDealFileField(
+      q.bitrixDealId,
+      fields.FILE,
+      {
+        env,
+        serviceKey: HOMECARE_SERVICE_KEY,
+        capability: 'quotation',
+        expectedCategoryId: HOMECARE_PROFILE.categoryId,
+      }
+    );
+
+    if (field.status !== 'ok') return { problem: 'bitrix_file_unverified' };
+    if (!field.file || String(field.file.id) !== String(q.bitrixFileId)) {
+      return { problem: 'bitrix_content_differs' };
+    }
+
+    const download = await ctx.api.downloadBitrixFile(field.file, {
+      env,
+      serviceKey: HOMECARE_SERVICE_KEY,
+      capability: 'quotation',
+    });
+
+    if (!download || download.sha256 !== q.sha256) {
+      return { problem: 'bitrix_file_changed' };
+    }
+
+    return await checkDeal(ctx, HOMECARE_PROFILE, q, found);
+  } catch {
+    return { problem: 'bitrix_unavailable' };
+  }
+}
 // The test pipeline has no "Quoted" stage: only its two stages before the service starts may take a quotation.
 const TEST_QUOTABLE_STAGES = new Set(['C38:NEW', 'C38:PREPAYMENT_INVOIC']);
 function privateCharterStageProblem(profile, stageId) {
@@ -129,6 +200,9 @@ async function liveFileProblem({ prisma, api, env }, profile, fields, q, fileId)
 // What the sweep verifies, before confirming and again before publishing. Commercial: checkDeal. Private Charter: checkDeal, the live file's content, then
 // checkDeal once more, so a change made while the file was being fetched is seen too.
 async function checkForAutomation(ctx, profile, q, found) {
+  if (found.serviceKey === HOMECARE_SERVICE_KEY) {
+    return checkHomecareDealNow(ctx, q, found.caseRecord);
+  }
   const first = await checkDeal(ctx, profile, q, found);
   if (first.problem || found.commercial) return first;
   const problem = await liveFileProblem(ctx, profile, quotationFieldsForProfile(profile), q, q.bitrixFileId);
@@ -154,4 +228,4 @@ async function checkPrivateCharterDealNow({ prisma, api, env }, q) {
   }
 }
 
-module.exports = { checkDeal, checkForAutomation, checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow };
+module.exports = { checkDeal, checkForAutomation, checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow };

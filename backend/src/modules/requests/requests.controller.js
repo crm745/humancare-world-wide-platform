@@ -19,6 +19,7 @@ const { listInvoicesForRequest } = require('../payments/patient-invoices.service
 const { isInvoicePending } = require('../quotations/quotation-invoice.service');
 const { prisma } = require('../../db/prisma');
 const { streamRequestSummaryPdf } = require('./request-summary.pdf');
+const { markHomecareApprovedIfReady } = require('./homecare-approval');
 const {
   MOBILITY, URGENCY, EQUIPMENT, isTransportKey, PRIVATE_CHARTER_KEY, PRIVATE_CHARTER_SERVICE_TYPE,
   isCommercialAirKey, isGroundKey, usesCriticalLevelPage, oxygenLpmProblem, commercialAirCareLevelProblem,
@@ -423,6 +424,7 @@ async function uploadRequestDocument(req, res, next) {
     const replayLegacy = async (prior) => {
       await discardFile();
       if (!(await sameStoredContent(prior, sha256))) return res.status(409).json({ error: 'That upload id was already used for a different file.', code: 'client_upload_id_reused' });
+      if (request.serviceKey === 'homecare') await prisma.$transaction((tx) => markHomecareApprovedIfReady(tx, request.id));
       return res.status(200).json({ document: { ...toSafeDocument(prior), clientUploadId: prior.clientUploadId } });
     };
     const mortal = isMortalRequestKey(request.serviceKey);
@@ -500,6 +502,11 @@ async function uploadRequestDocument(req, res, next) {
       if (isMortalDealKey(request.serviceKey)) {
         // HMR clean scan + S3 storage succeeded: best-effort automatic sharing authorization (inert unless explicitly enabled).
         await afterMortalScanClean({ requestId: request.id, documentId: document.id }).catch(() => undefined);
+      }
+      if (request.serviceKey === 'homecare') {
+        // HHC is approved only after the selected report count is present as clean Case documents. A failed scan never reaches this point.
+        // If the approval/outbox transaction fails, return an error so the mobile upload retry replays this same upload id and retries approval.
+        await prisma.$transaction((tx) => markHomecareApprovedIfReady(tx, request.id));
       }
       return res.status(201).json({ document: { ...toSafeDocument(document), ...(document.clientUploadId ? { clientUploadId: document.clientUploadId } : {}) } });
     };

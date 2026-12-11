@@ -10,15 +10,15 @@
 //     refused by the database instead of doubled).
 // The payload holds ids only, never patient details, medical content or a secret.
 //
-// Who may use it: Private Charter Cases (below), and Commercial Stretcher / Wheelchair Cases through
-// enqueueCommercialDealCreation only. The database cannot tell kinds of Case apart, so each refuses
+// Who may use it: Private Charter, Commercial Stretcher / Wheelchair, HMR and HHC. The database cannot tell kinds of Case apart, so each refuses
 // (throwing, which rolls the caller's transaction back). The Private Charter functions refuse unless the Case belongs to a Private Charter
 // ServiceRequest that is in the review workflow (reviewStatus not NULL, so the historical NULL requests are
 // never enqueued) and that has no Bitrix Lead. Corporate Cases (serviceRequestId NULL) are always refused.
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
-const { stampProfile, activeProfileName, PROFILE_ACTUAL, PROFILE_HMR } = require('./bitrix-profiles');
+const { stampProfile, activeProfileName, PROFILE_ACTUAL, PROFILE_HMR, PROFILE_HHC } = require('./bitrix-profiles');
 const { isCommercialDealKey } = require('./bitrix-config');
 const { mortalDealEligibilityProblem } = require('./hmr-deal');
+const { homecareDealEligibilityProblem } = require('./hhc-deal');
 
 // The link's profile stamp: the profile configured now, or nothing (a link with no stamp reads as the test pipeline, never the actual one).
 const profileStamp = (env) => { const name = activeProfileName(env); return name ? { profile: name } : {}; };
@@ -135,6 +135,41 @@ async function ensureMortalDealCreation(tx, caseRecord, request) {
   return { link, event, linkCreated, eventCreated };
 }
 
+// HHC: approval is automatic, not an Admin review. This writes the Deal link and outbox event in
+// the same transaction that marks the HHC request approved. The permanent Case idempotency key
+// prevents duplicate Deal events, including concurrent final-report uploads.
+async function ensureHomecareDealCreation(tx, caseRecord, request) {
+  const problem = homecareDealEligibilityProblem(caseRecord, request);
+  if (problem) throw new Error(`Bitrix Deal creation not recorded: ${problem}.`);
+  let link = await tx.bitrixDealLink.findUnique({ where: { caseId: caseRecord.id } });
+  let linkCreated = false;
+  if (!link) {
+    link = await tx.bitrixDealLink.create({ data: { caseId: caseRecord.id, syncStatus: 'pending', profile: PROFILE_HHC } });
+    linkCreated = true;
+  } else if (link.profile !== PROFILE_HHC) {
+    throw new Error('Bitrix Deal creation not recorded: existing_link_profile_mismatch.');
+  }
+  let event = await tx.integrationOutbox.findUnique({ where: { idempotencyKey: dealCreateIdempotencyKey(caseRecord.id) } });
+  let eventCreated = false;
+  if (event && (!event.payload || event.payload.profile !== PROFILE_HHC)) throw new Error('Bitrix Deal creation not recorded: existing_event_profile_mismatch.');
+  if (!event && !link.bitrixDealId) {
+    event = await tx.integrationOutbox.create({
+      data: {
+        eventType: DEAL_CREATE_EVENT,
+        entityType: DEAL_ENTITY_TYPE,
+        entityId: String(caseRecord.id),
+        caseId: caseRecord.id,
+        idempotencyKey: dealCreateIdempotencyKey(caseRecord.id),
+        payload: { caseId: caseRecord.id, serviceRequestId: request.id, profile: PROFILE_HHC },
+        status: 'pending',
+        nextAttemptAt: new Date(),
+      },
+    });
+    eventCreated = true;
+  }
+  return { link, event, linkCreated, eventCreated };
+}
+
 // Idempotent version used by the Admin approval, inside the approval's transaction. It writes only what is MISSING:
 // the Deal link (unique per Case) and the "bitrix.deal.create" event (unique key per Case). A Case that already has
 // its link and event (an older one, or a repeated call) gets nothing new, and a Case whose link already holds a Deal
@@ -168,4 +203,4 @@ async function ensureDealCreation(tx, caseRecord, request, env = process.env) {
   return { link, event, linkCreated, eventCreated };
 }
 
-module.exports = { enqueueDealCreation, enqueueCommercialDealCreation, ensureMortalDealCreation, ensureDealCreation, assertDealCreationAllowed, assertDealEligible, dealCreateIdempotencyKey, dealRecoveryIdempotencyKey, DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE };
+module.exports = { enqueueDealCreation, enqueueCommercialDealCreation, ensureMortalDealCreation, ensureHomecareDealCreation, ensureDealCreation, assertDealCreationAllowed, assertDealEligible, dealCreateIdempotencyKey, dealRecoveryIdempotencyKey, DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE };

@@ -28,7 +28,7 @@
 // confirmation this sweep itself made (its own audit row for this exact revision) is carried on to publication.
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const bitrixDealApi = require('../bitrix/bitrix-deal.api');
-const { isCommercialDealKey, isPrivateCharterAutoPublishRequested } = require('../bitrix/bitrix-config');
+const { isCommercialDealKey, isPrivateCharterAutoPublishRequested, HOMECARE_SERVICE_KEY } = require('../bitrix/bitrix-config');
 const { quotationCaseProblem } = require('./quotation-eligibility');
 const { isDevelopmentDatabase } = require('../../common/safety/development-databases');
 const { testMarkerProblem, TEST_MARKER } = require('../../common/safety/test-data-marker');
@@ -53,6 +53,10 @@ const REFUND_BLOCK = 'case_under_review';
 // looked at afresh), and content the synchronization took from a PDF replaced under the same file id (a person must look at it; marked per content, not
 // per revision). A failure to READ anything is never in this list.
 const PRIVATE_CHARTER_PERMANENT = new Set([...PERMANENT_BLOCKS, 'case_has_payment', 'bitrix_file_changed', REPLACED_IN_PLACE_HOLD]);
+// HHC: a live PDF whose bytes differ from the stored, scanned quotation cannot be published at this revision.
+// Unlike Private Charter, HHC has no payment-specific or replaced-in-place hold rules.
+const HOMECARE_PERMANENT = new Set([...PERMANENT_BLOCKS, 'bitrix_file_changed']);
+const HOMECARE_RECORDED = new Set([...HOMECARE_PERMANENT]);
 const PRIVATE_CHARTER_RECORDED = new Set([...PRIVATE_CHARTER_PERMANENT, 'deal_identity_mismatch', 'deal_link_unresolved', 'bitrix_file_unverified', REFUND_BLOCK]);
 const MANUAL_REVIEW_BLOCKS = new Set(['bitrix_file_changed', 'bitrix_file_unverified']);
 // Not a finding about the quotation: nothing to record, the next sweep simply tries again.
@@ -136,7 +140,10 @@ async function checkCase(ctx, settings, q) {
 
 // Commercial, and the Private Charter reasons above: one row per version revision and reason, however many sweeps find the same thing. A failure to record never changes the outcome.
 async function recordBlocked(ctx, settings, q, found, reason) {
-  if (UNRECORDED_BLOCKS.has(reason) || (!found.commercial && !PRIVATE_CHARTER_RECORDED.has(reason))) return;
+  const recordedForService = found.serviceKey === HOMECARE_SERVICE_KEY
+    ? HOMECARE_RECORDED.has(reason)
+    : found.commercial || PRIVATE_CHARTER_RECORDED.has(reason);
+  if (UNRECORDED_BLOCKS.has(reason) || !recordedForService) return;
   const code = String(reason).toLowerCase().replace(/[^a-z0-9_.:-]/g, '_').slice(0, 64);
   try {
     await appendAuditLog(ctx.prisma, {
@@ -297,9 +304,14 @@ async function sweepQuotationAutoPublish(overrides = {}) {
         amount: { not: null }, currency: { not: null }, validationError: null,
       };
       const limit = overrides.limit || BATCH;
-      due.push(...(commercial
-        ? await dueCandidates(ctx, where, limit, PERMANENT_BLOCKS)
-        : nextInTurn(await dueCandidates(ctx, where, limit, PRIVATE_CHARTER_PERMANENT, Infinity), limit)));
+      if (commercial) {
+        due.push(...await dueCandidates(ctx, where, limit, PERMANENT_BLOCKS));
+      } else if (serviceKey === HOMECARE_SERVICE_KEY) {
+        // HHC uses its own permanent blocks and direct selection; no Private Charter rotation or holds.
+        due.push(...await dueCandidates(ctx, where, limit, HOMECARE_PERMANENT));
+      } else {
+        due.push(...nextInTurn(await dueCandidates(ctx, where, limit, PRIVATE_CHARTER_PERMANENT, Infinity), limit));
+      }
     }
     const results = [];
     for (const { id } of due) {
