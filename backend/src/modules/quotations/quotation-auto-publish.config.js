@@ -126,9 +126,11 @@ function readSettings(env = process.env) {
   if (!isRequested(env)) return { problem: 'switch_off' };
   const commercial = commercialQuotationKeys(env);
   const production = env.NODE_ENV === 'production';
-  // HHC is never auto-published in production: it is simply not added to serviceKeys below. Its flag must not affect the other services' production gates.
+  // HHC: its own capability (BITRIX_HOMECARE_QUOTATION_ENABLED plus the HHC Deal prerequisites). Like Commercial, it may run under NODE_ENV=production only in the
+  // explicitly configured production-data environment (isProductionDataEnvironment, checked on the next line) and only with the shared cutoff below. It stands on its
+  // own: it never needs, and never enables, Private Charter or Commercial, and their gates never depend on it.
   const homecareOn = homecareQuotationOn(env);
-  if (production && !((commercial.length || isPrivateCharterAutoPublishRequested(env)) && isProductionDataEnvironment(env))) return { problem: 'refused_in_production' };
+  if (production && !((commercial.length || homecareOn || isPrivateCharterAutoPublishRequested(env)) && isProductionDataEnvironment(env))) return { problem: 'refused_in_production' };
   const from = isUtcText(env.QUOTATION_AUTO_PUBLISH_FROM) ? new Date(env.QUOTATION_AUTO_PUBLISH_FROM) : null;
   // Only production Private Charter can run without the shared cutoff (it has its own).
   if (!from && !(production && isPrivateCharterAutoPublishRequested(env))) return { problem: 'cutoff_missing_or_invalid' };
@@ -143,16 +145,20 @@ function readSettings(env = process.env) {
   }
   const dbProblem = production ? null : databaseProblem(env);
   if (dbProblem) return { problem: dbProblem };
-  const needsActualProfile = Boolean(commercial.length || isQuotationSyncActive(env) || isPrivateCharterAutoPublishRequested(env));
+  const needsActualProfile = Boolean(
+    commercial.length ||
+    isPrivateCharterAutoPublishRequested(env) ||
+    (!production && isQuotationSyncActive(env))
+  );
   const profile = needsActualProfile ? resolveProfile(env) : HOMECARE_PROFILE;
   if (needsActualProfile && (!profile || profile.name !== PROFILE_ACTUAL || String(profile.categoryId) !== '0')) return { problem: 'profile_not_actual' };
   if (needsActualProfile && !quotationFieldsForProfile(profile)) return { problem: 'quotation_fields_not_configured' };
-  if (!production && homecareOn && !quotationFieldsForProfile(HOMECARE_PROFILE)) return { problem: 'homecare_quotation_fields_not_configured' };
+  const homecareFieldsProblem = homecareOn && !quotationFieldsForProfile(HOMECARE_PROFILE) ? 'homecare_quotation_fields_not_configured' : null;
   // Each service stands on its own: a Private Charter problem never removes a Commercial service.
   let privateCharterProblem = isQuotationSyncActive(env) ? null : 'quotation_sync_inactive';
   if (production) privateCharterProblem = privateCharterProductionProblem(env);
-  const serviceKeys = [...(privateCharterProblem ? [] : [PRIVATE_CHARTER_KEY]), ...(from ? commercial : []), ...(!production && homecareOn ? ['homecare'] : [])];
-  if (!serviceKeys.length) return { problem: commercial.length && !from ? 'cutoff_missing_or_invalid' : privateCharterProblem };
+  const serviceKeys = [...(privateCharterProblem ? [] : [PRIVATE_CHARTER_KEY]), ...(from ? commercial : []), ...(homecareOn && !homecareFieldsProblem && from ? ['homecare'] : [])];
+  if (!serviceKeys.length) return { problem: homecareFieldsProblem || (commercial.length && !from ? 'cutoff_missing_or_invalid' : privateCharterProblem) };
   const privateCharterFrom = production && !privateCharterProblem ? strictUtc(env.BITRIX_PRIVATE_CHARTER_AUTO_PUBLISH_FROM) : null;
   return { settings: { from, ...(privateCharterFrom && { privateCharterFrom }), adminId: Number(adminText), settleSeconds, profile, serviceKeys, developmentOnly: !production } };
 }
