@@ -45,8 +45,12 @@ export function statusBadge(request, t) {
   const { bg, fg } = badgeFor(toUiStatus(status)); // an unknown status is neutral grey
   // Commercial Airlines only: an accepted quotation on a request that is still "submitted" reads "Quote approved". Display only: the request's status is untouched,
   // acceptance is not operational progress (In Progress starts when the status says so), and the colours stay those of the status.
-  const quoteApproved = status === 'submitted' && isCommercialAirRequest(request) && request.quotationAccepted === true;
-  const key = quoteApproved ? 'trk_chip_quote' : STATUS_I18N[status];
+  const commercialQuote = status === 'submitted' && isCommercialAirRequest(request) && request.quotationAccepted === true;
+  // HMR only: while request status stays "submitted", surface verified payment confirmation or quotation acceptance without changing request status.
+  const hmr = isMortalKey(request) && request && request.hmrTracking;
+  const hmrPaid = status === 'submitted' && Boolean(hmr && hmr.paymentConfirmed === true);
+  const hmrQuote = status === 'submitted' && !hmrPaid && Boolean(hmr && hmr.quotationAccepted === true);
+  const key = hmrPaid ? 'acs_payment_confirmed' : (commercialQuote || hmrQuote) ? 'trk_chip_quote' : STATUS_I18N[status];
   return { bg, fg, label: key ? t(key) : textOf(status) };
 }
 

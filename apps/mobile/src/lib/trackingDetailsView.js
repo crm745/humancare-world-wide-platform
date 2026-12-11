@@ -12,7 +12,7 @@ import { MILESTONE_STATE, buildPrivateCharterTracking } from './tracking/private
 import { changesMessage, showOpenRequest } from './tracking/privateCharterTrackingView';
 import { isPrivateCharterTracking } from './tracking/serviceFamily';
 import { formatDayMonth, formatTime } from './dateFormat';
-import { trackingView } from './requestTracking';
+import { isHmrRequest, trackingView } from './requestTracking';
 import { baseServiceName, statusBadge, textOf } from './requestDetailsView';
 import { bannerConfigFor } from './trackingBannerConfig';
 import { bannerImageFor } from './trackingBannerImages';
@@ -38,7 +38,13 @@ const time = (e) => { const ms = Date.parse(e && e.occurredAt); return Number.is
 // When the request last changed, as a time the banner turns into "2 min ago": the latest stage event, else the case's / the request's own updatedAt ('' when there is none).
 export function latestUpdateAt(request) {
   const list = events(request).filter((e) => Number.isFinite(time(e)));
-  if (list.length) return list.reduce((best, e) => (time(e) >= time(best) ? e : best)).occurredAt;
+  const extra = isHmrRequest(request) && request && request.hmrTracking
+    ? [request.hmrTracking.quotationAcceptedAt, request.hmrTracking.paymentConfirmedAt]
+      .filter((v) => Number.isFinite(Date.parse(v)))
+      .map((occurredAt) => ({ occurredAt }))
+    : [];
+  const all = [...list, ...extra];
+  if (all.length) return all.reduce((best, e) => (time(e) >= time(best) ? e : best)).occurredAt;
   const fallback = [request && request.case && request.case.updatedAt, request && request.updatedAt].find((v) => Number.isFinite(Date.parse(v)));
   return fallback || '';
 }
@@ -66,7 +72,7 @@ function genericSteps(request, t) {
   const list = events(request);
   return view.steps.map((s, i) => {
     const event = [...list].reverse().find((e) => e.stage === s.key);
-    const at = event ? event.occurredAt : i === 0 ? request.createdAt : null;
+    const at = 'occurredAt' in s ? s.occurredAt : event ? event.occurredAt : i === 0 ? request.createdAt : null;
     const stop = s.state === 'bad';
     return {
       key: s.key,

@@ -55,8 +55,12 @@ export function toListItem(request) {
     trackingStage: typeof request.trackingStage === 'string' ? request.trackingStage : null,
     // Commercial Airlines only: whether the patient accepted the current quotation (its progress, lib/requestTracking.js). Every other service's item is exactly as before.
     ...(isCommercialAirRequest(request) ? { quotationAccepted: request.quotationAccepted === true } : {}),
-    // Mortal Remains only: the card names the deceased person (the request's patient name). Every other service's item is exactly as before.
-    ...(isMortalRequest(request) ? { patientName: request.patientName || '' } : {}),
+    // Mortal Remains only: the card names the deceased person (the request's patient name) and carries verified HMR tracking summary. Every other service's item is exactly as before.
+    ...(isMortalRequest(request) ? {
+      patientName: request.patientName || '',
+      ...(request.hmrTracking ? { hmrTracking: request.hmrTracking } : {}),
+      ...(request.reviewStatus !== undefined ? { reviewStatus: request.reviewStatus } : {}),
+    } : {}),
     // Home Healthcare only: whether this is a NEW-format request (key homecare and a complete v1 description), so its card draws no route. Every other
     // service's item is exactly as before.
     ...(request.serviceKey === 'homecare' ? { homeFormat: isNewHomeRequest(request) } : {}),

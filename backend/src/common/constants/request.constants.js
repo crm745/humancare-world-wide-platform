@@ -57,6 +57,8 @@ function commercialAirCareLevelProblem(value) {
 // builds). When Oxygen is chosen under "Required on board" the flow rate in litres per minute (LPM) is
 // required; without Oxygen it is refused. A positive number, up to OXYGEN_LPM_MAX, with at most one decimal.
 const isCommercialAirKey = (serviceKey) => /^commercialair(_|$)/.test(serviceKey || '');
+// Mortal Remains ("mortal", plus legacy stored "mortal_domestic" / "mortal_international").
+const isMortalRequestKey = (serviceKey) => /^mortal(_|$)/.test(serviceKey || '');
 // Ground Ambulance ("ground") has the same medical page as Commercial Air, without Travel type: the four critical levels, Oxygen with its
 // flow rate, and no Patient mobility, Cardiac monitor or Ventilator. Its rules are keyed on this key alone (Private Charter and "air" are not it).
 const isGroundKey = (serviceKey) => /^ground(_|$)/.test(serviceKey || '');
@@ -136,7 +138,7 @@ module.exports = {
   CRITICAL_LEVEL_COLUMN_MAX, criticalLevelList, criticalLevelColumn, criticalLevelText, CITY_NAME_MIN, CITY_NAME_MAX,
   CARE_LEVEL_LABEL_EN,
   MOBILITY, MOBILITY_LABEL, mobilityText, URGENCY, URGENCY_LABEL, URGENCY_TO_CASE, EQUIPMENT, isTransportKey,
-  isCommercialAirKey, isGroundKey, usesCriticalLevelPage, OXYGEN_LPM_MAX, oxygenLpmProblem,
+  isCommercialAirKey, isMortalRequestKey, isGroundKey, usesCriticalLevelPage, OXYGEN_LPM_MAX, oxygenLpmProblem,
   COMMERCIAL_AIR_CARE_LEVEL_KEYS, COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN, commercialAirCareLevelProblem,
   PRIVATE_CHARTER_KEY, PRIVATE_CHARTER_SERVICE_TYPE, GENDERS, CARE_LEVEL_KEYS, CARE_LEVEL_EXCLUSIVE, CARE_LEVEL_LEGACY_LABELS,
 };

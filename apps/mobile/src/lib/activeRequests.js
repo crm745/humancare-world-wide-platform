@@ -5,7 +5,7 @@
 // Tracking Details screen draws), and a card with no steps shows no bar and no step text.
 import { isActiveRequest, cardView, serviceKeyOf, badgeFor } from './myRequestsView';
 import { buildTrackingDetails } from './trackingDetailsView';
-import { isCommercialAirRequest } from './requestTracking';
+import { isCommercialAirRequest, isHmrRequest } from './requestTracking';
 import { baseServiceName, transferTypeKey } from './requestDetailsView';
 import { relativeParts, relativeSpoken, relativeText } from './trackingBanner';
 
@@ -61,8 +61,8 @@ export function progressOfRequest(item, t) {
   const details = item && item.raw ? buildTrackingDetails(item.raw, t) : null;
   const steps = details && Array.isArray(details.steps) ? details.steps : [];
   let at = steps.findIndex((s) => s.state === 'current');
-  // Commercial with an accepted quotation and nothing under way yet: no step is "current", and the card shows how far it got.
-  if (at < 0 && item && isCommercialAirRequest(item.raw) && details.steps[details.index].state === 'done') at = details.index;
+  // Commercial / HMR with an accepted quotation or confirmed payment and nothing under way yet: no step is "current", and the card shows how far it got.
+  if (at < 0 && item && (isCommercialAirRequest(item.raw) || isHmrRequest(item.raw)) && details.steps[details.index] && details.steps[details.index].state === 'done') at = details.index;
   if (!steps.length || at < 0) return null;
   return { total: steps.length, step: at + 1, stage: steps[at].title };
 }

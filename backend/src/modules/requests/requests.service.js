@@ -7,7 +7,7 @@ const { isScanClean } = require('../documents/document-scan');
 const { isBitrixSyncEnabled, isPrivateCharterDealRequested, isCommercialDealKey, isMortalDealKey } = require('../bitrix/bitrix-config');
 const { enqueueCommercialDealCreation, ensureMortalDealCreation } = require('../bitrix/deal-outbox');
 const { dealServiceStatus } = require('../bitrix/deal-services');
-const { URGENCY_TO_CASE, PRIVATE_CHARTER_KEY, isCommercialAirKey, isGroundKey, usesCriticalLevelPage, criticalLevelColumn } = require('../../common/constants/request.constants');
+const { URGENCY_TO_CASE, PRIVATE_CHARTER_KEY, isCommercialAirKey, isMortalRequestKey, isGroundKey, usesCriticalLevelPage, criticalLevelColumn } = require('../../common/constants/request.constants');
 const { isRequestReviewEnabled, PATIENT_DOCUMENT_SELECT } = require('../request-review/request-review.config');
 const { createReviewRequest } = require('../request-review/request-review.service');
 const { SAFE_DOCUMENT_SELECT } = require('../documents/document-response');
@@ -282,6 +282,56 @@ async function findRequestByClientRequestId(userId, clientRequestId) {
 // Only whether a current quotation was accepted (request-response.js turns it into a yes/no; no quotation is ever sent with a request).
 const ACCEPTED_QUOTATION = { where: { status: 'accepted', supersededAt: null }, select: { status: true, supersededAt: true } };
 
+// Loads authoritative quotation acceptance and completed payment settlement for HMR requests only (never changes request/case status,
+// never assumes pending payments are paid, and makes zero queries when no HMR requests are present).
+async function attachHmrTrackingContext(db, requests) {
+  const mortal = (Array.isArray(requests) ? requests : []).filter((r) => r && isMortalRequestKey(r.serviceKey) && r.case);
+  if (!mortal.length) return requests;
+  const mortalIds = mortal.map((r) => r.id);
+  const cases = await db.case.findMany({
+    where: { serviceRequestId: { in: mortalIds } },
+    select: {
+      id: true,
+      serviceRequestId: true,
+      quotations: {
+        where: { status: 'accepted', supersededAt: null },
+        select: { id: true, status: true, supersededAt: true, decidedAt: true },
+      },
+      invoices: {
+        where: { source: 'quotation', status: 'issued' },
+        select: {
+          id: true,
+          source: true,
+          status: true,
+          amount: true,
+          quotationId: true,
+          quotation: { select: { status: true, supersededAt: true } },
+          payments: { select: { kind: true, status: true, amount: true, transactedAt: true } },
+        },
+      },
+      auditLogs: {
+        where: { action: 'payment.reconciliation_required' },
+        select: { afterData: true },
+      },
+    },
+  });
+  const caseIds = cases.map((c) => c.id);
+  const refunds = caseIds.length
+    ? await db.payment.findMany({ where: { caseId: { in: caseIds }, kind: 'refund', status: { not: 'failed' } }, select: { caseId: true } })
+    : [];
+  const refundCaseIds = new Set(refunds.map((row) => row.caseId));
+  const byRequestId = new Map(cases.map((c) => [c.serviceRequestId, c]));
+  for (const r of mortal) {
+    const c = byRequestId.get(r.id);
+    if (!c) continue;
+    r.case.quotations = c.quotations;
+    r.case.invoices = c.invoices;
+    r.case.hasUnresolvedRefund = refundCaseIds.has(c.id)
+      || c.auditLogs.some((row) => Boolean(row.afterData && row.afterData.refundInconsistency === true));
+  }
+  return requests;
+}
+
 async function listRequestsForUser(userId, { status } = {}) {
   const where = { userId };
   if (status && status !== 'all') {
@@ -294,11 +344,12 @@ async function listRequestsForUser(userId, { status } = {}) {
   }
   // The Case's status, its stage names and its Deal link's profile are loaded only to decide how each row is tracked (trackingFlow /
   // trackingStage, see request-response.js). The Case itself is not sent in the list.
-  return prisma.serviceRequest.findMany({
+  const requests = await prisma.serviceRequest.findMany({
     where,
     orderBy: { createdAt: 'desc' },
     include: { case: { select: { status: true, bitrixDealLink: { select: { profile: true } }, stageEvents: { select: { stage: true } }, quotations: ACCEPTED_QUOTATION } } },
   });
+  return attachHmrTrackingContext(prisma, requests);
 }
 
 async function getRequestForUser(userId, id) {
@@ -326,6 +377,7 @@ async function getRequestForUser(userId, id) {
     err.statusCode = 404;
     throw err;
   }
+  await attachHmrTrackingContext(prisma, [request]);
   return request;
 }
 

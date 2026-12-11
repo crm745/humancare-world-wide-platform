@@ -16,10 +16,23 @@ export const TRACKING_STEPS = [
 ];
 
 export const COMMERCIAL_STEPS = TRACKING_STEPS.filter((s) => s.key !== 'scheduled');
+export const HMR_STEPS = [
+  { key: 'submitted', title: 'trk_received', sub: 'trk_received_sub', chip: 'trk_chip_received' },
+  { key: 'scheduled', title: 'trk_medical', sub: 'trk_medical_sub', chip: 'trk_chip_medical' },
+  { key: 'payment', title: 'trk_quote', sub: 'trk_quote_sub', chip: 'trk_chip_quote' },
+  { key: 'payment_confirmed', title: 'acs_payment_confirmed', sub: 'acs_payment_confirmed_sub', chip: 'acs_payment_confirmed' },
+  { key: 'in_progress', title: 'trk_progress', sub: 'acs_service_in_progress_sub', chip: 'trk_chip_progress' },
+  { key: 'completed', title: 'trk_completed', sub: 'acs_completed_sub', chip: 'trk_chip_completed' },
+];
 const QUOTE_STEP = 'payment'; // the key of "Quote approved"
 
 export const isCommercialAirRequest = (request) => /^commercialair(_|$)/.test(request?.serviceKey || '');
-export const stepsFor = (request) => (isCommercialAirRequest(request) ? COMMERCIAL_STEPS : TRACKING_STEPS);
+export const isHmrRequest = (request) => /^mortal(_|$)/.test(request?.serviceKey || '');
+export const stepsFor = (request) => (
+  isCommercialAirRequest(request) ? COMMERCIAL_STEPS
+    : isHmrRequest(request) ? HMR_STEPS
+      : TRACKING_STEPS
+);
 const quoteAccepted = (request) => isCommercialAirRequest(request) && request.quotationAccepted === true;
 
 const dateTime = (iso) => {
@@ -27,9 +40,101 @@ const dateTime = (iso) => {
   return day ? `${day} ${formatTime(iso)}` : '';
 };
 
+function hmrFacts(request) {
+  const hmr = request && typeof request.hmrTracking === 'object' && request.hmrTracking !== null ? request.hmrTracking : null;
+  // Never fabricate medical review approval: only when supported by an actual approved reviewStatus.
+  const medicalCleared = request?.reviewStatus === 'approved' && (!hmr || hmr.medicalReviewCleared !== false);
+  const quoteAccepted = Boolean(hmr && hmr.quotationAccepted === true);
+  const paymentConfirmed = Boolean(hmr && hmr.paymentConfirmed === true);
+  const caseStatus = request?.case?.status;
+  const status = request?.status;
+  const cancelled = status === 'cancelled' || caseStatus === 'cancelled';
+  const completed = !cancelled && (status === 'completed' || caseStatus === 'completed');
+  const inProgress = !cancelled && !completed && (status === 'in_progress' || caseStatus === 'in_progress');
+  return {
+    medicalCleared,
+    quoteAccepted,
+    paymentConfirmed,
+    cancelled,
+    completed,
+    inProgress,
+    quotationAcceptedAt: hmr?.quotationAcceptedAt || null,
+    paymentConfirmedAt: hmr?.paymentConfirmedAt || null,
+  };
+}
+
+function hmrTrackingPosition(request) {
+  const f = hmrFacts(request);
+  const events = request?.case?.stageEvents || [];
+  if (f.cancelled) {
+    if (events.some((e) => e.stage === 'in_progress')) return { index: 4, cancelled: true };
+    if (f.paymentConfirmed) return { index: 4, cancelled: true };
+    if (f.quoteAccepted) return { index: 3, cancelled: true };
+    if (f.medicalCleared) return { index: 2, cancelled: true };
+    return { index: 0, cancelled: true };
+  }
+  if (f.completed) return { index: 5, cancelled: false };
+  if (f.inProgress) return { index: 4, cancelled: false };
+  if (f.paymentConfirmed) return { index: 3, cancelled: false };
+  if (f.quoteAccepted) return { index: 2, cancelled: false };
+  if (f.medicalCleared) return { index: 1, cancelled: false };
+  return { index: 0, cancelled: false };
+}
+
+function hmrTrackingView(request) {
+  const f = hmrFacts(request);
+  const { index, cancelled } = hmrTrackingPosition(request);
+  const events = request?.case?.stageEvents || [];
+  const latestEventAt = (stage) => {
+    const ev = [...events].reverse().find((e) => e.stage === stage);
+    return ev ? ev.occurredAt : null;
+  };
+  const occurredAtFor = (stepKey, state) => {
+    if (state === 'todo') return null;
+    if (state === 'bad') return latestEventAt('cancelled') || latestEventAt(stepKey);
+    if (stepKey === 'submitted') return latestEventAt('submitted') || request?.createdAt || null;
+    if (stepKey === 'scheduled') return latestEventAt('scheduled') || request?.reviewedAt || null;
+    if (stepKey === 'payment') return f.quotationAcceptedAt || latestEventAt('payment');
+    if (stepKey === 'payment_confirmed') return f.paymentConfirmedAt || latestEventAt('payment_confirmed');
+    return latestEventAt(stepKey);
+  };
+  const stateFor = (stepKey, i) => {
+    if (cancelled && i === index) return 'bad';
+    switch (stepKey) {
+      case 'submitted':
+        return index > 0 || f.completed || f.inProgress || f.paymentConfirmed || f.quoteAccepted || f.medicalCleared ? 'done' : 'now';
+      case 'scheduled':
+        return f.medicalCleared ? 'done' : 'todo';
+      case 'payment':
+        return f.quoteAccepted ? 'done' : 'todo';
+      case 'payment_confirmed':
+        return f.paymentConfirmed ? 'done' : 'todo';
+      case 'in_progress':
+        return f.completed ? 'done' : f.inProgress ? 'now' : 'todo';
+      case 'completed':
+        return f.completed ? 'done' : 'todo';
+      default:
+        return 'todo';
+    }
+  };
+  const steps = HMR_STEPS.map((step, i) => {
+    const state = stateFor(step.key, i);
+    const occurredAt = occurredAtFor(step.key, state);
+    return { ...step, state, occurredAt, time: state === 'todo' ? '' : dateTime(occurredAt) };
+  });
+  return {
+    index,
+    cancelled,
+    chip: cancelled ? 'trk_chip_cancelled' : HMR_STEPS[index].chip,
+    steps,
+    segments: steps.map((s) => (s.state === 'done' ? 'done' : s.state === 'now' ? 'now' : s.state === 'bad' ? 'bad' : 'todo')),
+  };
+}
+
 // Where a request stands: the index of the step it is on (in stepsFor(request)) and whether it was cancelled there. An accepted Commercial quotation puts
 // the request at least at "Quote approved"; one cancelled after the acceptance keeps that step done and stops at the next one.
 export function trackingPosition(request) {
+  if (isHmrRequest(request)) return hmrTrackingPosition(request);
   const steps = stepsFor(request);
   const indexOfStage = (stage) => steps.findIndex((s) => s.key === stage);
   const accepted = quoteAccepted(request);
@@ -45,6 +150,7 @@ export function trackingPosition(request) {
 
 // Everything the screen draws: the chip, the progress segments and the timeline rows.
 export function trackingView(request) {
+  if (isHmrRequest(request)) return hmrTrackingView(request);
   const { index, cancelled } = trackingPosition(request);
   const events = request?.case?.stageEvents || [];
   const done = request?.status === 'completed';

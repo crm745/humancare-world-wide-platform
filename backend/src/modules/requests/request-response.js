@@ -8,8 +8,9 @@
 // The PDF summary (request-summary.pdf.js) and the other server-side code read the full row themselves; this is only
 // for what goes out in a response.
 
-const { criticalLevelList, PRIVATE_CHARTER_KEY, isCommercialAirKey } = require('../../common/constants/request.constants');
+const { criticalLevelList, PRIVATE_CHARTER_KEY, isCommercialAirKey, isMortalRequestKey } = require('../../common/constants/request.constants');
 const { PROFILE_ACTUAL } = require('../bitrix/bitrix-profiles');
+const { toThousandths } = require('../payments/payment-money');
 
 // How a Private Charter request is tracked on the phone.
 //
@@ -81,6 +82,92 @@ function addQuotationAccepted(out, request, caseRecord) {
   out.quotationAccepted = isObject(caseRecord) && caseRecord.quotations.some((q) => isObject(q) && q.status === 'accepted' && q.supersededAt == null);
 }
 
+function isoOrNull(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function latestIso(values) {
+  let bestMs = -Infinity;
+  let bestIso = null;
+  for (const value of values) {
+    const iso = isoOrNull(value);
+    if (!iso) continue;
+    const ms = Date.parse(iso);
+    if (ms >= bestMs) {
+      bestMs = ms;
+      bestIso = iso;
+    }
+  }
+  return bestIso;
+}
+
+// Human Mortal Remains only: patient-safe tracking milestones derived from authoritative quotation & completed payment records
+// (never from payment initiation / pending rows, and never fabricating medical review approval). Absent for every other service,
+// and when the Case's quotations or invoices were not loaded (say nothing rather than guess).
+function addHmrTracking(out, request, caseRecord) {
+  if (!isMortalRequestKey(request.serviceKey) || caseRecord === undefined) return;
+  const medicalReviewCleared = request.reviewStatus === 'approved';
+  if (caseRecord === null) {
+    out.hmrTracking = {
+      medicalReviewCleared,
+      quotationAccepted: false,
+      quotationAcceptedAt: null,
+      paymentConfirmed: false,
+      paymentConfirmedAt: null,
+    };
+    return;
+  }
+  if (!isObject(caseRecord) || !Array.isArray(caseRecord.quotations) || !Array.isArray(caseRecord.invoices)) return;
+
+  const acceptedQuotation = caseRecord.quotations.find((q) => isObject(q) && q.status === 'accepted' && q.supersededAt == null) || null;
+  const quotationAccepted = Boolean(acceptedQuotation);
+  const quotationAcceptedAt = acceptedQuotation ? isoOrNull(acceptedQuotation.decidedAt) : null;
+
+  const hasRefundRow = (list) => Array.isArray(list) && list.some((p) => isObject(p) && p.kind === 'refund' && p.status !== 'failed');
+  const unresolvedRefund = caseRecord.hasUnresolvedRefund === true
+    || hasRefundRow(caseRecord.payments)
+    || (Array.isArray(caseRecord.auditLogs) && caseRecord.auditLogs.some((a) => isObject(a) && a.action === 'payment.reconciliation_required' && isObject(a.afterData) && a.afterData.refundInconsistency === true))
+    || caseRecord.invoices.some((inv) => isObject(inv) && hasRefundRow(inv.payments));
+
+  const eligibleInvoices = caseRecord.invoices.filter((inv) => {
+    if (!isObject(inv) || inv.source !== 'quotation' || inv.status !== 'issued') return false;
+    if (isObject(inv.quotation)) return inv.quotation.status === 'accepted' && inv.quotation.supersededAt == null;
+    return Boolean(acceptedQuotation && inv.quotationId != null && inv.quotationId === acceptedQuotation.id);
+  });
+
+  let paymentConfirmed = false;
+  let paymentConfirmedAt = null;
+  if (!unresolvedRefund && eligibleInvoices.length > 0) {
+    const paymentDates = [];
+    let allSettled = true;
+    for (const inv of eligibleInvoices) {
+      const payments = Array.isArray(inv.payments) ? inv.payments : [];
+      const completed = payments.filter((p) => isObject(p) && p.kind === 'payment' && p.status === 'completed');
+      const due = toThousandths(inv.amount);
+      const paid = completed.reduce((sum, p) => sum + (toThousandths(p.amount) ?? 0n), 0n);
+      if (due === null || due <= 0n || completed.length === 0 || paid < due) {
+        allSettled = false;
+        break;
+      }
+      for (const p of completed) paymentDates.push(p.transactedAt);
+    }
+    if (allSettled) {
+      paymentConfirmed = true;
+      paymentConfirmedAt = latestIso(paymentDates);
+    }
+  }
+
+  out.hmrTracking = {
+    medicalReviewCleared,
+    quotationAccepted,
+    quotationAcceptedAt,
+    paymentConfirmed,
+    paymentConfirmedAt,
+  };
+}
+
 // The fields of the request itself the app's list, details, tracking and request-tracking screens read.
 const REQUEST_FIELDS = [
   'id', 'referenceNumber', 'status', 'serviceType', 'serviceKey',
@@ -137,6 +224,7 @@ function toPatientRequest(request, options = {}) {
   if ('case' in request) out.case = toPatientCase(request.case);
   addTracking(out, request, 'case' in request ? request.case : undefined, options);
   addQuotationAccepted(out, request, 'case' in request ? request.case : undefined);
+  addHmrTracking(out, request, 'case' in request ? request.case : undefined);
   if ('requestDocuments' in request) {
     out.requestDocuments = pickEach(request.requestDocuments, REQUEST_DOCUMENT_FIELDS);
     // Phase 5: this server remembers the app's upload ids, so a document list WITHOUT an id for a file the app sent really means the server does not have it. An older server
@@ -155,6 +243,7 @@ function toPatientListRequest(request) {
   const out = toPatientRequest(rest); // no Case key: nothing about the Case is sent and no tracking is decided here
   addTracking(out, request, 'case' in request ? caseRecord : undefined, {});
   addQuotationAccepted(out, request, 'case' in request ? caseRecord : undefined);
+  addHmrTracking(out, request, 'case' in request ? caseRecord : undefined);
   return out;
 }
 
