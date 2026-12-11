@@ -66,6 +66,8 @@ const MORTAL_DOCUMENT_AUTO_SHARE_FLAG = 'BITRIX_MORTAL_REMAINS_DOCUMENT_AUTO_SHA
 // switch, the HMR Deal switch and the verified Required Service option. No Private Charter or Commercial switch is read, and none of them opens HMR.
 const MORTAL_QUOTATION_FLAG = 'BITRIX_MORTAL_REMAINS_QUOTATION_ENABLED';
 const MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE = 'BITRIX_MORTAL_REMAINS_DOCUMENT_AUTO_SHARE_ADMIN_ID';
+// HMR stage synchronization (Activate -> in_progress): its OWN switch, OFF unless exactly "true"; read by bitrix/hmr-stage-sync.js together with everything Deal creation needs.
+const MORTAL_STAGE_SYNC_FLAG = 'BITRIX_MORTAL_REMAINS_STAGE_SYNC_ENABLED';
 const isMortalDealKey = (serviceKey) => serviceKey === MORTAL_SERVICE_KEY;
 const isMortalDealRequested = (env = process.env) => env[MORTAL_DEAL_FLAG] === 'true';
 const isMortalDealEnabled = (env = process.env) => isMortalDealRequested(env) && isBitrixSyncEnabled(env);
@@ -210,7 +212,7 @@ module.exports = {
   COMMERCIAL_CAPABILITY_FLAGS,
   dealFlagState,
   isCommercialDealKey,
-  MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, MORTAL_DOCUMENT_AUTO_SHARE_FLAG, MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE, MORTAL_QUOTATION_FLAG,
+  MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, MORTAL_DOCUMENT_AUTO_SHARE_FLAG, MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE, MORTAL_QUOTATION_FLAG, MORTAL_STAGE_SYNC_FLAG,
   isMortalDealKey, isMortalDealRequested, isMortalDealEnabled, isMortalDocumentAutoShareRequested, isMortalDocumentAutoShareEnabled,
   mortalRequiredServiceOption, mortalDocumentAutoShareAdminId, isCaseDocumentDealKey,
   isQuotationSyncRequested,

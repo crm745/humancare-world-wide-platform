@@ -40,8 +40,18 @@ const suffixOf = (request) => String((request && request.serviceKey) || '').spli
 
 const STATUS_I18N = { submitted: 'status_submitted', in_progress: 'status_progress', completed: 'status_completed', cancelled: 'status_cancelled' };
 
-export function statusBadge(request, t) {
+// HMR only: the Case status (what the Bitrix stage sync and the admins write) leads a request status that lags behind it; a cancelled request or Case is never overridden.
+function effectiveStatus(request) {
   const status = request && request.status;
+  const caseStatus = request && request.case && request.case.status;
+  if (!isMortalKey(request) || status === 'cancelled' || caseStatus === 'cancelled') return status;
+  if (caseStatus === 'completed') return 'completed';
+  if (caseStatus === 'in_progress' && status !== 'completed') return 'in_progress';
+  return status;
+}
+
+export function statusBadge(request, t) {
+  const status = effectiveStatus(request);
   const { bg, fg } = badgeFor(toUiStatus(status)); // an unknown status is neutral grey
   // Commercial Airlines only: an accepted quotation on a request that is still "submitted" reads "Quote approved". Display only: the request's status is untouched,
   // acceptance is not operational progress (In Progress starts when the status says so), and the colours stay those of the status.

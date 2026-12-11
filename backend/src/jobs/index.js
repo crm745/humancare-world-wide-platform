@@ -18,5 +18,6 @@ const razorpayWebhookInboxJob = require('./razorpay-webhook-inbox.job');
 const quotationAutoPublishJob = require('./quotation-auto-publish.job');
 const hmrQuotationDetectJob = require('./hmr-quotation-detect.job');
 const hmrQuotationAutoPublishJob = require('./hmr-quotation-auto-publish.job');
+const hmrStageSyncJob = require('./hmr-stage-sync.job');
 
-module.exports = { jobs: [bitrixRetryJob, bitrixDealJob, bitrixDealInboxJob, bitrixDealReconcileJob, bitrixDealDocumentJob, bitrixQuotationJob, scanCaseQuotationsJob, invoiceFromQuotationJob, securityLogPurgeJob, scanRequestDocumentsJob, adminAuditPurgeJob, paymentOrderRecoveryJob, razorpayWebhookInboxJob, quotationAutoPublishJob, hmrQuotationDetectJob, hmrQuotationAutoPublishJob] };
+module.exports = { jobs: [bitrixRetryJob, bitrixDealJob, bitrixDealInboxJob, bitrixDealReconcileJob, bitrixDealDocumentJob, bitrixQuotationJob, scanCaseQuotationsJob, invoiceFromQuotationJob, securityLogPurgeJob, scanRequestDocumentsJob, adminAuditPurgeJob, paymentOrderRecoveryJob, razorpayWebhookInboxJob, quotationAutoPublishJob, hmrQuotationDetectJob, hmrQuotationAutoPublishJob, hmrStageSyncJob] };

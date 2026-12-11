@@ -312,7 +312,7 @@ describe('the main worker no longer schedules push delivery', () => {
     const dedicated = ['push-delivery.job.js', 'case-stage-notification-reconcile.job.js']; // scheduled by the dedicated push worker only
     const others = jobFiles.filter((f) => !dedicated.includes(f)).map((f) => require(path.join(SRC, 'jobs', f)).name).sort();
     expect([...names].sort()).toEqual(others);
-    expect(names).toHaveLength(14);
+    expect(names).toHaveLength(17); // + hmr-quotation-detect, hmr-quotation-auto-publish, hmr-stage-sync
     expect(new Set(names).size).toBe(names.length);
   });
 

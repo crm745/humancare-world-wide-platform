@@ -153,9 +153,11 @@ const HMR_STAGES = Object.freeze({
   'C16:NEW': Object.freeze({ label: 'Enquiry', workflow: true, rank: 0 }),
   'C16:UC_HE6L52': Object.freeze({ label: 'Quoted', workflow: true, rank: 1 }),
   'C16:PREPAYMENT_INVOIC': Object.freeze({ label: 'Confirmed', workflow: true, rank: 2 }),
-  'C16:FINAL_INVOICE': Object.freeze({ label: 'Activate', workflow: true, rank: 3 }),
+  // Only two Category 16 stages move a Case (hmr-stage-sync.js): Activate = the service has started (in_progress) and Case Completed (WON) = the service is finished (completed).
+  // Every other stage carries no status. Neither ever reopens, downgrades or overwrites a completed or cancelled Case.
+  'C16:FINAL_INVOICE': Object.freeze({ label: 'Activate', workflow: true, rank: 3, key: 'in_progress', status: 'in_progress' }),
   'C16:UC_4S9GXU': Object.freeze({ label: 'Invoice', workflow: true, rank: 4 }),
-  'C16:WON': Object.freeze({ label: 'Case Completed', workflow: true, rank: 5 }),
+  'C16:WON': Object.freeze({ label: 'Case Completed', workflow: true, rank: 5, key: 'completed', status: 'completed' }),
   'C16:APOLOGY': Object.freeze({ label: 'Junk', workflow: false }),
   'C16:LOSE': Object.freeze({ label: 'Deal lost', workflow: false }),
 });
