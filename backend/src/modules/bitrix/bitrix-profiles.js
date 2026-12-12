@@ -218,10 +218,12 @@ const HOMECARE_FIELD = Object.freeze({
   CARE_REQUIREMENT: 'UF_CRM_1796987104',
   CARETAKER_TYPES: 'UF_CRM_1796987365',
   OXYGEN_REQUIRED: 'UF_CRM_1776769692349',
+  CARE_LEVEL: FIELD.CARE_LEVEL, // Existing multiple-choice Care Level field, intentionally reused for HHC
 });
 const HOMECARE_OPTIONS = Object.freeze({
   CARE_REQUIREMENT: Object.freeze({ '12_hours': 7274, '24_hours': 7276 }),
   CARETAKER: Object.freeze({ nurse: 7282, caretaker: 7284 }),
+  CARE_LEVEL: Object.freeze({ 'Full ICU': 5886, 'Semi ICU': 7286 }),
 });
 // HHC reuses the same verified quotation PDF, Amount and Currency fields as the other service pipelines.
 const HOMECARE_QUOTATION_FIELD = Object.freeze({
@@ -329,6 +331,9 @@ const SHARED_ACTUAL_HHC = Object.freeze([
   Object.freeze({ role: 'quotation_currency', id: ACTUAL_QUOTATION_FIELD.CURRENCY }),
 ]);
 
+// The ONLY id HHC may share with the test pipeline's fields (bitrix-deal.js), bound to its role.
+const SHARED_TEST_HHC = Object.freeze([Object.freeze({ role: 'care_level', id: FIELD.CARE_LEVEL })]);
+
 // [{ id, role }] for every id a profile uses. `named` are the roles that may be shared; everything else carries the role 'own'.
 const quotationRolesOf = (fields) => (fields ? [['quotation_file', fields.FILE], ['quotation_amount', fields.AMOUNT], ['quotation_currency', fields.CURRENCY]] : []);
 function idsOf(profile, own, extra = []) {
@@ -339,7 +344,7 @@ function idsOf(profile, own, extra = []) {
 }
 
 // The problems between the three profiles, as readable lines (empty = none). Pure, so a test can hand it tampered profiles.
-function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = HMR_PROFILE, shared = SHARED_ACTUAL_HMR, sharedHhc = SHARED_ACTUAL_HHC } = {}) {
+function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = HMR_PROFILE, shared = SHARED_ACTUAL_HMR, sharedHhc = SHARED_ACTUAL_HHC, sharedTestHhc = SHARED_TEST_HHC } = {}) {
   const problems = [];
   const testIds = new Set([String(test.categoryId), test.newStageId, test.documentsField, ...test.stageIds, ...Object.values(FIELD), ...Object.values(QUOTATION_FIELD)]);
   const actualEntries = idsOf(actual, [...Object.values(ACTUAL_FIELD).filter((id) => id !== ACTUAL_FIELD.CASE_REFERENCE)]);
@@ -373,8 +378,14 @@ function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = 
   // Medical History is the one explicitly approved cross-pipeline application field. Keep it out of the generic HHC-own-id
   // collision check; its exact identity is pinned to ACTUAL_FIELD.MEDICAL_HISTORY below.
   if (HOMECARE_FIELD.MEDICAL_HISTORY !== ACTUAL_FIELD.MEDICAL_HISTORY) problems.push('the shared HHC Medical History field does not match the approved application field');
-  for (const { role, id } of idsOf(HOMECARE_PROFILE, Object.values(HOMECARE_FIELD).filter((id) => id !== HOMECARE_FIELD.MEDICAL_HISTORY))) {
-    if (testIds.has(id)) { hhcShared.push(id); continue; }
+  // Care Level is shared with the test pipeline's field, so it carries its own role instead of 'own'.
+  if (HOMECARE_FIELD.CARE_LEVEL !== FIELD.CARE_LEVEL) problems.push('the shared HHC Care Level field does not match the approved field');
+  const hhcOwn = Object.entries(HOMECARE_FIELD).filter(([key]) => key !== 'MEDICAL_HISTORY' && key !== 'CARE_LEVEL').map(([, id]) => id);
+  for (const { role, id } of idsOf(HOMECARE_PROFILE, hhcOwn, [['care_level', HOMECARE_FIELD.CARE_LEVEL]])) {
+    if (testIds.has(id)) {
+      if (!sharedTestHhc.some((entry) => entry.id === id && entry.role === role)) hhcShared.push(id);
+      continue;
+    }
     if (!actualSet.has(id) && !actualIds.includes(id)) continue;
     if (!sharedHhc.some((entry) => entry.id === id && entry.role === role)) hhcShared.push(id);
   }
@@ -382,7 +393,7 @@ function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = 
   return problems;
 }
 
-// Self-check used by tests and at load: pipeline-owned ids stay disjoint. HMR and HHC may share only their explicit quotation allow-lists with actual.
+// Self-check used by tests and at load: pipeline-owned ids stay disjoint. HMR and HHC may share only their explicit quotation allow-lists with actual, and HHC only Care Level with the test fields.
 function assertDisjoint(models) {
   const problems = disjointProblems(models);
   if (problems.length) throw new Error(problems[0]);

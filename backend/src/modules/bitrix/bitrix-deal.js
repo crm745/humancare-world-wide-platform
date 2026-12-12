@@ -39,7 +39,7 @@ const DOCUMENTS_FIELD = 'UF_CRM_1794832401';
 const REQUIRED_SERVICE_PRIVATE_CHARTER = 2844; // the Deal's own option; NOT the old Lead option 2820
 const INDUSTRY_PRIVATE_CHARTER = 1726;
 
-const CARE_LEVEL_OPTION = { care_icu: 5880, care_stable: 5882, care_ambulatory: 5884, care_na: 5886 };
+const CARE_LEVEL_OPTION = { care_icu: 5880, care_stable: 5882, care_ambulatory: 5884, care_na: 7288 };
 const CARE_LEVEL_EXCLUSIVE = 'care_na'; // Not Applicable can only be chosen on its own
 const MOBILITY_OPTION = { bedridden: 6012, wheelchair: 6014, walking: 6016 };
 // The request's three equipment flags, in the order they are sent. A flag that is true selects its option; false or missing selects nothing.

@@ -1,6 +1,6 @@
 // Home Healthcare (HHC) Deal mapping for the dedicated Category 22 pipeline.
 // This mapper sends the verified HHC application fields, including the framed address and medical history
-// extracted from the stored Home Healthcare description. Unverified Care Level mappings are not guessed.
+// extracted from the stored Home Healthcare description. Only the verified Full ICU / Semi ICU Care Level options are mapped.
 
 const { parsePhoneNumberFromString } = require('libphonenumber-js');
 const { DealMappingError, FIELD } = require('./bitrix-deal');
@@ -49,6 +49,13 @@ function buildHomecareDealFields(caseRecord, request) {
     throw new DealMappingError('care_requirement_invalid', 'The selected Home Healthcare care requirement has no verified Bitrix option.');
   }
 
+  const careLevel = typeof request.careLevel === 'string' ? request.careLevel.trim() : request.careLevel;
+  const hasCareLevel = careLevel != null && careLevel !== '';
+  const careLevelId = hasCareLevel && typeof careLevel === 'string' ? HOMECARE_OPTIONS.CARE_LEVEL[careLevel] : undefined;
+  if (hasCareLevel && !Number.isInteger(careLevelId)) {
+    throw new DealMappingError('care_level_invalid', 'The selected Home Healthcare care level has no verified Bitrix option.');
+  }
+
   if (request.equipOxygen === true && (!Number.isInteger(request.equipOxygenLpm) || request.equipOxygenLpm < 0 || request.equipOxygenLpm > 15)) {
     throw new DealMappingError('oxygen_flow_invalid', 'The Home Healthcare oxygen flow must be a whole number from 0 to 15 LPM.');
   }
@@ -70,6 +77,7 @@ function buildHomecareDealFields(caseRecord, request) {
     [HOMECARE_FIELD.CARE_REQUIREMENT]: careRequirement,
     [HOMECARE_FIELD.OXYGEN_REQUIRED]: request.equipOxygen === true ? 'Y' : request.equipOxygen === false ? 'N' : undefined,
     [ACTUAL_FIELD.OXYGEN_FLOW_LPM]: request.equipOxygen === true ? request.equipOxygenLpm : undefined,
+    [HOMECARE_FIELD.CARE_LEVEL]: careLevelId == null ? undefined : [careLevelId],
   };
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined && value !== null && value !== ''));
 }
