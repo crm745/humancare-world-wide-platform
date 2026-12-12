@@ -1,12 +1,11 @@
 // Home Healthcare (HHC) Deal mapping for the dedicated Category 22 pipeline.
-// This mapper deliberately sends only fields whose CRM_DEAL field type/options are present in
-// the supplied Bitrix metadata. Unverified Care Level / address / medical-history mappings are not
-// guessed here; those values remain intact on the HumanCare Case.
+// This mapper sends the verified HHC application fields, including the framed address and medical history
+// extracted from the stored Home Healthcare description. Unverified Care Level mappings are not guessed.
 
 const { parsePhoneNumberFromString } = require('libphonenumber-js');
 const { DealMappingError, FIELD } = require('./bitrix-deal');
 const { ACTUAL_FIELD, ACTUAL_OPTIONS, HOMECARE_PROFILE, HOMECARE_FIELD, HOMECARE_OPTIONS, PROFILE_HHC } = require('./bitrix-profiles');
-const { isNewHomeFormat } = require('../requests/home-healthcare.validation');
+const { isNewHomeFormat, parseHomeDescription } = require('../requests/home-healthcare.validation');
 
 const CLOSED_STATUSES = Object.freeze(['completed', 'cancelled']);
 const REQUIRED_SERVICE_HHC = 2858; // CRM_DEAL metadata: Home Health Care (HHC)
@@ -32,6 +31,8 @@ function buildHomecareDealFields(caseRecord, request) {
   const reference = cleanText(caseRecord.referenceNumber);
   if (!reference || reference !== caseRecord.referenceNumber) throw new DealMappingError('reference_invalid', 'The Case reference is missing or has surrounding whitespace.');
   if (!isNewHomeFormat(request)) throw new DealMappingError('homecare_format_invalid', 'The Home Healthcare request format is not supported for Deal creation.');
+  const parsedDescription = parseHomeDescription(request.description);
+  if (!parsedDescription.ok) throw new DealMappingError('homecare_description_invalid', 'The Home Healthcare address and medical history could not be read safely.');
 
   const name = cleanText(request.patientName) || cleanText(caseRecord.patientName);
   if (!name) throw new DealMappingError('patient_name_missing', 'The patient name is missing.');
@@ -63,6 +64,8 @@ function buildHomecareDealFields(caseRecord, request) {
     [ACTUAL_FIELD.COUNTRY]: cleanText(request.country),
     [ACTUAL_FIELD.CONTACT_NUMBER]: phoneE164(request.patientContact),
     [ACTUAL_FIELD.PREFERRED_DATE]: optionalDate(request.preferredDate),
+    [HOMECARE_FIELD.ADDRESS]: cleanText(parsedDescription.address),
+    [HOMECARE_FIELD.MEDICAL_HISTORY]: cleanText(parsedDescription.history),
     [HOMECARE_FIELD.CARETAKER_TYPES]: caretakerIds.length ? caretakerIds : undefined,
     [HOMECARE_FIELD.CARE_REQUIREMENT]: careRequirement,
     [HOMECARE_FIELD.OXYGEN_REQUIRED]: request.equipOxygen === true ? 'Y' : request.equipOxygen === false ? 'N' : undefined,

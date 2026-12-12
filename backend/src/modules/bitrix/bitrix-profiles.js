@@ -213,6 +213,8 @@ const HOMECARE_STAGES = Object.freeze({
 });
 const HOMECARE_QUOTED_STAGE_ID = 'C22:UC_R55CKV';
 const HOMECARE_FIELD = Object.freeze({
+  ADDRESS: 'UF_CRM_1796986980', // Home Healthcare Address - Application
+  MEDICAL_HISTORY: ACTUAL_FIELD.MEDICAL_HISTORY, // Existing Medical History - Application field, intentionally reused for HHC
   CARE_REQUIREMENT: 'UF_CRM_1796987104',
   CARETAKER_TYPES: 'UF_CRM_1796987365',
   OXYGEN_REQUIRED: 'UF_CRM_1776769692349',
@@ -368,7 +370,10 @@ function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = 
     if (testIds.has(id)) problems.push(`the shared HHC ${role} is also a test-profile id`);
   }
   const hhcShared = [];
-  for (const { role, id } of idsOf(HOMECARE_PROFILE, Object.values(HOMECARE_FIELD))) {
+  // Medical History is the one explicitly approved cross-pipeline application field. Keep it out of the generic HHC-own-id
+  // collision check; its exact identity is pinned to ACTUAL_FIELD.MEDICAL_HISTORY below.
+  if (HOMECARE_FIELD.MEDICAL_HISTORY !== ACTUAL_FIELD.MEDICAL_HISTORY) problems.push('the shared HHC Medical History field does not match the approved application field');
+  for (const { role, id } of idsOf(HOMECARE_PROFILE, Object.values(HOMECARE_FIELD).filter((id) => id !== HOMECARE_FIELD.MEDICAL_HISTORY))) {
     if (testIds.has(id)) { hhcShared.push(id); continue; }
     if (!actualSet.has(id) && !actualIds.includes(id)) continue;
     if (!sharedHhc.some((entry) => entry.id === id && entry.role === role)) hhcShared.push(id);
