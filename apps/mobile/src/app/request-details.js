@@ -207,7 +207,7 @@ export default function RequestDetails() {
 
           <Medical medical={view.medical} t={t} />
 
-          {/* The patient's quotation (Private Charter and Commercial): view the PDF, accept or reject. Hides itself when the server says there is none. */}
+          {/* The patient's quotation (lib/quotationView.js hasQuotationFeature): view the PDF, accept or reject. Hides itself when the server says there is none. */}
           {hasQuotationFeature(request.serviceKey) ? <QuotationSection request={request} onChanged={reload} className="" /> : null}
           <InvoicesSection request={request} onChanged={reload} className="" />
 

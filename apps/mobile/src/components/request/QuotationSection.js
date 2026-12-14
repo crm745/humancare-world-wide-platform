@@ -28,7 +28,7 @@ function StatusChip({ kind, t }) {
 
 const fill = (text, values) => Object.entries(values).reduce((out, [key, value]) => out.replace(`{${key}}`, value), text);
 
-// The patient's quotation (Private Charter and Commercial): the ONE active published version of this request, its PDF, and Accept / Reject.
+// The patient's quotation (the services in lib/quotationView.js hasQuotationFeature): the ONE active published version of this request, its PDF, and Accept / Reject.
 // The backend decides what is allowed (`canDecide`, `expired`); this only presents it. An amount or currency the card cannot show (shown as empty) can
 // never be accepted from here. Accepting and rejecting both ask for confirmation first; a
 // rejection needs a reason. A decision is final: afterwards the card shows the confirmed decision and offers nothing to change.
