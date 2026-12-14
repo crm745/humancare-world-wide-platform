@@ -235,7 +235,7 @@ const HOMECARE_PROFILE = Object.freeze({
   name: PROFILE_HHC,
   categoryId: 22,
   newStageId: 'C22:NEW',
-  documentsField: null, // HHC document sharing is a separate phase; reports remain securely stored in HumanCare for now.
+  documentsField: 'UF_CRM_1795447841',
   documentsMultiple: true,
   referenceField: 'TITLE', // correlation key only; the Bitrix-generated Case Reference field is never written
   closedStageIds: Object.freeze([]),
