@@ -207,9 +207,19 @@ const HMR_PROFILE = Object.freeze({
 // A fourth fixed service profile. It is never selected through BITRIX_DEAL_PROFILE, so the existing
 // Private Charter / Commercial and HMR routing remains isolated.
 const PROFILE_HHC = 'hhc';
+// Every id as the portal's Category 22 stage list returns it. Only a stage with a `milestone` advances the patient's tracking (hhc-stage-sync.js):
+// Quoted and Confirmed = "Quote approved", Activate = "In Progress", Case Completed = "Completed". Enquiry is "Request Received", which every request
+// already has. Invoice is deliberately unmapped; it, Junk, Deal lost, Duplicate and unknown ids carry none, so they change nothing.
 const HOMECARE_STAGES = Object.freeze({
   'C22:NEW': Object.freeze({ label: 'Enquiry', workflow: true, rank: 0 }),
-  'C22:UC_22I9Z8': Object.freeze({ label: 'Quoted', workflow: true, rank: 1 }),
+  'C22:UC_22I9Z8': Object.freeze({ label: 'Quoted', workflow: true, rank: 1, milestone: 'payment' }),
+  'C22:EXECUTING': Object.freeze({ label: 'Confirmed', workflow: true, rank: 2, milestone: 'payment' }),
+  'C22:PREPARATION': Object.freeze({ label: 'Activate', workflow: true, rank: 3, milestone: 'in_progress' }),
+  'C22:UC_PHS7ZJ': Object.freeze({ label: 'Invoice', workflow: true, rank: 4 }),
+  'C22:WON': Object.freeze({ label: 'Case Completed', workflow: true, rank: 5, milestone: 'completed' }),
+  'C22:UC_YJ9S5H': Object.freeze({ label: 'Junk', workflow: false }),
+  'C22:LOSE': Object.freeze({ label: 'Deal lost', workflow: false }),
+  'C22:UC_RQ8STB': Object.freeze({ label: 'Duplicate', workflow: false }),
 });
 const HOMECARE_QUOTED_STAGE_ID = 'C22:UC_22I9Z8';
 const HOMECARE_FIELD = Object.freeze({
@@ -242,7 +252,7 @@ const HOMECARE_PROFILE = Object.freeze({
   quotationFields: HOMECARE_QUOTATION_FIELD,
   quotationFileMultiple: false,
   stageIds: Object.freeze(Object.keys(HOMECARE_STAGES)),
-  workflowStageIds: Object.freeze(Object.keys(HOMECARE_STAGES)),
+  workflowStageIds: Object.freeze(Object.keys(HOMECARE_STAGES).filter((id) => HOMECARE_STAGES[id].workflow)),
   services: Object.freeze(['homecare']),
 });
 

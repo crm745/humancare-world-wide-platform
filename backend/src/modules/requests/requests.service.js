@@ -289,7 +289,7 @@ async function findRequestByClientRequestId(userId, clientRequestId) {
 }
 
 // Only whether a current quotation was accepted (request-response.js turns it into a yes/no; no quotation is ever sent with a request).
-const ACCEPTED_QUOTATION = { where: { status: 'accepted', supersededAt: null }, select: { status: true, supersededAt: true } };
+const ACCEPTED_QUOTATION = { where: { status: 'accepted', supersededAt: null }, select: { status: true, supersededAt: true, decidedAt: true } };
 
 // Loads authoritative quotation acceptance and completed payment settlement for HMR requests only (never changes request/case status,
 // never assumes pending payments are paid, and makes zero queries when no HMR requests are present).

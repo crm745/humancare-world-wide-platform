@@ -33,6 +33,14 @@ export const stepsFor = (request) => (
     : isHmrRequest(request) ? HMR_STEPS
       : TRACKING_STEPS
 );
+// Home Healthcare: the backend's cumulative stage (request-response.js). The five steps stay; reaching a stage marks every earlier one done.
+// Absent (an older backend, or still "Request Received") the generic model below applies unchanged.
+const HOMECARE_STAGE_INDEX = { quote_approved: 2, in_progress: 3, completed: 4 };
+export const homecareStageIndex = (request) => (
+  request?.serviceKey === 'homecare' && Object.prototype.hasOwnProperty.call(HOMECARE_STAGE_INDEX, request.homecareTracking?.stage)
+    ? HOMECARE_STAGE_INDEX[request.homecareTracking.stage]
+    : null
+);
 const quoteAccepted = (request) => isCommercialAirRequest(request) && request.quotationAccepted === true;
 
 const dateTime = (iso) => {
@@ -135,6 +143,11 @@ function hmrTrackingView(request) {
 // the request at least at "Quote approved"; one cancelled after the acceptance keeps that step done and stops at the next one.
 export function trackingPosition(request) {
   if (isHmrRequest(request)) return hmrTrackingPosition(request);
+  const homecare = homecareStageIndex(request);
+  if (homecare !== null) {
+    if (request.status !== 'cancelled') return { index: homecare, cancelled: false };
+    return { index: Math.min(homecare + 1, 3), cancelled: true }; // stops at "In Progress" at the latest
+  }
   const steps = stepsFor(request);
   const indexOfStage = (stage) => steps.findIndex((s) => s.key === stage);
   const accepted = quoteAccepted(request);
@@ -148,9 +161,34 @@ export function trackingPosition(request) {
   return { index: accepted ? Math.max(index, indexOfStage(QUOTE_STEP)) : index, cancelled: false };
 }
 
+function homecareTrackingView(request) {
+  const { index, cancelled } = trackingPosition(request);
+  const events = request.case?.stageEvents || [];
+  const latestEventAt = (stage) => [...events].reverse().find((e) => e.stage === stage)?.occurredAt || null;
+  const steps = TRACKING_STEPS.map((step, i) => {
+    let state = 'todo';
+    if (i < index) state = 'done';
+    else if (i === index) state = cancelled ? 'bad' : step.key === 'in_progress' ? 'now' : 'done';
+    let occurredAt = null;
+    if (state === 'bad') occurredAt = latestEventAt('cancelled');
+    else if (state !== 'todo') {
+      occurredAt = (step.key === QUOTE_STEP && request.homecareTracking.quotationAcceptedAt) || latestEventAt(step.key) || (i === 0 ? request.createdAt || null : null);
+    }
+    return { ...step, state, occurredAt, time: state === 'todo' ? '' : dateTime(occurredAt) };
+  });
+  return {
+    index,
+    cancelled,
+    chip: cancelled ? 'trk_chip_cancelled' : TRACKING_STEPS[index].chip,
+    steps,
+    segments: steps.map((s) => s.state),
+  };
+}
+
 // Everything the screen draws: the chip, the progress segments and the timeline rows.
 export function trackingView(request) {
   if (isHmrRequest(request)) return hmrTrackingView(request);
+  if (homecareStageIndex(request) !== null) return homecareTrackingView(request);
   const { index, cancelled } = trackingPosition(request);
   const events = request?.case?.stageEvents || [];
   const done = request?.status === 'completed';

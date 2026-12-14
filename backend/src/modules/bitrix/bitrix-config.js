@@ -63,6 +63,8 @@ const COMMERCIAL_CAPABILITY_FLAGS = Object.freeze({
 const HOMECARE_SERVICE_KEY = 'homecare';
 const HOMECARE_DEAL_FLAG = 'BITRIX_HOMECARE_DEAL_ENABLED';
 const HOMECARE_QUOTATION_FLAG = 'BITRIX_HOMECARE_QUOTATION_ENABLED';
+// HHC stage synchronization (the patient's tracking milestones): its OWN switch, OFF unless exactly "true"; read by bitrix/hhc-stage-sync.js.
+const HOMECARE_STAGE_SYNC_FLAG = 'BITRIX_HOMECARE_STAGE_SYNC_ENABLED';
 const isHomecareDealKey = (serviceKey) => serviceKey === HOMECARE_SERVICE_KEY;
 const isHomecareDealRequested = (env = process.env) => env[HOMECARE_DEAL_FLAG] === 'true';
 const isHomecareDealEnabled = (env = process.env) => isHomecareDealRequested(env) && isBitrixSyncEnabled(env);
@@ -251,7 +253,7 @@ module.exports = {
   isCommercialDealKey,
   MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, MORTAL_DOCUMENT_AUTO_SHARE_FLAG, MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE, MORTAL_QUOTATION_FLAG, MORTAL_STAGE_SYNC_FLAG,
   isMortalDealKey, isMortalDealRequested, isMortalDealEnabled, isMortalDocumentAutoShareRequested, isMortalDocumentAutoShareEnabled,
-  HOMECARE_SERVICE_KEY, HOMECARE_DEAL_FLAG, HOMECARE_QUOTATION_FLAG, isHomecareDealKey, isHomecareDealRequested, isHomecareDealEnabled,
+  HOMECARE_SERVICE_KEY, HOMECARE_DEAL_FLAG, HOMECARE_QUOTATION_FLAG, HOMECARE_STAGE_SYNC_FLAG, isHomecareDealKey, isHomecareDealRequested, isHomecareDealEnabled,
   mortalRequiredServiceOption, mortalDocumentAutoShareAdminId, isCaseDocumentDealKey,
   HOMECARE_DOCUMENT_AUTO_SHARE_FLAG, HOMECARE_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE, isHomecareDocumentAutoShareRequested, homecareDocumentAutoShareAdminId,
   HOMECARE_DOCUMENT_AUTO_SHARE_FROM_VARIABLE, homecareDocumentAutoShareFrom, HOMECARE_DOCUMENT_HOLD_HOURS_VARIABLE, homecareDocumentHoldMs,

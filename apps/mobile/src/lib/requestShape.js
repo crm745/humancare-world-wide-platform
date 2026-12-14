@@ -63,7 +63,7 @@ export function toListItem(request) {
     } : {}),
     // Home Healthcare only: whether this is a NEW-format request (key homecare and a complete v1 description), so its card draws no route. Every other
     // service's item is exactly as before.
-    ...(request.serviceKey === 'homecare' ? { homeFormat: isNewHomeRequest(request) } : {}),
+    ...(request.serviceKey === 'homecare' ? { homeFormat: isNewHomeRequest(request), ...(request.homecareTracking ? { homecareTracking: request.homecareTracking } : {}) } : {}),
     // Corporate Medical Solutions only: the company of a NEW-format request, so its card can name it (an older one has none). Every other service's item is exactly as before.
     ...(request.serviceKey === 'corporate' && isNewCorporateRequest(request) ? { corporateCompany: request.companyName } : {}),
   };

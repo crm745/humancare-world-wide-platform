@@ -168,6 +168,24 @@ function addHmrTracking(out, request, caseRecord) {
   };
 }
 
+// Home Healthcare only: the furthest of the four tracking stages the request has reached, so a later stage always includes the earlier ones.
+// "Completed" / "In Progress" come from the Case or request status or a recorded stage event (hhc-stage-sync.js records Activate and Case Completed);
+// "Quote approved" from the accepted current quotation or the recorded Quoted event. A cancelled request keeps what it had reached. Absent when the Case was not loaded.
+function addHomecareTracking(out, request, caseRecord) {
+  if (request.serviceKey !== 'homecare' || caseRecord === undefined) return;
+  const record = isObject(caseRecord) ? caseRecord : {};
+  const events = Array.isArray(record.stageEvents) ? record.stageEvents : [];
+  const reached = (stage) => events.some((event) => isObject(event) && event.stage === stage);
+  const accepted = (Array.isArray(record.quotations) ? record.quotations : []).find((q) => isObject(q) && q.status === 'accepted' && q.supersededAt == null);
+  const statusIs = (status) => request.status === status || record.status === status;
+
+  let stage = 'request_received';
+  if (statusIs('completed') || reached('completed')) stage = 'completed';
+  else if (statusIs('in_progress') || reached('in_progress')) stage = 'in_progress';
+  else if (accepted || reached('payment')) stage = 'quote_approved';
+  out.homecareTracking = { stage, quotationAcceptedAt: accepted ? isoOrNull(accepted.decidedAt) : null };
+}
+
 // The fields of the request itself the app's list, details, tracking and request-tracking screens read.
 const REQUEST_FIELDS = [
   'id', 'referenceNumber', 'status', 'serviceType', 'serviceKey',
@@ -225,6 +243,7 @@ function toPatientRequest(request, options = {}) {
   addTracking(out, request, 'case' in request ? request.case : undefined, options);
   addQuotationAccepted(out, request, 'case' in request ? request.case : undefined);
   addHmrTracking(out, request, 'case' in request ? request.case : undefined);
+  addHomecareTracking(out, request, 'case' in request ? request.case : undefined);
   if ('requestDocuments' in request) {
     out.requestDocuments = pickEach(request.requestDocuments, REQUEST_DOCUMENT_FIELDS);
     // Phase 5: this server remembers the app's upload ids, so a document list WITHOUT an id for a file the app sent really means the server does not have it. An older server
@@ -244,6 +263,7 @@ function toPatientListRequest(request) {
   addTracking(out, request, 'case' in request ? caseRecord : undefined, {});
   addQuotationAccepted(out, request, 'case' in request ? caseRecord : undefined);
   addHmrTracking(out, request, 'case' in request ? caseRecord : undefined);
+  addHomecareTracking(out, request, 'case' in request ? caseRecord : undefined);
   return out;
 }
 

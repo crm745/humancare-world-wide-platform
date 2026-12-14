@@ -76,6 +76,7 @@ export function progressOf(rawStatus, tracking = null) {
     quotationAccepted: tracking?.quotationAccepted,
     reviewStatus: tracking?.reviewStatus,
     hmrTracking: tracking?.hmrTracking,
+    homecareTracking: tracking?.homecareTracking,
     case: tracking?.raw?.case || tracking?.case,
   });
   return { kind: 'step', step: index + 1, filled: index + 1, color: SEGMENT_DONE, stageKey: steps[index].title, ...count };
