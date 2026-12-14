@@ -15,7 +15,10 @@ const { ACTION, REASON_MIN, REASON_MAX } = require('../request-review/request-re
 const { detectFileType, SHAREABLE_TYPES } = require('../documents/file-type');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { keyFromStoredReference } = require('../../storage/keys');
-const { isCaseDocumentDealKey, isMortalDealKey, isMortalDocumentAutoShareRequested, mortalDocumentAutoShareAdminId } = require('./bitrix-config');
+const {
+  isCaseDocumentDealKey, isMortalDealKey, isMortalDocumentAutoShareRequested, mortalDocumentAutoShareAdminId,
+  isHomecareDealKey, isHomecareDocumentAutoShareRequested, homecareDocumentAutoShareAdminId, homecareDocumentAutoShareFrom,
+} = require('./bitrix-config');
 const { serviceCapabilityStatus } = require('./deal-services');
 const { adminProblem } = require('./deal-document-auto-share');
 const { documentOwnershipProblem, shareEligibilityProblem, shareableDocumentType } = require('./deal-document-safeguards');
@@ -24,6 +27,8 @@ const store = require('./deal-document.store');
 
 const REVOCABLE = ['authorized', 'attaching', 'attached', 'ambiguous', 'failed'];
 const NEEDS_ATTENTION = ['failed', 'revoke_failed', 'ambiguous'];
+// Why an "authorized" share is being held back (the worker writes these for Home Healthcare only).
+const HELD_REASON = /^(deal_not_verified$|automation_admin:|activation_cutoff_missing_or_invalid$)/;
 
 // What an Admin may see of a share (never the file's checksum or the visible token).
 const SHARE_SELECT = {
@@ -38,6 +43,7 @@ const numericId = (value, label) => {
 };
 
 // The request under its row lock, with its Case and Deal link. Private Charter must be approved; Commercial Stretcher / Wheelchair and Human Mortal Remains have no review step.
+// Home Healthcare's automatic approval is checked with its other eligibility rules (deal-document-safeguards.js).
 // Anything else is "not found" (Corporate Cases have no request at all).
 async function lockShareableRequest(tx, requestId) {
   await tx.$queryRaw`SELECT id FROM service_requests WHERE id = ${requestId} FOR UPDATE`;
@@ -128,11 +134,44 @@ async function assertMortalAutomationAuthorized(tx, { request, adminId, env }) {
   }
 }
 
-// Commercial Stretcher / Wheelchair (a "Medical Report") and Human Mortal Remains (a "Supporting Document"): the source is a document of THIS Case (a `documents` row). There is no document review: a clean scan is
+// HHC automatic authorization boundary, the same shape as HMR's: its own switch, capability and configured, active Admin.
+async function assertHomecareAutomationAuthorized(tx, { request, adminId, env }) {
+  if (!isHomecareDocumentAutoShareRequested(env)) throw httpError(409, 'Home Healthcare automatic document sharing is switched off.', 'automation_not_allowed');
+  if (!serviceCapabilityStatus(request.serviceKey, 'documents_share', env).allowed) throw httpError(409, 'Home Healthcare document sharing is switched off.', 'sharing_disabled');
+  const configuredAdminId = homecareDocumentAutoShareAdminId(env);
+  if (configuredAdminId === null) throw httpError(409, 'Home Healthcare automatic document sharing admin is not configured.', 'automation_admin_invalid');
+  if (homecareDocumentAutoShareFrom(env) === null) throw httpError(409, 'Home Healthcare automatic document sharing has no valid activation cutoff.', 'activation_cutoff_missing_or_invalid');
+  if (Number(adminId) !== configuredAdminId) throw httpError(409, 'Supplied adminId does not match the configured HHC automatic sharing admin.', 'automation_admin_mismatch');
+  const blocked = await adminProblem({ prisma: tx, now: () => new Date() }, configuredAdminId);
+  if (blocked) throw httpError(409, 'The configured HHC automatic sharing admin is not active.', blocked);
+}
+
+// HHC: a second document record with content this Deal already has (live or revoked) gets no share and no upload, but leaves its own audit record, once.
+// Called under the request's row lock, so the check and the write cannot race.
+async function auditSkippedDuplicate(tx, { caseRecord, document, share, adminId }) {
+  if (share.sourceCaseDocumentId === document.id) return;
+  const action = 'bitrix.deal.document.duplicate_skipped';
+  const idempotencyKey = `${action}:share:${share.id}:document:${document.id}`;
+  const entity = { entityType: 'bitrix_deal_document', entityId: String(share.id) };
+  // All three columns of the unique index (entityType, entityId, idempotencyKey): the key alone is not indexed.
+  if (await tx.auditLog.findFirst({ where: { ...entity, idempotencyKey }, select: { id: true } })) return;
+  await appendAuditLog(tx, {
+    caseId: caseRecord.id, ...entity, action,
+    actorType: 'system', actorId: adminId, source: 'document_auto_share', reasonCode: share.status === 'revoked' ? 'duplicate_of_revoked' : 'duplicate_content',
+    afterData: { caseId: caseRecord.id, caseReference: caseRecord.referenceNumber, shareId: share.id, sourceCaseDocumentId: document.id, status: share.status },
+    correlationId: `share:${share.id}`, idempotencyKey,
+  });
+}
+
+// Commercial Stretcher / Wheelchair and Home Healthcare (a "Medical Report") and Human Mortal Remains (a "Supporting Document"): the source is a document of THIS Case (a `documents` row). There is no document review: a clean scan is
 // required. New sharing needs the Commercial documents switch; an existing share is returned as it is, and the automation never re-shares a revoked one.
 async function authorizeCaseDocument(tx, { request, caseRecord, link, documentId, adminId, readFile, auto, env }) {
   // Human Mortal Remains automatic sharing requires its own explicit switch, matching configured Admin ID, active Admin revalidation, and documents_share capability.
   if (auto && isMortalDealKey(request.serviceKey)) await assertMortalAutomationAuthorized(tx, { request, adminId, env });
+  const homecare = isHomecareDealKey(request.serviceKey);
+  // Home Healthcare is shared automatically only: there is no Admin authorization of its documents.
+  if (homecare && !auto) throw httpError(409, 'Home Healthcare documents are shared automatically only.', 'manual_sharing_not_supported');
+  if (homecare) await assertHomecareAutomationAuthorized(tx, { request, adminId, env });
   const document = await tx.document.findFirst({ where: { id: documentId, caseId: caseRecord.id } });
   if (!document) throw httpError(404, 'Document not found');
   const last = await tx.bitrixDealDocument.findFirst({ where: { dealLinkId: link.id, sourceCaseDocumentId: document.id }, orderBy: { generation: 'desc' } });
@@ -144,11 +183,16 @@ async function authorizeCaseDocument(tx, { request, caseRecord, link, documentId
   if (document.type !== shareableDocumentType(request.serviceKey)) throw httpError(409, mortal ? 'Only a supporting document can be shared.' : 'Only a medical report can be shared.', 'document_type_not_allowed');
   if (document.scanStatus !== 'clean' || !document.sha256) throw httpError(409, 'Only a document whose virus scan is clean can be shared.', 'document_not_clean');
   assertShareable({ caseRecord, request, link, kind: 'case', document, env });
+  // HHC: a report uploaded before the activation cutoff is never shared automatically.
+  if (homecare && !(new Date(document.uploadedAt) >= homecareDocumentAutoShareFrom(env))) throw httpError(409, 'This report was uploaded before Home Healthcare automatic sharing was activated.', 'document_before_activation_cutoff');
   // Commercial returns the share of the same CONTENT, whichever document brought it. HMR never does: a share belongs to ITS OWN source document (the Admin authorized
   // that document, and revoke / audit / the portal all follow sourceCaseDocumentId), so a second document with identical bytes gets its own share. The worker still
   // uploads the content once: it ends the later share as duplicate_content_on_deal when the same content is already attached to the Deal.
   const duplicate = mortal ? null : await shareOfSameContent(tx, { link, sha256: document.sha256, auto });
-  if (duplicate) return duplicate;
+  if (duplicate) {
+    if (homecare) await auditSkippedDuplicate(tx, { caseRecord, document, share: duplicate.share, adminId });
+    return duplicate;
+  }
 
   const stored = { storageKey: keyFromStoredReference(document.fileUrl), sizeBytes: document.fileSizeBytes, sha256: document.sha256 };
   const { detectedType, byteCount } = await readShareableFile(readFile, stored);
@@ -240,8 +284,24 @@ async function revokeShare({ requestId, shareId, adminId, reason }) {
 
 // ---- retry (the Admin side of the escalation) -----------------------------------------------------------------------------------
 
+// HHC: a recorded integrity failure is final. "file:storage_unavailable" is an outage, not a finding about the file, so it may be tried again (and is verified first).
+// The Admin Portal applies the same rule (cases/homecareShares.mjs).
+const isIntegrityFailure = (code) => code === 'checksum_changed' || (code.startsWith('file:') && code !== 'file:storage_unavailable');
+
+// HHC, before an upload is queued again: the ORIGINAL report must still be there and still be the file that was queued. A removal sends no file, so it is not checked.
+async function assertHomecareOriginalIntact(tx, { caseRecord, share, readFile }) {
+  if (isIntegrityFailure(String(share.lastError || ''))) {
+    throw httpError(409, 'This report failed a file integrity check, so it cannot be retried.', 'integrity_failure_not_retryable');
+  }
+  const document = await tx.document.findFirst({ where: { id: share.sourceCaseDocumentId, caseId: caseRecord.id } });
+  if (!document) throw httpError(409, 'The original report is no longer available, so it cannot be retried.', 'file_missing');
+  if (!document.sha256 || document.sha256 !== share.sha256) throw httpError(409, 'The stored report no longer matches what was queued, so it cannot be retried.', 'checksum_changed');
+  // Reads the stored bytes: they must be present, match the checksum and really be a PDF or an image.
+  await readShareableFile(readFile, { storageKey: keyFromStoredReference(document.fileUrl), sizeBytes: document.fileSizeBytes, sha256: document.sha256 });
+}
+
 /** Admin retries a share that failed for good (attach or removal). A new event with a new key; the attempts start again. */
-async function retryShare({ requestId, shareId, adminId }) {
+async function retryShare({ requestId, shareId, adminId, readFile = readVerifiedFile }) {
   const rid = numericId(requestId, 'The request');
   const sid = numericId(shareId, 'The share');
   return prisma.$transaction(async (tx) => {
@@ -249,6 +309,7 @@ async function retryShare({ requestId, shareId, adminId }) {
     const share = await shareOfRequest(tx, caseRecord, sid);
     if (share.status !== 'failed' && share.status !== 'revoke_failed') throw httpError(409, 'Only a failed share can be retried.', 'share_not_retryable');
     const kind = share.status === 'failed' ? 'attach' : 'remove';
+    if (kind === 'attach' && isHomecareDealKey(request.serviceKey)) await assertHomecareOriginalIntact(tx, { caseRecord, share, readFile });
     const tryNumber = share.tryCount + 1;
     const updated = await tx.bitrixDealDocument.update({
       where: { id: share.id }, data: { status: kind === 'attach' ? 'authorized' : 'revoking', attempts: 0, tryCount: tryNumber, lastError: null },
@@ -268,7 +329,7 @@ async function listShares(requestId) {
   const shares = await prisma.bitrixDealDocument.findMany({
     where: { dealLink: { case: { serviceRequestId: rid } } }, select: SHARE_SELECT, orderBy: { id: 'asc' },
   });
-  return shares.map((share) => ({ ...share, needsAttention: NEEDS_ATTENTION.includes(share.status) }));
+  return shares.map((share) => ({ ...share, needsAttention: NEEDS_ATTENTION.includes(share.status) || (share.status === 'authorized' && HELD_REASON.test(share.lastError || '')) }));
 }
 
 module.exports = { authorizeShare, revokeShare, retryShare, listShares, SHARE_SELECT, NEEDS_ATTENTION, REVOCABLE };

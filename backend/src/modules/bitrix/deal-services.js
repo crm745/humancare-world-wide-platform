@@ -15,9 +15,9 @@ const {
   COMMERCIAL_DEAL_FLAGS, COMMERCIAL_CAPABILITY_FLAGS, dealFlagState, isBitrixSyncEnabled, isPrivateCharterDealWorkerActive, isQuotationSyncActive,
   MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, MORTAL_DOCUMENT_AUTO_SHARE_FLAG, MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE, MORTAL_QUOTATION_FLAG,
   isMortalDealKey, isMortalDealRequested, isMortalDocumentAutoShareRequested, mortalRequiredServiceOption, mortalDocumentAutoShareAdminId,
-  HOMECARE_SERVICE_KEY, HOMECARE_DEAL_FLAG, HOMECARE_QUOTATION_FLAG, isHomecareDealKey,
+  HOMECARE_SERVICE_KEY, HOMECARE_DEAL_FLAG, HOMECARE_QUOTATION_FLAG, isHomecareDealKey, isHomecareDealRequested, HOMECARE_DOCUMENT_AUTO_SHARE_FLAG,
 } = require('./bitrix-config');
-const { resolveProfile, PROFILE_ACTUAL, PROFILE_TEST, HMR_PROFILE, PROFILE_HMR, HOMECARE_PROFILE, PROFILE_HHC } = require('./bitrix-profiles');
+const { resolveProfile, PROFILE_ACTUAL, PROFILE_TEST, HMR_PROFILE, PROFILE_HMR, HOMECARE_PROFILE, PROFILE_HHC, documentsConfig } = require('./bitrix-profiles');
 const { buildHmrDealFields } = require('./hmr-deal');
 const { buildHomecareDealFields } = require('./hhc-deal');
 const { buildProfileDealFields } = require('./bitrix-profile-runtime');
@@ -139,6 +139,15 @@ function serviceCapabilityStatus(serviceKey, capability, env = process.env) {
   if (capability === 'deal') return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
   if (!Object.prototype.hasOwnProperty.call(CAPABILITY_FLAG, capability)) return verdict('unknown_capability');
   if (isHomecareDealKey(serviceKey)) {
+    if (capability === 'documents_share' || capability === 'documents_revoke') {
+      // Fail closed until the Category 22 Documents field has been verified and set on the HHC profile.
+      if (!documentsConfig(HOMECARE_PROFILE)) return verdict('documents_field_not_configured');
+      // Removing a shared file needs the master and HHC Deal switches only, so a file can be withdrawn after automatic sharing is turned off.
+      if (capability === 'documents_revoke') return verdict(!isBitrixSyncEnabled(env) ? 'master_switch_off' : isHomecareDealRequested(env) ? null : 'switched_off');
+      const share = dealFlagState(HOMECARE_DOCUMENT_AUTO_SHARE_FLAG, env);
+      if (share !== 'on') return verdict(share === 'off' ? 'switched_off' : 'configuration_invalid');
+      return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
+    }
     if (capability !== 'quotation') return verdict('capability_not_supported');
 
     const state = dealFlagState(HOMECARE_QUOTATION_FLAG, env);

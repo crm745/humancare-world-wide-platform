@@ -42,3 +42,9 @@ export async function listRequestShares(requestId, { signal } = {}) {
   const { data } = await http.get(`/admin/requests/${encodeURIComponent(requestId)}/shares`, { signal });
   return Array.isArray(data.shares) ? data.shares : [];
 }
+
+/** GET /admin/requests/:id/shares for a Home Healthcare request: { shares, homecare: { sharing, notShared } }. Ids, codes and times only. */
+export async function getHomecareShareStatus(requestId, { signal } = {}) {
+  const { data } = await http.get(`/admin/requests/${encodeURIComponent(requestId)}/shares`, { signal });
+  return { shares: Array.isArray(data.shares) ? data.shares : [], homecare: data.homecare ?? null };
+}

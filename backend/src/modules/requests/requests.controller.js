@@ -36,6 +36,7 @@ const { toPatientRequest, toPatientRequests } = require('./request-response');
 const { isMortalKey, isMortalRequestKey, OLD_MORTAL_KEYS, validateMortalRequest } = require('./mortal-remains.validation');
 const { isMortalDealKey } = require('../bitrix/bitrix-config');
 const { afterMortalScanClean } = require('../bitrix/hmr-document-auto-share');
+const { afterHomecareUpload } = require('../bitrix/hhc-document-auto-share');
 const { isHomeKey, validateHomeRequest } = require('./home-healthcare.validation');
 const { isMvtStructuredRequest, cityRefOf, validateMvtRequest } = require('./medical-value-travel.validation');
 const { isMarineStructuredRequest, cityRefOf: marineCityRefOf, validateMarineRequest } = require('./marine-medical-safety.validation');
@@ -424,7 +425,10 @@ async function uploadRequestDocument(req, res, next) {
     const replayLegacy = async (prior) => {
       await discardFile();
       if (!(await sameStoredContent(prior, sha256))) return res.status(409).json({ error: 'That upload id was already used for a different file.', code: 'client_upload_id_reused' });
-      if (request.serviceKey === 'homecare') await prisma.$transaction((tx) => markHomecareApprovedIfReady(tx, request.id));
+      if (request.serviceKey === 'homecare') {
+        await prisma.$transaction((tx) => markHomecareApprovedIfReady(tx, request.id));
+        await afterHomecareUpload({ requestId: request.id });
+      }
       return res.status(200).json({ document: { ...toSafeDocument(prior), clientUploadId: prior.clientUploadId } });
     };
     const mortal = isMortalRequestKey(request.serviceKey);
@@ -507,6 +511,8 @@ async function uploadRequestDocument(req, res, next) {
         // HHC is approved only after the selected report count is present as clean Case documents. A failed scan never reaches this point.
         // If the approval/outbox transaction fails, return an error so the mobile upload retry replays this same upload id and retries approval.
         await prisma.$transaction((tx) => markHomecareApprovedIfReady(tx, request.id));
+        // Best-effort and after the approval committed: inert unless HHC sharing is on and the Deal is already verified; the sweep covers the rest.
+        await afterHomecareUpload({ requestId: request.id });
       }
       return res.status(201).json({ document: { ...toSafeDocument(document), ...(document.clientUploadId ? { clientUploadId: document.clientUploadId } : {}) } });
     };

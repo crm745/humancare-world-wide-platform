@@ -9,6 +9,7 @@ const {
 } = require('../modules/bitrix/deal-document-auto-share');
 
 const { sweepHmrAutoShare } = require('../modules/bitrix/hmr-document-auto-share');
+const { sweepHhcAutoShare } = require('../modules/bitrix/hhc-document-auto-share');
 
 module.exports = {
   name: 'bitrix-deal-document',
@@ -24,6 +25,7 @@ module.exports = {
     await sweepCommercialWheelchairAutoShare();
     await sweepPrivateCharterAutoShare();
     await sweepHmrAutoShare();
+    await sweepHhcAutoShare();
 
     // Process authorized document attachments and revocations.
     return runDealDocumentWorker();

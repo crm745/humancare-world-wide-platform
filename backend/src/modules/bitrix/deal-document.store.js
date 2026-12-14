@@ -121,6 +121,31 @@ async function recoverExpiredLeases(db, { maxClaims, caseIds, selections }) {
   return { failed: Number(failed), pending: Number(pending), ambiguous: Number(ambiguous) };
 }
 
+// Abandoned claims of ONE service's document events (used by hhc-document-recovery.js): still "processing" after the lease ran out on the database's clock.
+async function findExpiredClaims(db, { serviceKey, limit }) {
+  const rows = await db.$queryRawUnsafe(
+    `SELECT o.id AS id, o.event_type AS event_type, o.entity_id AS entity_id, o.attempts AS attempts, o.external_call_started_at IS NOT NULL AS call_started
+     FROM integration_outbox o
+     JOIN cases c ON c.id = o.case_id
+     JOIN service_requests sr ON sr.id = c.service_request_id
+     WHERE o.event_type IN (${marks(EVENT_TYPES)}) AND o.entity_type = ? AND o.status = 'processing' AND o.locked_until <= UTC_TIMESTAMP(3) AND sr.service_key = ?
+     ORDER BY o.id
+     LIMIT ?`,
+    ...EVENT_TYPES, ENTITY_TYPE, serviceKey, limit,
+  );
+  return rows.map((row) => ({ id: Number(row.id), eventType: row.event_type, entityId: row.entity_id, attempts: Number(row.attempts), callStarted: Number(row.call_started) === 1 }));
+}
+
+// Releases one abandoned claim, only if it is still the same expired claim. Returns 1, or 0 when someone else got there first.
+async function releaseExpiredClaim(db, { id, attempts, status, lastError }) {
+  return Number(await db.$executeRawUnsafe(
+    `UPDATE integration_outbox
+     SET status = ?, last_error = ?, next_attempt_at = UTC_TIMESTAMP(3), locked_by = NULL, locked_until = NULL, updated_at = UTC_TIMESTAMP(3)
+     WHERE id = ? AND status = 'processing' AND attempts = ? AND locked_until <= UTC_TIMESTAMP(3)`,
+    status, lastError, id, attempts,
+  ));
+}
+
 // The event's type, entity and payload (claim() does not return them).
 async function loadEvent(db, id) {
   const rows = await db.$queryRawUnsafe('SELECT id, event_type, entity_id, case_id, status, payload FROM integration_outbox WHERE id = ?', id);
@@ -149,7 +174,7 @@ async function releaseFileLease(db, linkId, workerId) {
 
 module.exports = {
   ATTACH_EVENT, REMOVE_EVENT, EVENT_TYPES, ENTITY_TYPE, attachKey, removeKey, entityOf,
-  findCandidateIds, recoverExpiredLeases, recoveryFilter, loadEvent, acquireFileLease, releaseFileLease,
+  findCandidateIds, recoverExpiredLeases, recoveryFilter, findExpiredClaims, releaseExpiredClaim, loadEvent, acquireFileLease, releaseFileLease,
   // reused unchanged from the Deal-creation store
   claim: base.claim, markExternalCallStarted: base.markExternalCallStarted, writeResult: base.writeResult,
   MANUAL_REVIEW_PREFIX: base.MANUAL_REVIEW_PREFIX, normalizeCaseIds: base.normalizeCaseIds,

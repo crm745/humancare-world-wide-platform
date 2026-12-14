@@ -6,6 +6,7 @@
 // WHOSE FILE. A share has exactly one source (the database enforces it):
 //   Private Charter       a request document (request_documents) of THIS request, uploaded by the request's own patient
 //   Commercial            a Case document (documents) of THIS Case, a "Medical Report", uploaded by the request's own patient
+//   Home Healthcare       the same, on an auto-approved request whose verified Category 22 Deal is linked
 // An uploader that is not recorded (NULL) is NOT verified and nothing is shared; clientUploadId is never used as proof of who uploaded a file.
 //
 // WHICH DEAL. The Deal read from Bitrix24 must have the linked ID, the link's pipeline category, the exact Case reference, and a "Required Service"
@@ -19,9 +20,9 @@ const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constant
 const { isCommercialDealKey, isMortalDealKey, isCaseDocumentDealKey, isHomecareDealKey, mortalRequiredServiceOption } = require('./bitrix-config');
 const { FIELD, REQUIRED_SERVICE_PRIVATE_CHARTER } = require('./bitrix-deal');
 const { REQUIRED_SERVICE_OPTION } = require('./bitrix-deal-commercial');
-const { TEST_PROFILE, PROFILE_ACTUAL, PROFILE_HMR, profileForCategory } = require('./bitrix-profiles');
+const { TEST_PROFILE, PROFILE_ACTUAL, PROFILE_HMR, PROFILE_HHC, profileForCategory } = require('./bitrix-profiles');
 const { dealProblem } = require('./bitrix-profile-runtime');
-const { REQUIRED_SERVICE_HHC } = require('./hhc-deal');
+const { REQUIRED_SERVICE_HHC, homecareDealEligibilityProblem } = require('./hhc-deal');
 const { commercialDealEligibilityProblem } = require('./deal-outbox.store');
 const { e2eDealProblem } = require('./commercial-e2e-identity');
 const { mortalDealEligibilityProblem } = require('./hmr-deal');
@@ -29,8 +30,8 @@ const { mortalDealEligibilityProblem } = require('./hmr-deal');
 const MEDICAL_REPORT_TYPE = 'Medical Report';
 // Human Mortal Remains: every uploaded file is stored as this neutral type (requests.controller.js MORTAL_DOCUMENT_TYPE); it is the only one HMR may share.
 const SUPPORTING_DOCUMENT_TYPE = 'Supporting Document';
-// The one Case-document type a service may share (Commercial: a Medical Report; HMR: a Supporting Document), or null for a service with no Case-document sharing.
-const shareableDocumentType = (serviceKey) => (isMortalDealKey(serviceKey) ? SUPPORTING_DOCUMENT_TYPE : isCommercialDealKey(serviceKey) ? MEDICAL_REPORT_TYPE : null);
+// The one Case-document type a service may share (Commercial and HHC: a Medical Report; HMR: a Supporting Document), or null for a service with no Case-document sharing.
+const shareableDocumentType = (serviceKey) => (isMortalDealKey(serviceKey) ? SUPPORTING_DOCUMENT_TYPE : isCommercialDealKey(serviceKey) || isHomecareDealKey(serviceKey) ? MEDICAL_REPORT_TYPE : null);
 
 // The one source of a share: { kind: 'request' | 'case', document } or null when the share names none or both.
 function shareSourceOf(share) {
@@ -74,6 +75,15 @@ function shareEligibilityProblem({ caseRecord, link, document }) {
     if (!hmr || hmr.name !== PROFILE_HMR || link.profile !== PROFILE_HMR) return 'deal_link_not_hmr';
     return document.scanStatus !== 'clean' || !document.sha256 ? 'document_not_clean' : null;
   }
+  if (isHomecareDealKey(request.serviceKey)) {
+    // HHC: approved, open, not a Lead or synthetic record, and a Category 22 Deal that was read back and verified ("synced" with its ID recorded).
+    const homecareProblem = homecareDealEligibilityProblem(caseRecord, request);
+    if (homecareProblem) return homecareProblem;
+    const hhc = linkPipeline(link);
+    if (!hhc || hhc.name !== PROFILE_HHC || link.profile !== PROFILE_HHC) return 'deal_link_not_hhc';
+    if (!link.bitrixDealId || link.syncStatus !== 'synced') return 'deal_not_verified';
+    return document.scanStatus !== 'clean' || !document.sha256 ? 'document_not_clean' : null;
+  }
   if (!isCommercialDealKey(request.serviceKey)) return request.bitrixLeadId != null ? 'request_has_lead' : null;
   const problem = commercialDealEligibilityProblem(caseRecord, request); // closed Case or request, test record excluded from Bitrix, Lead
   if (problem) return problem;
@@ -94,6 +104,7 @@ function dealVerificationProblem({ caseRecord, link, deal, env = process.env }) 
   if (commercial && pipeline.name !== PROFILE_ACTUAL) return 'category_mismatch';
   if (isMortalDealKey(serviceKey) && pipeline.name !== PROFILE_HMR) return 'category_mismatch'; // an HMR Deal is in Category 16 and nowhere else
   if (!isMortalDealKey(serviceKey) && pipeline.name === PROFILE_HMR) return 'category_mismatch'; // and no other service's Deal may be in it
+  if (isHomecareDealKey(serviceKey) !== (pipeline.name === PROFILE_HHC)) return 'category_mismatch'; // HHC and Category 22 belong only to each other
   if (link.profile != null && link.profile !== pipeline.name) return 'link_profile_mismatch';
   const problem = dealProblem(pipeline, deal, link.bitrixDealId, caseRecord.referenceNumber); // Deal ID, category, exact Case reference
   if (problem) return problem;

@@ -10,7 +10,7 @@
 const { prisma } = require('../../db/prisma');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { keyFromStoredReference } = require('../../storage/keys');
-const { isCommercialDealKey, isMortalDealKey } = require('../bitrix/bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey } = require('../bitrix/bitrix-config');
 const { SUPPORTING_DOCUMENT_TYPE } = require('../bitrix/deal-document-safeguards');
 const { isScanClean } = require('../documents/document-scan');
 const { findWorkflowSource, readVerifiedFile, httpError } = require('../request-review/request-review.files');
@@ -34,6 +34,15 @@ async function documentProblem(document) {
 async function adminCaseView(caseRecord) {
   if (!caseRecord.serviceRequest) return caseRecord;
   const request = await prisma.serviceRequest.findUnique({ where: { id: caseRecord.serviceRequest.id }, select: REQUEST_SELECT });
+  // Home Healthcare: not in the request review workflow either. The page gets the request id (to read the automatic sharing status) and only the safe document
+  // fields. It is deliberately NOT "eligible": this adds no download, and there is nothing to authorize.
+  if (caseRecord.corporateId == null && request && isHomecareDealKey(request.serviceKey)) {
+    return {
+      ...caseRecord,
+      homecareSource: { serviceKey: request.serviceKey, requestId: caseRecord.serviceRequest.id },
+      documents: (caseRecord.documents || []).map((d) => ({ id: d.id, caseId: d.caseId, type: d.type, name: d.name, fileSizeBytes: d.fileSizeBytes, uploadedAt: d.uploadedAt })),
+    };
+  }
   if (!isEligible(caseRecord, request)) return caseRecord;
   const rows = await prisma.document.findMany({ where: { caseId: caseRecord.id }, select: { id: true, fileUrl: true, sha256: true, scanStatus: true } });
   const downloadable = new Set();
