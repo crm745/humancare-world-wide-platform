@@ -326,6 +326,7 @@ const SHARED_ACTUAL_HMR = Object.freeze([
   Object.freeze({ role: 'quotation_currency', id: ACTUAL_QUOTATION_FIELD.CURRENCY }),
 ]);
 const SHARED_ACTUAL_HHC = Object.freeze([
+  Object.freeze({ role: 'documents_field', id: ACTUAL_FIELD.MEDICAL_REPORTS }),
   Object.freeze({ role: 'quotation_file', id: ACTUAL_QUOTATION_FIELD.FILE }),
   Object.freeze({ role: 'quotation_amount', id: ACTUAL_QUOTATION_FIELD.AMOUNT }),
   Object.freeze({ role: 'quotation_currency', id: ACTUAL_QUOTATION_FIELD.CURRENCY }),
@@ -338,7 +339,7 @@ const SHARED_TEST_HHC = Object.freeze([Object.freeze({ role: 'care_level', id: F
 const quotationRolesOf = (fields) => (fields ? [['quotation_file', fields.FILE], ['quotation_amount', fields.AMOUNT], ['quotation_currency', fields.CURRENCY]] : []);
 function idsOf(profile, own, extra = []) {
   return [
-    ['own', String(profile.categoryId)], ['own', profile.newStageId], ['own', profile.documentsField], ...profile.stageIds.map((id) => ['own', id]),
+    ['own', String(profile.categoryId)], ['own', profile.newStageId], ['documents_field', profile.documentsField], ...profile.stageIds.map((id) => ['own', id]),
     ...own.map((id) => ['own', id]), ['case_reference', profile.referenceField], ...quotationRolesOf(profile.quotationFields), ...extra,
   ].filter(([, id]) => typeof id === 'string').map(([role, id]) => ({ role, id }));
 }
@@ -347,7 +348,7 @@ function idsOf(profile, own, extra = []) {
 function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = HMR_PROFILE, shared = SHARED_ACTUAL_HMR, sharedHhc = SHARED_ACTUAL_HHC, sharedTestHhc = SHARED_TEST_HHC } = {}) {
   const problems = [];
   const testIds = new Set([String(test.categoryId), test.newStageId, test.documentsField, ...test.stageIds, ...Object.values(FIELD), ...Object.values(QUOTATION_FIELD)]);
-  const actualEntries = idsOf(actual, [...Object.values(ACTUAL_FIELD).filter((id) => id !== ACTUAL_FIELD.CASE_REFERENCE)]);
+  const actualEntries = idsOf(actual, [...Object.values(ACTUAL_FIELD).filter((id) => id !== ACTUAL_FIELD.CASE_REFERENCE && id !== ACTUAL_FIELD.MEDICAL_REPORTS)]);
   const actualSet = new Set(actualEntries.map((e) => e.id));
   const actualIds = [String(actual.categoryId), actual.newStageId, actual.documentsField, ...actual.stageIds, ...Object.values(ACTUAL_FIELD), ...Object.values(actual.quotationFields)];
   const sharedWithTest = actualIds.filter((id) => testIds.has(id));
@@ -368,7 +369,7 @@ function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = 
     if (!shared.some((entry) => entry.id === id && entry.role === role)) hmrShared.push(id);
   }
   if (hmrShared.length) problems.push(`The HMR profile shares ids: ${[...new Set(hmrShared)].join(', ')}`);
-  // HHC may share only the three approved quotation fields with the actual profile, each in its exact role.
+  // HHC may share only the explicitly approved Documents field and three quotation fields with the actual profile, each in its exact role.
   for (const { role, id } of sharedHhc) {
     if (roleIdOf(actual, role) !== id) problems.push(`the shared HHC ${role} is not the actual profile's own ${role}`);
     if (roleIdOf(HOMECARE_PROFILE, role) !== id) problems.push(`the shared HHC ${role} is not the HHC profile's own ${role}`);
@@ -393,7 +394,7 @@ function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = 
   return problems;
 }
 
-// Self-check used by tests and at load: pipeline-owned ids stay disjoint. HMR and HHC may share only their explicit quotation allow-lists with actual, and HHC only Care Level with the test fields.
+// Self-check used by tests and at load: pipeline-owned ids stay disjoint. HMR and HHC may share only their explicit allow-lists with actual, and HHC only Care Level with the test fields.
 function assertDisjoint(models) {
   const problems = disjointProblems(models);
   if (problems.length) throw new Error(problems[0]);
