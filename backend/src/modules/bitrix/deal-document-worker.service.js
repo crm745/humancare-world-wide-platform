@@ -43,7 +43,9 @@ const os = require('os');
 const crypto = require('crypto');
 const { Prisma } = require('@prisma/client');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isPrivateCharterDealWorkerActive, isCaseDocumentDealKey, COMMERCIAL_DEAL_FLAGS, MORTAL_SERVICE_KEY } = require('./bitrix-config');
+const { isPrivateCharterDealWorkerActive, isCaseDocumentDealKey, COMMERCIAL_DEAL_FLAGS, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, isHomecareDealKey, homecareDocumentAutoShareAdminId, homecareDocumentAutoShareFrom, homecareDocumentHoldMs } = require('./bitrix-config');
+const { recoverHomecareShares } = require('./hhc-document-recovery');
+const { adminProblem } = require('./deal-document-auto-share');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { gatewayForPass } = require('./queue/dispatcher');
 const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
@@ -152,7 +154,7 @@ async function escalate(ctx, share, caseRecord, kind, code) {
   try {
     await ctx.notify({
       subject: `HumanCare: Bitrix24 document ${kind} (${reference})`,
-      text: `Share ${share.id} of ${sourceLabel(share)} on Case ${reference}: ${kind} (${code}). Open the request in the Admin Portal for details.`,
+      text: `Share ${share.id} of ${sourceLabel(share)} on Case ${reference}: ${kind} (${code}). ${isHomecareDealKey(caseRecord?.serviceRequest?.serviceKey) ? 'Open the HumanCare Case page' : 'Open the request'} in the Admin Portal for details.`,
     });
   } catch { /* an alert channel problem never affects the work */ }
 }
@@ -242,6 +244,42 @@ const isRetryable = (err) => /QUERY_LIMIT_EXCEEDED|TOO_MANY_REQUESTS|OPERATION_T
 
 const idsAdded = (before, after) => { const known = new Set(before); return after.filter((id) => !known.has(id)); };
 const idsMissing = (before, after) => { const now = new Set(after); return before.filter((id) => !now.has(id)); };
+
+// ---- Home Healthcare ----------------------------------------------------------------------------------------------------------------
+
+// A temporary HHC condition: nothing is sent and no attempt is used. The share says why, and a person is alerted when the wait starts and when the reason changes.
+// The wait is measured from the first hold of THIS event (bitrix-config.js homecareDocumentHoldMs), so an Admin retry gets a new window. When it is over:
+//   nothing was sent            -> the share fails (alerted); an Admin can retry it
+//   an upload may have been sent -> it keeps waiting for the Deal (never failed, never re-sent); the share stays "ambiguous", which the Admin sees
+const HELD_ACTION = 'bitrix.deal.document.held';
+
+async function holdHomecare(ctx, claim, share, caseRecord, code, { uncertain = false, lastError = code } = {}) {
+  const started = await ctx.prisma.auditLog.findFirst({
+    where: { entityType: 'bitrix_deal_document', entityId: String(share.id), action: HELD_ACTION, correlationId: `outbox:${claim.id}` },
+    orderBy: { id: 'asc' }, select: { occurredAt: true },
+  });
+  if (!uncertain && started && ctx.now() - new Date(started.occurredAt).getTime() > homecareDocumentHoldMs(ctx.env)) return failFinally(ctx, claim, share, caseRecord, 'attach', code);
+  const first = !started || (!uncertain && share.lastError !== lastError);
+  const ok = await record(ctx, claim, {
+    eventStatus: uncertain ? 'ambiguous' : 'pending', lastError, delaySeconds: uncertain ? RECONCILE_INTERVAL_SECONDS : WAIT_FOR_DEAL_DELAY_SECONDS,
+    share: { id: share.id, attachSide: true, data: { lastError, ...(uncertain && { status: 'ambiguous' }) } },
+    // The claim number keeps the key unique when the reason changes back and forth on one event.
+    audit: first ? [{ ...auditEntry(HELD_ACTION, share, caseRecord, claim, code.slice(0, 64), { status: uncertain ? 'ambiguous' : share.status }), idempotencyKey: `${HELD_ACTION}:share:${share.id}:${claim.id}:${claim.attempts}` }] : [],
+  });
+  if (ok && first) await escalate(ctx, share, caseRecord, 'attachment waiting', code);
+  return ok;
+}
+
+// Asked immediately before an HHC upload: the automation Admin must still be active and the report must still be inside the activation cutoff.
+// null, or { code, final }.
+async function homecareUploadProblem(ctx, document) {
+  const adminId = homecareDocumentAutoShareAdminId(ctx.env);
+  const blocked = adminId === null ? 'admin_id_missing_or_invalid' : await adminProblem({ prisma: ctx.prisma, now: () => new Date(ctx.now()) }, adminId);
+  if (blocked) return { code: `automation_admin:${blocked}`, final: false };
+  const from = homecareDocumentAutoShareFrom(ctx.env);
+  if (from === null) return { code: 'activation_cutoff_missing_or_invalid', final: false };
+  return new Date(document.uploadedAt) >= from ? null : { code: 'document_before_activation_cutoff', final: true };
+}
 
 // ---- safeguards -------------------------------------------------------------------------------------------------------------------
 
@@ -334,6 +372,10 @@ async function attachFlow(ctx, claim, share, caseRecord) {
   // Clean scan and not rejected (Admin review is not required: a clean scan alone authorizes sharing). The code keeps its old name for the Admin API.
   if (document.scanStatus !== 'clean' || document.reviewStatus === 'rejected') return stop('document_not_clean_and_approved');
   const eligibility = guarded ? shareEligibilityProblem({ caseRecord, link, document }) : null;
+  // HHC: a Deal link that is not "synced" (a refund review, for example) is temporary: wait for it instead of failing the share.
+  if (eligibility === 'deal_not_verified' && isHomecareDealKey(request.serviceKey)) {
+    return holdHomecare(ctx, claim, share, caseRecord, 'deal_not_verified', reconciling ? { uncertain: true, lastError: waiting('reconciling:deal_not_verified') } : {});
+  }
   if (eligibility) return stop(`not_eligible:${eligibility}`);
   if (!document.sha256 || document.sha256 !== share.sha256) return stop('checksum_changed');
   if (!dealId) {
@@ -346,14 +388,14 @@ async function attachFlow(ctx, claim, share, caseRecord) {
     // The Deal is verified before the stored file is read and before anything on the Deal is looked at.
     const access = accessOf(caseRecord, 'documents_share');
     const verified = guarded ? await verifyDeal(ctx, link, caseRecord, access) : await verifyPrivateCharterDeal(ctx, link, caseRecord);
-    if (verified.status === 'not_found') return stop('deal_not_found');
+    if (verified.status === 'not_found') return await stop('deal_not_found');
     if (verified.status === 'mismatch') {
       // Private Charter before any upload: nothing was sent, so the share simply fails and can be retried once Bitrix24 is corrected.
-      return guarded || reconciling ? manualReview(ctx, claim, share, caseRecord, 'attach', `deal:${verified.code}`)
-        : failFinally(ctx, claim, share, caseRecord, 'attach', `deal:${verified.code}`);
+      return await (guarded || reconciling ? manualReview(ctx, claim, share, caseRecord, 'attach', `deal:${verified.code}`)
+        : failFinally(ctx, claim, share, caseRecord, 'attach', `deal:${verified.code}`));
     }
     // A reconciliation never becomes a fresh upload just because the Deal could not be read.
-    if (verified.status === 'unverified') return reconciling ? readAgain('deal_unverified') : retryOrFail(ctx, claim, share, caseRecord, 'attach', `deal_unverified:${verified.code}`);
+    if (verified.status === 'unverified') return await (reconciling ? readAgain('deal_unverified') : retryOrFail(ctx, claim, share, caseRecord, 'attach', `deal_unverified:${verified.code}`));
 
     // The stored file is read and verified FIRST, so the Deal's file list is read right before the update: Bitrix replaces the whole
     // list, and a file Operations adds between our read and our update would be lost, so that gap is kept to one round trip.
@@ -362,19 +404,19 @@ async function attachFlow(ctx, claim, share, caseRecord) {
       try {
         bytes = await ctx.readFile(file.kind === 'request' ? file.row : file); // a request document is read exactly as before
       } catch (err) {
-        if (err && err.publicCode) return failFinally(ctx, claim, share, caseRecord, 'attach', `file:${err.publicCode}`);
-        return retryOrFail(ctx, claim, share, caseRecord, 'attach', 'file_read_error');
+        if (err && err.publicCode) return await failFinally(ctx, claim, share, caseRecord, 'attach', `file:${err.publicCode}`);
+        return await retryOrFail(ctx, claim, share, caseRecord, 'attach', 'file_read_error');
       }
     }
 
     const read = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link, access));
-    if (read.status === 'not_found') return stop('deal_not_found');
-    if (read.status !== 'ok') return guarded && reconciling ? readAgain('files_unreadable') : retryOrFail(ctx, claim, share, caseRecord, 'attach', `read_failed:${read.reason || 'unknown'}`);
+    if (read.status === 'not_found') return await stop('deal_not_found');
+    if (read.status !== 'ok') return await (guarded && reconciling ? readAgain('files_unreadable') : retryOrFail(ctx, claim, share, caseRecord, 'attach', `read_failed:${read.reason || 'unknown'}`));
 
     // A timeout is being reconciled: look for exactly one NEW file since the ids recorded before the upload.
     if (reconciling) {
       // Commercial: without the list recorded before the upload there is nothing to compare with, so "it did not arrive" can never be concluded.
-      if (guarded && !Array.isArray(share.fileIdsBefore)) return manualReview(ctx, claim, share, caseRecord, 'attach', 'no_recorded_file_list');
+      if (guarded && !Array.isArray(share.fileIdsBefore)) return await manualReview(ctx, claim, share, caseRecord, 'attach', 'no_recorded_file_list');
       if (Array.isArray(share.fileIdsBefore)) {
         const before = share.fileIdsBefore.map(String);
         const added = idsAdded(before, read.ids);
@@ -383,31 +425,36 @@ async function attachFlow(ctx, claim, share, caseRecord) {
         const missingBefore = idsMissing(before, read.ids);
         if (missingBefore.length > 0) {
           const confirmed = ctx.confirmedFileIds && ctx.confirmedFileIds[share.id];
-          if (!(added.length === 1 && confirmed != null && String(confirmed) === added[0])) return manualReview(ctx, claim, share, caseRecord, 'attach', 'existing_files_changed');
-          return adopt(ctx, claim, share, caseRecord, added[0], { confirmedMissing: missingBefore.length }); // evidence: confirmed by a person, prior file(s) missing
+          if (!(added.length === 1 && confirmed != null && String(confirmed) === added[0])) return await manualReview(ctx, claim, share, caseRecord, 'attach', 'existing_files_changed');
+          return await adopt(ctx, claim, share, caseRecord, added[0], { confirmedMissing: missingBefore.length }); // evidence: confirmed by a person, prior file(s) missing
         }
-        if (added.length === 1) return adopt(ctx, claim, share, caseRecord, added[0]);
-        if (added.length > 1) return manualReview(ctx, claim, share, caseRecord, 'attach', 'several_new_files');
+        if (added.length === 1) return await adopt(ctx, claim, share, caseRecord, added[0]);
+        if (added.length > 1) return await manualReview(ctx, claim, share, caseRecord, 'attach', 'several_new_files');
       }
       const waited = claim.secondsSinceCall == null ? RECONCILE_WINDOW_SECONDS : claim.secondsSinceCall;
-      if (waited < RECONCILE_WINDOW_SECONDS) return reconcileLater(ctx, claim, share, waiting('reconciling:not_visible_yet'), RECONCILE_INTERVAL_SECONDS);
+      if (waited < RECONCILE_WINDOW_SECONDS) return await reconcileLater(ctx, claim, share, waiting('reconciling:not_visible_yet'), RECONCILE_INTERVAL_SECONDS);
       // Commercial: Bitrix said it took the file, so it is not sent again on its own. An Admin retry looks at the Deal first.
-      if (guarded && share.lastError === ACCEPTED_NOT_VISIBLE) return failFinally(ctx, claim, share, caseRecord, 'attach', 'file_not_visible_after_update');
-      return retryOrFail(ctx, claim, share, caseRecord, 'attach', 'not_landed_after_waiting_period');
+      if (guarded && share.lastError === ACCEPTED_NOT_VISIBLE) return await failFinally(ctx, claim, share, caseRecord, 'attach', 'file_not_visible_after_update');
+      return await retryOrFail(ctx, claim, share, caseRecord, 'attach', 'not_landed_after_waiting_period');
     }
 
     const earlier = guarded ? await earlierUploadProblem(ctx, share, read.ids) : null;
-    if (earlier) return earlier.review ? manualReview(ctx, claim, share, caseRecord, 'attach', earlier.review) : failFinally(ctx, claim, share, caseRecord, 'attach', earlier.fail);
+    if (earlier) return await (earlier.review ? manualReview(ctx, claim, share, caseRecord, 'attach', earlier.review) : failFinally(ctx, claim, share, caseRecord, 'attach', earlier.fail));
 
     // The first (and only) upload of this attempt.
     const entries = [...read.ids.map((id) => ({ id })), { fileData: [remoteFileName(share, file.originalName), bytes.toString('base64')] }];
+
+    if (isHomecareDealKey(request.serviceKey)) {
+      const problem = await homecareUploadProblem(ctx, document);
+      if (problem) return await (problem.final ? failFinally(ctx, claim, share, caseRecord, 'attach', problem.code) : holdHomecare(ctx, claim, share, caseRecord, problem.code));
+    }
 
     // Evidence first, committed BEFORE the call: the ids that are on the Deal now (so our new file can be recognised afterwards).
     // Commercial, tryCount in the filter: a revocation that arrived since this event was read has raised it, and then nothing is uploaded or overwritten.
     try {
       await ctx.prisma.bitrixDealDocument.update({ where: { id: share.id, ...(guarded && { tryCount: share.tryCount }) }, data: { fileIdsBefore: read.ids, status: 'attaching' } });
     } catch (err) {
-      if (guarded && err && err.code === 'P2025') return completeNoop(ctx, claim, 'superseded_event');
+      if (guarded && err && err.code === 'P2025') return await completeNoop(ctx, claim, 'superseded_event');
       throw err;
     }
     if (!(await ctx.store.markExternalCallStarted(ctx.prisma, claim, MIN_LEASE_LEFT_BEFORE_CALL_SECONDS))) {
@@ -418,29 +465,29 @@ async function attachFlow(ctx, claim, share, caseRecord) {
       await ctx.api.updateDealFiles(dealId, entries, fileOptions(ctx, link, access));
     } catch (err) {
       const definitive = err instanceof bitrixDealApi.BitrixDealCallError && err.outcome === 'definitive';
-      if (!definitive) return reconcileLater(ctx, claim, share, err instanceof bitrixDealApi.BitrixDealCallError ? err.message.slice(0, 200) : 'unexpected_error_during_call', RECONCILE_FIRST_DELAY_SECONDS);
+      if (!definitive) return await reconcileLater(ctx, claim, share, err instanceof bitrixDealApi.BitrixDealCallError ? err.message.slice(0, 200) : 'unexpected_error_during_call', RECONCILE_FIRST_DELAY_SECONDS);
       // Commercial, refused: nothing was sent, so this attempt leaves no "an upload may exist" evidence behind.
       if (guarded) await ctx.prisma.bitrixDealDocument.update({ where: { id: share.id }, data: { fileIdsBefore: Prisma.DbNull } });
-      return isRetryable(err) ? retryOrFail(ctx, claim, share, caseRecord, 'attach', err.code) : failFinally(ctx, claim, share, caseRecord, 'attach', `bitrix:${err.code}`);
+      return await (isRetryable(err) ? retryOrFail(ctx, claim, share, caseRecord, 'attach', err.code) : failFinally(ctx, claim, share, caseRecord, 'attach', `bitrix:${err.code}`));
     }
 
     // Verify by reading the Deal again.
     let after = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link, access));
-    if (after.status !== 'ok') return reconcileLater(ctx, claim, share, `verify_read_failed:${after.reason || after.status}`, RECONCILE_FIRST_DELAY_SECONDS);
+    if (after.status !== 'ok') return await reconcileLater(ctx, claim, share, `verify_read_failed:${after.reason || after.status}`, RECONCILE_FIRST_DELAY_SECONDS);
     let added = idsAdded(read.ids, after.ids);
     if (added.length === 0) { // one more look before calling it a failure (the field may be slow to show the file)
       after = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link, access));
-      if (after.status !== 'ok') return reconcileLater(ctx, claim, share, `verify_read_failed:${after.reason || after.status}`, RECONCILE_FIRST_DELAY_SECONDS);
+      if (after.status !== 'ok') return await reconcileLater(ctx, claim, share, `verify_read_failed:${after.reason || after.status}`, RECONCILE_FIRST_DELAY_SECONDS);
       added = idsAdded(read.ids, after.ids);
     }
     // Every file that was on the Deal before the update must still be there. If one is gone, a new id may be that file re-created, so
     // nothing is recorded as attached and no id is adopted: a person looks at the Deal.
-    if (idsMissing(read.ids, after.ids).length > 0) return manualReview(ctx, claim, share, caseRecord, 'attach', 'existing_files_changed');
+    if (idsMissing(read.ids, after.ids).length > 0) return await manualReview(ctx, claim, share, caseRecord, 'attach', 'existing_files_changed');
     if (added.length === 0) {
-      return guarded ? reconcileLater(ctx, claim, share, ACCEPTED_NOT_VISIBLE, RECONCILE_FIRST_DELAY_SECONDS)
-        : failFinally(ctx, claim, share, caseRecord, 'attach', 'file_not_visible_after_update');
+      return await (guarded ? reconcileLater(ctx, claim, share, ACCEPTED_NOT_VISIBLE, RECONCILE_FIRST_DELAY_SECONDS)
+        : failFinally(ctx, claim, share, caseRecord, 'attach', 'file_not_visible_after_update'));
     }
-    if (added.length > 1) return manualReview(ctx, claim, share, caseRecord, 'attach', 'several_new_files');
+    if (added.length > 1) return await manualReview(ctx, claim, share, caseRecord, 'attach', 'several_new_files');
     return await markAttached(ctx, claim, share, caseRecord, added[0], false); // awaited: the result is written before the Deal lease is released
   } finally {
     await ctx.store.releaseFileLease(ctx.prisma, link.id, ctx.workerId);
@@ -508,13 +555,13 @@ async function removeFlow(ctx, claim, share, caseRecord) {
   try {
     // The update replaces the Deal's whole file list, so the Deal is verified first, for every service.
     const verified = guarded ? await verifyDeal(ctx, link, caseRecord, access) : await verifyPrivateCharterDeal(ctx, link, caseRecord);
-    if (verified.status === 'not_found') return failFinally(ctx, claim, share, caseRecord, 'remove', 'deal_not_found');
-    if (verified.status === 'mismatch') return manualReview(ctx, claim, share, caseRecord, 'remove', `deal:${verified.code}`);
-    if (verified.status === 'unverified') return retryOrFail(ctx, claim, share, caseRecord, 'remove', `deal_unverified:${verified.code}`);
+    if (verified.status === 'not_found') return await failFinally(ctx, claim, share, caseRecord, 'remove', 'deal_not_found');
+    if (verified.status === 'mismatch') return await manualReview(ctx, claim, share, caseRecord, 'remove', `deal:${verified.code}`);
+    if (verified.status === 'unverified') return await retryOrFail(ctx, claim, share, caseRecord, 'remove', `deal_unverified:${verified.code}`);
 
     const read = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link, access));
-    if (read.status === 'not_found') return failFinally(ctx, claim, share, caseRecord, 'remove', 'deal_not_found');
-    if (read.status !== 'ok') return retryOrFail(ctx, claim, share, caseRecord, 'remove', `read_failed:${read.reason || 'unknown'}`);
+    if (read.status === 'not_found') return await failFinally(ctx, claim, share, caseRecord, 'remove', 'deal_not_found');
+    if (read.status !== 'ok') return await retryOrFail(ctx, claim, share, caseRecord, 'remove', `read_failed:${read.reason || 'unknown'}`);
 
     // Which Bitrix file is ours? Known after a successful attach; after an uncertain one it is the single new file since the upload.
     let target = share.bitrixFileId;
@@ -527,18 +574,18 @@ async function removeFlow(ctx, claim, share, caseRecord) {
         const recentUpload = !guarded ? 0 : await ctx.prisma.integrationOutbox.count({
           where: { eventType: ctx.store.ATTACH_EVENT, entityId: { startsWith: `${share.id}:attach:` }, externalCallStartedAt: { gt: new Date(ctx.now() - RECONCILE_WINDOW_SECONDS * 1000) } },
         });
-        if (recentUpload > 0) return reconcileLater(ctx, claim, share, 'reconciling:upload_may_still_arrive', RECONCILE_INTERVAL_SECONDS);
-        return markRevoked(ctx, claim, share, caseRecord, 'not_present');
+        if (recentUpload > 0) return await reconcileLater(ctx, claim, share, 'reconciling:upload_may_still_arrive', RECONCILE_INTERVAL_SECONDS);
+        return await markRevoked(ctx, claim, share, caseRecord, 'not_present');
       }
-      return manualReview(ctx, claim, share, caseRecord, 'remove', 'file_not_identified');
+      return await manualReview(ctx, claim, share, caseRecord, 'remove', 'file_not_identified');
     }
-    if (!read.ids.includes(String(target))) return markRevoked(ctx, claim, share, caseRecord, 'already_absent');
+    if (!read.ids.includes(String(target))) return await markRevoked(ctx, claim, share, caseRecord, 'already_absent');
 
     // Keep EVERY other file (Operations' own included). An empty list is sent only because the read proved ours was the only one.
     const keep = read.ids.filter((id) => id !== String(target));
     // Commercial: this event already sent a removal whose outcome was unknown and the file is still there. The call evidence of an event is written only once,
     // so the next removal is a new event.
-    if (guarded && claim.externalCallStartedAt != null) return retryOrFail(ctx, claim, share, caseRecord, 'remove', 'removal_not_confirmed');
+    if (guarded && claim.externalCallStartedAt != null) return await retryOrFail(ctx, claim, share, caseRecord, 'remove', 'removal_not_confirmed');
     if (!(await ctx.store.markExternalCallStarted(ctx.prisma, claim, MIN_LEASE_LEFT_BEFORE_CALL_SECONDS))) {
       ctx.log.warn(`[deal-document] event ${claim.id}: lease too short or lost before the call; no call made.`);
       return false;
@@ -547,13 +594,13 @@ async function removeFlow(ctx, claim, share, caseRecord) {
       await ctx.api.updateDealFiles(dealId, keep.map((id) => ({ id })), { ...fileOptions(ctx, link, access), allowEmpty: keep.length === 0 });
     } catch (err) {
       const definitive = err instanceof bitrixDealApi.BitrixDealCallError && err.outcome === 'definitive';
-      if (!definitive) return reconcileLater(ctx, claim, share, err instanceof bitrixDealApi.BitrixDealCallError ? err.message.slice(0, 200) : 'unexpected_error_during_call', RECONCILE_FIRST_DELAY_SECONDS);
-      return isRetryable(err) ? retryOrFail(ctx, claim, share, caseRecord, 'remove', err.code) : failFinally(ctx, claim, share, caseRecord, 'remove', `bitrix:${err.code}`);
+      if (!definitive) return await reconcileLater(ctx, claim, share, err instanceof bitrixDealApi.BitrixDealCallError ? err.message.slice(0, 200) : 'unexpected_error_during_call', RECONCILE_FIRST_DELAY_SECONDS);
+      return await (isRetryable(err) ? retryOrFail(ctx, claim, share, caseRecord, 'remove', err.code) : failFinally(ctx, claim, share, caseRecord, 'remove', `bitrix:${err.code}`));
     }
 
     const after = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link, access));
-    if (after.status !== 'ok') return reconcileLater(ctx, claim, share, `verify_read_failed:${after.reason || after.status}`, RECONCILE_FIRST_DELAY_SECONDS);
-    if (after.ids.includes(String(target))) return retryOrFail(ctx, claim, share, caseRecord, 'remove', 'removal_not_confirmed');
+    if (after.status !== 'ok') return await reconcileLater(ctx, claim, share, `verify_read_failed:${after.reason || after.status}`, RECONCILE_FIRST_DELAY_SECONDS);
+    if (after.ids.includes(String(target))) return await retryOrFail(ctx, claim, share, caseRecord, 'remove', 'removal_not_confirmed');
     const lost = idsMissing(keep, after.ids);
     const done = await markRevoked(ctx, claim, share, caseRecord, 'removed');
     if (done && lost.length) await escalate(ctx, share, caseRecord, 'removal: other files are missing from the Deal', `${lost.length}_missing`);
@@ -594,14 +641,17 @@ async function processClaim(ctx, claim) {
 async function runDealDocumentWorker(overrides = {}) {
   const ctx = buildContext(overrides);
   const privateCharter = isPrivateCharterDealWorkerActive(ctx.env);
-  // Commercial and Human Mortal Remains share Case documents, each decided on its own settings (deal-services.js); HMR needs no Commercial flag.
-  const commercialKeys = (capability) => [...Object.keys(COMMERCIAL_DEAL_FLAGS), MORTAL_SERVICE_KEY].filter((key) => serviceCapabilityStatus(key, capability, ctx.env).allowed);
+  // Commercial, Human Mortal Remains and Home Healthcare share Case documents, each decided on its own settings (deal-services.js).
+  const commercialKeys = (capability) => [...Object.keys(COMMERCIAL_DEAL_FLAGS), MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY].filter((key) => serviceCapabilityStatus(key, capability, ctx.env).allowed);
   const revokeKeys = commercialKeys('documents_revoke');
   if (!privateCharter && !revokeKeys.length) return { active: false, claimed: 0 };
   // Private Charter keeps its own query and batch, exactly as before; Commercial events are asked for apart and never take its places.
   const selections = [...(privateCharter ? [[]] : []), ...(revokeKeys.length ? [[{ privateCharter: false, shareKeys: commercialKeys('documents_share'), revokeKeys }]] : [])];
   // Every Bitrix call of this worker passes the shared gateway at the API layer; here it is only asked BEFORE anything is claimed, so an open circuit
   // pauses the pass without using up a single delivery attempt.
+  // HHC abandoned claims first, with their own audit and share update (hhc-document-recovery.js). No Bitrix call, so also while the circuit is open.
+  // Not in a scoped one-Case run. Inert while HHC is switched off or its Documents field is unset.
+  if (!ctx.scope && revokeKeys.includes(HOMECARE_SERVICE_KEY)) await recoverHomecareShares(ctx, { canAttach: commercialKeys('documents_share').includes(HOMECARE_SERVICE_KEY) });
   ctx.gateway = ctx.gateway || gatewayForPass(overrides);
   const start = ctx.gateway.canStart(PRIVATE_CHARTER_QUEUE);
   if (!start.ok) return { active: true, claimed: 0, paused: start.reason };

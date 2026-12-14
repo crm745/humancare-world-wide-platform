@@ -4,6 +4,7 @@ import { ArrowLeft, Download, FileQuestion, FileText, RefreshCw } from 'lucide-r
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageLoader } from '@/components/ui/Loading';
 import { usePageTitle } from '@/hooks/usePageTitle';
@@ -16,17 +17,21 @@ import { useDocumentActions } from '../../requests/useDocumentActions';
 import { saveBlob } from '../../requests/saveBlob';
 import { useRequestDetails } from '../../requests/useRequestDetails';
 import { downloadCaseDocument } from '../api';
-import { caseSource, caseStatusLabel, caseStatusTone, caseUrgencyLabel, commercialOxygenLabel, commercialSource, documentView, linkedRequest, mortalSource, reviewRequestId, sortStageEvents, sourceDocumentFor, validCaseId } from '../caseView.mjs';
+import { caseSource, caseStatusLabel, caseStatusTone, caseUrgencyLabel, commercialOxygenLabel, commercialSource, documentView, homecareSource, linkedRequest, mortalSource, reviewRequestId, sortStageEvents, sourceDocumentFor, validCaseId } from '../caseView.mjs';
 import QuotationSection from '../../quotations/components/QuotationSection';
 import { useCaseDetails } from '../useCaseDetails';
 import { useMortalShares } from '../useMortalShares';
 import { mortalDocumentSharing } from '../mortalShares.mjs';
+import { useHomecareShares } from '../useHomecareShares';
+import { homecareDocumentSharing } from '../homecareShares.mjs';
+import { HomecareSharing } from '../components/HomecareSharing';
 import CaseActions from '../components/CaseActions';
 
 // One operational Case (GET /admin/cases/:id). The only change offered here is Cancel / Complete (CaseActions). Case documents are downloaded through the
 // request they came from, with the same rules as on the request page (clean and current). Commercial Stretcher / Wheelchair requests are not in that workflow:
 // their Case carries `commercialSource` and has its own download, and the request API is not called. Human Mortal Remains is the same: its Case carries `mortalSource`,
 // its documents are downloaded from the Case, and its Bitrix sharing (explicit Admin authorize / revoke / retry, one document at a time) is asked through the request id it supplies.
+// Home Healthcare carries `homecareSource`: its sharing is automatic, so the page shows its status and offers only Retry and Revoke (no Authorize, no download).
 export default function CaseDetailsPage() {
   const { id } = useParams();
   const validId = validCaseId(id);
@@ -36,6 +41,7 @@ export default function CaseDetailsPage() {
   const request = linkedRequest(caseRecord);
   const commercial = commercialSource(caseRecord);
   const mortal = mortalSource(caseRecord);
+  const homecare = homecareSource(caseRecord);
   // The source request carries the scan and review state of each document; without it nothing is offered.
   const source = useRequestDetails(reviewRequestId(caseRecord));
   const docs = useDocumentActions(request?.id ?? null, { onChanged: source.reload });
@@ -43,6 +49,8 @@ export default function CaseDetailsPage() {
   const caseDownloading = useRef(false);
   // Human Mortal Remains only (requestId null for every other Case: nothing is fetched). Always called, so the hook order never changes.
   const shares = useMortalShares(mortal ? mortal.requestId : null, { onChanged: reload });
+  // Home Healthcare only, the same way.
+  const hhc = useHomecareShares(homecare ? homecare.requestId : null, { onChanged: reload });
 
   const downloadFromCase = async (d) => {
     if (caseDownloading.current) return;
@@ -95,8 +103,12 @@ export default function CaseDetailsPage() {
   const events = sortStageEvents(c.stageEvents);
   const documents = (c.documents ?? []).map(documentView);
   // For a Commercial Case nothing is ever taken from the request API.
-  const sourceRequest = commercial ?? mortal ?? source.request;
-  const caseDocuments = Boolean(commercial || mortal); // their documents are downloaded from the Case itself
+  const sourceRequest = commercial ?? mortal ?? homecare ?? source.request;
+  const caseDocuments = Boolean(commercial || mortal || homecare); // Case documents, never taken from the request review API
+  const hhcViews = homecare
+    ? Object.fromEntries(documents.map((d) => [d.id, homecareDocumentSharing(d, hhc.shares[d.id], { note: hhc.notes[d.id], sharing: hhc.sharing, loaded: hhc.loaded })]))
+    : {};
+  const hhcAttention = Object.values(hhcViews).filter((view) => view?.attention).length;
   const requestDocuments = caseDocuments ? [] : source.request?.requestDocuments ?? [];
   // A Commercial request has no review page to link to.
   const reference = request && (caseDocuments
@@ -129,7 +141,7 @@ export default function CaseDetailsPage() {
               </p>
             )}
           </div>
-          <Button variant="secondary" onClick={reload} disabled={loading}>
+          <Button variant="secondary" onClick={() => { reload(); if (homecare) hhc.reload(); }} disabled={loading}>
             <RefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
             Refresh
           </Button>
@@ -141,6 +153,14 @@ export default function CaseDetailsPage() {
       {caseDownload.error && <Alert tone="error">{caseDownload.error}</Alert>}
       {mortal && shares.notice && <Alert tone={shares.notice.tone}>{shares.notice.text}</Alert>}
       {mortal && shares.error && <Alert tone="warning">The Bitrix sharing status could not be loaded, so sharing cannot be changed right now. {shares.error}</Alert>}
+
+      {homecare && hhc.notice && <Alert tone={hhc.notice.tone}>{hhc.notice.text}</Alert>}
+      {homecare && hhc.error && <Alert tone="warning">The Bitrix sharing status could not be loaded, so sharing cannot be changed right now. {hhc.error}</Alert>}
+      {hhcAttention > 0 && (
+        <Alert tone="error">
+          {hhcAttention === 1 ? '1 report needs attention' : `${hhcAttention} reports need attention`} in Bitrix Deal sharing. See each report below.
+        </Alert>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
@@ -195,6 +215,7 @@ export default function CaseDetailsPage() {
                           Download
                         </Button>
                       )}
+                      {hhcViews[d.id] && <HomecareSharing doc={d} view={hhcViews[d.id]} share={hhc.shares[d.id]} actions={hhc} />}
                       {sharing?.visible && (
                         <div className="w-full border-t border-slate-100 pt-3" aria-label={`Bitrix sharing of ${d.name}`}>
                           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -239,6 +260,15 @@ export default function CaseDetailsPage() {
             {mortal && documents.length > 0 && !shares.error && !shares.loaded && <p className="mt-3 text-xs text-slate-500">Loading the Bitrix sharing status…</p>}
             {mortal && shares.loaded && documents.length > 0 && !documents.some((d) => d.shareable === true || shares.shares[d.id]) && (
               <p className="mt-3 text-xs text-slate-500">None of these documents can be shared with the Bitrix Deal (only a clean, verified Supporting Document can).</p>
+            )}
+            {homecare && documents.length > 0 && hhc.loading && <p className="mt-3 text-xs text-slate-500">Loading the Bitrix sharing status…</p>}
+            {homecare && documents.length > 0 && (
+              <p className="mt-3 text-xs text-slate-500">
+                {/* Says nothing about sharing until the server's status is loaded: the page must not claim either way. */}
+                {hhc.loaded && hhc.sharing?.active === false && 'Automatic sharing is currently disabled. HHC medical reports are not being sent to Bitrix. '}
+                {hhc.loaded && hhc.sharing?.active === true && 'Home Healthcare reports are shared automatically. '}
+                Home Healthcare reports cannot be downloaded from the Admin Portal.
+              </p>
             )}
             {documents.length > 0 && !request && <p className="mt-3 text-xs text-slate-500">Documents of Cases submitted by a corporate cannot be downloaded from the Admin Portal.</p>}
             {request && !caseDocuments && source.error && !source.request && <p className="mt-3 text-xs text-slate-500">Download is unavailable because the source request could not be loaded.</p>}
@@ -299,6 +329,29 @@ export default function CaseDetailsPage() {
           onConfirm={shares.submitRevoke}
           onCancel={shares.closeRevoke}
         />
+      )}
+      {homecare && hhc.revoke && (
+        <RevokeShareDialog
+          key={hhc.revoke.share.id}
+          permanent
+          doc={{ originalName: hhc.revoke.doc.name }}
+          busy={hhc.revoke.busy}
+          error={hhc.revoke.error}
+          onConfirm={hhc.submitRevoke}
+          onCancel={hhc.closeRevoke}
+        />
+      )}
+      {homecare && hhc.confirm && (
+        <ConfirmDialog
+          open
+          title="Have you checked the Deal in Bitrix24?"
+          description={hhc.confirm.doc.name}
+          confirmLabel="It is not there: retry"
+          onConfirm={hhc.confirmRetry}
+          onCancel={hhc.closeRetry}
+        >
+          <Alert tone="warning">The earlier upload could not be confirmed. Retry only if this report is not on the Deal, otherwise it may be attached twice.</Alert>
+        </ConfirmDialog>
       )}
     </div>
   );

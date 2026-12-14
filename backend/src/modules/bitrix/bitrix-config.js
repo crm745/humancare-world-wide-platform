@@ -67,6 +67,34 @@ const isHomecareDealKey = (serviceKey) => serviceKey === HOMECARE_SERVICE_KEY;
 const isHomecareDealRequested = (env = process.env) => env[HOMECARE_DEAL_FLAG] === 'true';
 const isHomecareDealEnabled = (env = process.env) => isHomecareDealRequested(env) && isBitrixSyncEnabled(env);
 
+// HHC automatic Medical Report sharing: its OWN switch (OFF unless exactly "true") and its OWN designated Admin. No other service's switch or Admin is read.
+// There is no manual Admin sharing for HHC.
+const HOMECARE_DOCUMENT_AUTO_SHARE_FLAG = 'BITRIX_HOMECARE_DOCUMENT_AUTO_SHARE_ENABLED';
+const HOMECARE_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE = 'BITRIX_HOMECARE_DOCUMENT_AUTO_SHARE_ADMIN_ID';
+const isHomecareDocumentAutoShareRequested = (env = process.env) => env[HOMECARE_DOCUMENT_AUTO_SHARE_FLAG] === 'true';
+function homecareDocumentAutoShareAdminId(env = process.env) {
+  const raw = env[HOMECARE_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE];
+  return typeof raw === 'string' && /^[1-9]\d{0,9}$/.test(raw) ? Number(raw) : null;
+}
+// HHC activation cutoff: only reports uploaded at or after it are shared automatically. An exact UTC timestamp such as 2027-01-15T00:00:00.000Z; unset or
+// invalid = null = nothing is shared (fail closed), in every environment.
+const HOMECARE_DOCUMENT_AUTO_SHARE_FROM_VARIABLE = 'BITRIX_HOMECARE_DOCUMENT_AUTO_SHARE_FROM';
+function homecareDocumentAutoShareFrom(env = process.env) {
+  const raw = env[HOMECARE_DOCUMENT_AUTO_SHARE_FROM_VARIABLE];
+  if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(raw)) return null;
+  const date = new Date(raw);
+  return Number.isFinite(date.getTime()) && date.toISOString() === raw ? date : null;
+}
+
+// How long an authorized HHC share waits for a temporary condition (Deal link not "synced", automation Admin unavailable) before it fails for an Admin to retry.
+// Whole hours, 1 to 720; anything else = 24.
+const HOMECARE_DOCUMENT_HOLD_HOURS_VARIABLE = 'BITRIX_HOMECARE_DOCUMENT_HOLD_HOURS';
+function homecareDocumentHoldMs(env = process.env) {
+  const raw = env[HOMECARE_DOCUMENT_HOLD_HOURS_VARIABLE];
+  const hours = typeof raw === 'string' && /^[1-9]\d{0,2}$/.test(raw) && Number(raw) <= 720 ? Number(raw) : 24;
+  return hours * 60 * 60 * 1000;
+}
+
 const MORTAL_SERVICE_KEY = 'mortal';
 const MORTAL_DEAL_FLAG = 'BITRIX_MORTAL_REMAINS_DEAL_ENABLED';
 const MORTAL_REQUIRED_SERVICE_VARIABLE = 'BITRIX_MORTAL_REMAINS_REQUIRED_SERVICE_OPTION_ID';
@@ -94,8 +122,8 @@ function mortalDocumentAutoShareAdminId(env = process.env) {
 // "on" only for exactly "true"; absent, empty or exactly "false" is "off"; anything else is "invalid" (off, and worth an alert).
 // A request kind with a Commercial Deal: no Lead is made for it, and its Deal records are written when it is saved, whatever its switch says.
 const isCommercialDealKey = (serviceKey) => typeof serviceKey === 'string' && Object.prototype.hasOwnProperty.call(COMMERCIAL_DEAL_FLAGS, serviceKey);
-// A request kind whose shared documents are CASE documents ("documents" rows, sourceCaseDocumentId): Commercial and HMR. Neither is a Private Charter request.
-const isCaseDocumentDealKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey);
+// A request kind whose shared documents are CASE documents ("documents" rows, sourceCaseDocumentId): Commercial, HMR and HHC. None is a Private Charter request.
+const isCaseDocumentDealKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey);
 
 function dealFlagState(name, env = process.env) {
   const value = env[name];
@@ -225,6 +253,8 @@ module.exports = {
   isMortalDealKey, isMortalDealRequested, isMortalDealEnabled, isMortalDocumentAutoShareRequested, isMortalDocumentAutoShareEnabled,
   HOMECARE_SERVICE_KEY, HOMECARE_DEAL_FLAG, HOMECARE_QUOTATION_FLAG, isHomecareDealKey, isHomecareDealRequested, isHomecareDealEnabled,
   mortalRequiredServiceOption, mortalDocumentAutoShareAdminId, isCaseDocumentDealKey,
+  HOMECARE_DOCUMENT_AUTO_SHARE_FLAG, HOMECARE_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE, isHomecareDocumentAutoShareRequested, homecareDocumentAutoShareAdminId,
+  HOMECARE_DOCUMENT_AUTO_SHARE_FROM_VARIABLE, homecareDocumentAutoShareFrom, HOMECARE_DOCUMENT_HOLD_HOURS_VARIABLE, homecareDocumentHoldMs,
   isQuotationSyncRequested,
   isQuotationSyncActive,
   isPrivateCharterAutoPublishRequested,

@@ -92,12 +92,21 @@ export function mortalSource(c) {
 }
 
 /**
+ * The source-request fields the server puts on a Home Healthcare Case ({ serviceKey: 'homecare', requestId }), or null. Such a request is not in the request
+ * review workflow, so GET /admin/requests/:id must not be asked for it; the request id is only used to read its automatic document sharing.
+ */
+export function homecareSource(c) {
+  const s = c?.homecareSource;
+  return s && s.serviceKey === 'homecare' && Number.isInteger(s.requestId) && s.requestId > 0 ? { serviceKey: s.serviceKey, requestId: s.requestId } : null;
+}
+
+/**
  * The id of the request whose REVIEW details (GET /admin/requests/:id) the Case page loads, or null. Only a Case opened from a request in the review workflow has one:
- * a Commercial or Human Mortal Remains Case never does (they are not in that workflow), and a corporate Case has no request.
+ * a Commercial, Human Mortal Remains or Home Healthcare Case never does (they are not in that workflow), and a corporate Case has no request.
  */
 export function reviewRequestId(c) {
   const request = linkedRequest(c);
-  return request && !commercialSource(c) && !mortalSource(c) ? String(request.id) : null;
+  return request && !commercialSource(c) && !mortalSource(c) && !homecareSource(c) ? String(request.id) : null;
 }
 
 /** The Commercial request's oxygen answer, or null when it gave none. */

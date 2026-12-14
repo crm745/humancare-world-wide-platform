@@ -5,7 +5,7 @@ import { Textarea } from '@/components/ui/Textarea';
 import { REASON_MAX, REASON_MIN, validateReason } from '../documentActions.mjs';
 
 // Revoke a share: asks why. Rendered only while open, so what was typed is gone when it closes; keyed by share by the caller.
-export function RevokeShareDialog({ doc, busy, error, onConfirm, onCancel }) {
+export function RevokeShareDialog({ doc, busy, error, onConfirm, onCancel, permanent = false }) {
   const [reason, setReason] = useState('');
   const [touched, setTouched] = useState(false);
   const check = validateReason(reason, 'revoking this share');
@@ -25,7 +25,8 @@ export function RevokeShareDialog({ doc, busy, error, onConfirm, onCancel }) {
       onCancel={onCancel}
     >
       <Alert tone="warning">
-        The attachment is removed from the Bitrix24 Deal. <span className="font-semibold">The original stays in HumanCare</span>, and you can authorize it again later.
+        The attachment is removed from the Bitrix24 Deal. <span className="font-semibold">The original stays in HumanCare</span>
+        {permanent ? <>. <span className="font-semibold">This cannot be undone:</span> the report is not shared again.</> : ', and you can authorize it again later.'}
       </Alert>
       <Textarea
         label="Reason (kept in the audit history)"
