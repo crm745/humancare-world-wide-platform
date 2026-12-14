@@ -34,7 +34,7 @@ function loadInvoice(db, invoiceId) {
         select: {
           id: true, status: true, closedAt: true, referenceNumber: true, serviceRequestId: true,
           bitrixDealLink: { select: { syncStatus: true, profile: true, categoryId: true, bitrixDealId: true } },
-          serviceRequest: { select: { id: true, userId: true, serviceKey: true, referenceNumber: true, bitrixLeadId: true, patientName: true } },
+          serviceRequest: { select: { id: true, userId: true, serviceKey: true, referenceNumber: true, bitrixLeadId: true, patientName: true, homecareApprovedAt: true } },
         },
       },
     },
