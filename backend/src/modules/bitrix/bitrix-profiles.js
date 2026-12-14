@@ -209,9 +209,9 @@ const HMR_PROFILE = Object.freeze({
 const PROFILE_HHC = 'hhc';
 const HOMECARE_STAGES = Object.freeze({
   'C22:NEW': Object.freeze({ label: 'Enquiry', workflow: true, rank: 0 }),
-  'C22:UC_R55CKV': Object.freeze({ label: 'Quoted', workflow: true, rank: 1 }),
+  'C22:UC_22I9Z8': Object.freeze({ label: 'Quoted', workflow: true, rank: 1 }),
 });
-const HOMECARE_QUOTED_STAGE_ID = 'C22:UC_R55CKV';
+const HOMECARE_QUOTED_STAGE_ID = 'C22:UC_22I9Z8';
 const HOMECARE_FIELD = Object.freeze({
   ADDRESS: 'UF_CRM_1796986980', // Home Healthcare Address - Application
   MEDICAL_HISTORY: ACTUAL_FIELD.MEDICAL_HISTORY, // Existing Medical History - Application field, intentionally reused for HHC
