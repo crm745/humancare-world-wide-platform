@@ -7,7 +7,7 @@ const { isReviewStatus } = require('../../common/constants/deal-review.constants
 const { linkProfileProblem, dealProblem, isClosedStage } = require('../bitrix/bitrix-profile-runtime');
 const { serviceValueProblem } = require('../bitrix/deal-document-safeguards');
 const { privateCharterReadProblem } = require('../bitrix/private-charter-identity');
-const { quotationFieldsForProfile, readQuotationSignature, sameAsHead, NO_FILE, enqueueQuotationContentCheck } = require('../bitrix/quotation-outbox');
+const { quotationFieldsForProfile, readQuotationSignature, sameAsHead, NO_FILE, enqueueQuotationContentCheck, isClosedHomecareDeal } = require('../bitrix/quotation-outbox');
 const { isQuotationSyncActive } = require('../bitrix/bitrix-config');
 const { resolveProfile, PROFILE_ACTUAL, HMR_PROFILE, HMR_QUOTED_STAGE_ID, HOMECARE_PROFILE, HOMECARE_QUOTED_STAGE_ID } = require('../bitrix/bitrix-profiles');
 const { isMortalDealKey, HOMECARE_SERVICE_KEY } = require('../bitrix/bitrix-config');
@@ -154,6 +154,23 @@ async function checkHomecareDealNow({ prisma, api, env }, q, caseRecord) {
     return { problem: 'bitrix_unavailable' };
   }
 }
+
+// HHC: may a new draft still be made for this Deal? It must be this Case's linked, verified Category 22 Deal and still open (any open stage). Read only.
+async function checkHomecareDealOpen({ prisma, api, env }, q, caseRecord) {
+  try {
+    const link = await prisma.bitrixDealLink.findUnique({ where: { caseId: q.caseId } });
+    if (!link || !link.bitrixDealId || link.bitrixDealId !== q.bitrixDealId) return { problem: 'deal_not_linked' };
+    if (linkProfileProblem(link, HOMECARE_PROFILE)) return { problem: 'deal_profile_mismatch' };
+    const read = await (api || bitrixDealApi).getDeal(q.bitrixDealId, { env, serviceKey: HOMECARE_SERVICE_KEY, capability: 'quotation' });
+    if (read.status !== 'ok') return { problem: 'bitrix_unavailable' };
+    if (dealProblem(HOMECARE_PROFILE, read.deal, q.bitrixDealId, caseRecord.referenceNumber) || serviceValueProblem(HOMECARE_SERVICE_KEY, read.deal, env)) return { problem: 'deal_mismatch' };
+    if (isClosedStage(HOMECARE_PROFILE, read.deal.STAGE_ID) || isClosedHomecareDeal(HOMECARE_PROFILE, read.deal)) return { problem: 'deal_closed' };
+    return { problem: null };
+  } catch {
+    return { problem: 'bitrix_unavailable' };
+  }
+}
+
 // The test pipeline has no "Quoted" stage: only its two stages before the service starts may take a quotation.
 const TEST_QUOTABLE_STAGES = new Set(['C38:NEW', 'C38:PREPAYMENT_INVOIC']);
 function privateCharterStageProblem(profile, stageId) {
@@ -228,4 +245,4 @@ async function checkPrivateCharterDealNow({ prisma, api, env }, q) {
   }
 }
 
-module.exports = { checkDeal, checkForAutomation, checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow };
+module.exports = { checkDeal, checkForAutomation, checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow, checkHomecareDealOpen };

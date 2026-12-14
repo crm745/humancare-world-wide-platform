@@ -73,6 +73,9 @@ const moneyDigest = (s) => crypto.createHash('sha256').update(`${s.amountRaw ?? 
 
 const quotationSyncKey = (caseId, headVersion, signature, headRevision = 0) => `bitrix.quotation.sync:case:${caseId}:v${headVersion}${headRevision > 0 ? `:r${headRevision}` : ''}:${signature.fileId}:${moneyDigest(signature)}`;
 
+// HHC only: Category 22 may have closing stages of its own besides the standard ids on the profile, so Bitrix24's own CLOSED flag counts too.
+const isClosedHomecareDeal = (profile, deal) => Boolean(profile && profile.name === 'hhc' && deal && deal.CLOSED === 'Y');
+
 /**
  * -> { queued: boolean, reason }. `db` is the Prisma client (or a transaction). Safe to call any number of times.
  * reasons: queued | deal_closed | unchanged | file_unreadable | already_queued | quotation_not_configured
@@ -83,7 +86,7 @@ async function detectAndEnqueueQuotationSync(db, caseRecord, deal, profile = nul
   const fields = profile ? quotationFieldsForProfile(profile) : QUOTATION_FIELD;
   if (!fields) return { queued: false, reason: 'quotation_not_configured' };
   const closed = profile ? new Set(profile.closedStageIds) : CLOSED_STAGES;
-  if (closed.has(deal && deal.STAGE_ID)) return { queued: false, reason: 'deal_closed' };
+  if (closed.has(deal && deal.STAGE_ID) || isClosedHomecareDeal(profile, deal)) return { queued: false, reason: 'deal_closed' };
   const signature = readQuotationSignature(deal, fields);
   if (signature.fileId === 'invalid') return { queued: false, reason: 'file_unreadable' };
   const head = await db.caseQuotation.findFirst({
@@ -134,4 +137,5 @@ async function enqueueQuotationContentCheck(db, version, profile, observedSha256
 module.exports = {
   QUOTATION_SYNC_EVENT, QUOTATION_ENTITY_TYPE, QUOTATION_FIELD, CLOSED_STAGES, NO_FILE, quotationFieldsOf, quotationFieldsForProfile,
   readQuotationSignature, sameAsHead, quotationSyncKey, detectAndEnqueueQuotationSync, enqueueQuotationContentCheck,
+  isClosedHomecareDeal,
 };

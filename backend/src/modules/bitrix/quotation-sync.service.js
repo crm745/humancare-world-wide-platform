@@ -24,7 +24,7 @@
 const os = require('os');
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isCommercialDealKey, isMortalDealKey, MORTAL_SERVICE_KEY } = require('./bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY } = require('./bitrix-config');
 const { quotationCaseProblem, quotationServiceKeys } = require('../quotations/quotation-eligibility');
 const { serviceCapabilityStatus } = require('./deal-services');
 const { serviceValueProblem } = require('./deal-document-safeguards');
@@ -33,14 +33,14 @@ const { hmrTestMarkerProblem } = require('../../common/safety/hmr-test-case-allo
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { gatewayForPass } = require('./queue/dispatcher');
 const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
-const { resolveProfile, activeProfileName, HMR_PROFILE } = require('./bitrix-profiles');
+const { resolveProfile, activeProfileName, HMR_PROFILE, HOMECARE_PROFILE } = require('./bitrix-profiles');
 const { linkProfileProblem, dealProblem, isClosedStage } = require('./bitrix-profile-runtime');
 const bitrixDealApi = require('./bitrix-deal.api');
 const defaultStore = require('./quotation-sync.store');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { parseQuotationMoney } = require('./quotation-money');
 const { contentFingerprint, decideVersion, WORKING_STATUSES, REPLACED_IN_PLACE_HOLD, heldContentMark } = require('./quotation-versioning');
-const { readQuotationSignature, sameAsHead, quotationFieldsForProfile, NO_FILE } = require('./quotation-outbox');
+const { readQuotationSignature, sameAsHead, quotationFieldsForProfile, NO_FILE, isClosedHomecareDeal } = require('./quotation-outbox');
 const { createQuotationStorage, keyFor } = require('./quotation-storage');
 const { privateCharterReadProblem } = require('./private-charter-identity');
 const { commercialProtection } = require('../quotations/commercial-quotation-protection');
@@ -60,10 +60,14 @@ class ConcurrentChangeError extends Error {
   constructor() { super('The quotation changed during processing; nothing was written.'); this.name = 'ConcurrentChangeError'; }
 }
 
-// HMR (mortal) is synchronized exactly like Commercial in everything that matters here: no review step, no Private Charter identity binding and no "replaced under the
+// HMR (mortal) and HHC (homecare) are synchronized exactly like Commercial in everything that matters here: no review step, no Private Charter identity binding and no "replaced under the
 // same file id" hold (so the unpublished-version rules are the plain ones), the accepted-quotation / invoice protection applies, and the downloaded file's checksum is
 // named in the audit trail. Private Charter is the only service that is not "direct".
-const isDirectQuotationKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey);
+const isDirectQuotationKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey);
+
+// Services with a Bitrix24 pipeline of their own run in a lane of their own, on a FIXED profile. Every other service is in the 'default' lane.
+const FIXED_LANE_PROFILES = Object.freeze({ hmr: HMR_PROFILE, hhc: HOMECARE_PROFILE });
+const laneOf = (serviceKey) => (isMortalDealKey(serviceKey) ? 'hmr' : isHomecareDealKey(serviceKey) ? 'hhc' : 'default');
 
 const makeWorkerId = () => `${os.hostname()}:${process.pid}:${crypto.randomBytes(4).toString('hex')}`.slice(0, 64);
 
@@ -263,13 +267,14 @@ async function asksContentCheck(ctx, claim) {
 }
 
 // ---- one event ------------------------------------------------------------------------------------------------------------
-// `lane` is how the event was found: 'default' (Private Charter and Commercial: the profile named by BITRIX_DEAL_PROFILE, no default) or 'hmr' (found by the HMR finder:
-// HMR's FIXED profile, never BITRIX_DEAL_PROFILE). A lane only ever processes its own services: an HMR Case in the default lane, or another service's in the HMR lane,
-// is refused before any Bitrix24 call.
+// `lane` is how the event was found: 'default' (Private Charter and Commercial: the profile named by BITRIX_DEAL_PROFILE, no default), 'hmr' or 'hhc' (found by that
+// service's own finder: its FIXED profile, never BITRIX_DEAL_PROFILE). A lane only ever processes its own services: an HMR or HHC Case in the default lane, or another
+// service's in their lanes, is refused before any Bitrix24 call.
 async function processQuotationEvent(ctx, claim, lane = 'default') {
   const mortalLane = lane === 'hmr';
+  const fixedLane = Object.prototype.hasOwnProperty.call(FIXED_LANE_PROFILES, lane);
   // The profile decides the pipeline's quotation fields, category, reference field and closed stages.
-  const profile = mortalLane ? HMR_PROFILE : resolveProfile(ctx.env);
+  const profile = fixedLane ? FIXED_LANE_PROFILES[lane] : resolveProfile(ctx.env);
   if (!profile) {
     ctx.log.error(`[quotation-sync] event ${claim.id}: not processed (profile_not_configured).`);
     return { outcome: 'profile_not_configured' };
@@ -277,7 +282,7 @@ async function processQuotationEvent(ctx, claim, lane = 'default') {
   const link = await ctx.prisma.bitrixDealLink.findUnique({ where: { caseId: claim.caseId }, include: { case: { include: { serviceRequest: true } } } });
   if (!link || !link.bitrixDealId || link.bitrixDealId !== claim.dealId) return failDefinitively(ctx, claim, 'deal_not_linked');
   const linkedKey = link.case && link.case.serviceRequest && link.case.serviceRequest.serviceKey;
-  if (isMortalDealKey(linkedKey) !== mortalLane) {
+  if (laneOf(linkedKey) !== lane) {
     ctx.log.error(`[quotation-sync] event ${claim.id}: not processed (service_lane_mismatch).`);
     return { outcome: 'service_lane_mismatch' };
   }
@@ -294,8 +299,8 @@ async function processQuotationEvent(ctx, claim, lane = 'default') {
   const caseRecord = link.case;
   const request = caseRecord && caseRecord.serviceRequest;
   const commercial = isCommercialDealKey(request && request.serviceKey);
-  const direct = commercial || mortalLane; // Commercial or HMR: no Private Charter identity binding, no review hold
-  // A Commercial or HMR event waits untouched while its switch is off, or (outside explicit production) for a record without the E2E-TEST marker.
+  const direct = commercial || fixedLane; // Commercial, HMR or HHC: no Private Charter identity binding, no review hold
+  // A Commercial, HMR or HHC event waits untouched while its switch is off, or (outside explicit production) for a record without the E2E-TEST marker.
   if (direct) {
     const blocked = !serviceCapabilityStatus(request.serviceKey, 'quotation', ctx.env).allowed ? 'quotation_switched_off' : (mortalLane ? hmrTestMarkerProblem(caseRecord, request, ctx.env) : testMarkerProblem(request.patientName, ctx.env));
     if (blocked) {
@@ -304,7 +309,7 @@ async function processQuotationEvent(ctx, claim, lane = 'default') {
     }
   }
   if (quotationCaseProblem(caseRecord && { ...caseRecord, bitrixDealLink: link }, request, ctx.env)) return failDefinitively(ctx, claim, 'case_not_eligible', caseRecord);
-  // A Commercial or HMR read names its service, so the API client checks that service's switches and no Private Charter one.
+  // A Commercial, HMR or HHC read names its service, so the API client checks that service's switches and no Private Charter one.
   const access = { env: ctx.env, ...(direct && { serviceKey: request.serviceKey, capability: 'quotation' }) };
   if (CLOSED_CASE_STATUSES.has(caseRecord.status)) return complete(ctx, claim, 'case_closed', 'case_closed');
 
@@ -312,7 +317,7 @@ async function processQuotationEvent(ctx, claim, lane = 'default') {
   if (read.status === 'not_found') return failDefinitively(ctx, claim, 'deal_not_found', caseRecord);
   if (read.status !== 'ok') return retryLater(ctx, claim, 'bitrix_read_failed', caseRecord);
   const deal = read.deal;
-  // Commercial also needs the travel type's own Required Service (Stretcher 2848, Wheelchair 2850); HMR needs its own (the configured, verified option).
+  // Commercial also needs the travel type's own Required Service (Stretcher 2848, Wheelchair 2850); HMR needs its own (the configured, verified option), HHC 2858.
   const dealIssue = dealProblem(profile, deal, claim.dealId, caseRecord.referenceNumber) || (direct ? serviceValueProblem(request.serviceKey, deal, ctx.env) : null);
   if (dealIssue) return failDefinitively(ctx, claim, dealIssue, caseRecord);
   // Private Charter: no file is read, downloaded or stored from a Deal whose identity is not verified (private-charter-identity.js).
@@ -321,7 +326,7 @@ async function processQuotationEvent(ctx, claim, lane = 'default') {
     if (identity === 'run_secret_missing') return retryLater(ctx, claim, identity, caseRecord);
     if (identity) return failDefinitively(ctx, claim, `identity_${identity}`, caseRecord);
   }
-  if (isClosedStage(profile, deal.STAGE_ID)) return complete(ctx, claim, 'deal_closed', 'deal_closed');
+  if (isClosedStage(profile, deal.STAGE_ID) || isClosedHomecareDeal(profile, deal)) return complete(ctx, claim, 'deal_closed', 'deal_closed');
 
   const signature = readQuotationSignature(deal, quotationFields);
   if (signature.fileId === 'invalid') return retryLater(ctx, claim, 'file_field_unreadable', caseRecord);
@@ -336,8 +341,8 @@ async function processQuotationEvent(ctx, claim, lane = 'default') {
   if (sameAsHead(signature, head) && (direct || !(await asksContentCheck(ctx, claim)))) return complete(ctx, claim, 'unchanged', 'unchanged');
 
   // Only now the file itself: the one extra read that carries the download link, then the download.
-  // HMR: this read is separate from the identity read above, so it also asserts the Deal's own category (Category 16) in its answer; a missing category is a refusal.
-  const fileRead = await ctx.api.getDealFileField(claim.dealId, quotationFields.FILE, mortalLane ? { ...access, expectedCategoryId: profile.categoryId } : access);
+  // HMR and HHC: this read is separate from the identity read above, so it also asserts the Deal's own category (16 or 22) in its answer; a missing category is a refusal.
+  const fileRead = await ctx.api.getDealFileField(claim.dealId, quotationFields.FILE, fixedLane ? { ...access, expectedCategoryId: profile.categoryId } : access);
   if (fileRead.status === 'not_found') return failDefinitively(ctx, claim, 'deal_not_found', caseRecord);
   if (fileRead.status !== 'ok') return retryLater(ctx, claim, 'bitrix_file_read_failed', caseRecord);
   if (!fileRead.file || fileRead.file.id !== signature.fileId) return retryLater(ctx, claim, 'file_changed_during_read', caseRecord);
@@ -400,11 +405,13 @@ async function runQuotationSync(overrides = {}) {
   const results = [];
   // Each service has its own batch, so one service's backlog never takes another's place.
   const ids = [];
-  const hmrIds = new Set(); // found by the HMR finder: processed in the HMR lane only
+  const fixedLaneIds = new Map(); // event id -> lane, for events found by the HMR or HHC finder: processed in that lane only
   for (const serviceKey of services) {
-    if (serviceKey === MORTAL_SERVICE_KEY) {
-      const found = await ctx.store.findHmrCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env), ctx.env);
-      for (const id of found) hmrIds.add(id);
+    if (serviceKey === MORTAL_SERVICE_KEY || serviceKey === HOMECARE_SERVICE_KEY) {
+      const found = serviceKey === MORTAL_SERVICE_KEY
+        ? await ctx.store.findHmrCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env), ctx.env)
+        : await ctx.store.findHomecareCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env));
+      for (const id of found) fixedLaneIds.set(id, laneOf(serviceKey));
       ids.push(...found);
       continue;
     }
@@ -417,7 +424,7 @@ async function runQuotationSync(overrides = {}) {
     if (!claim) continue;
     claimed += 1;
     try {
-      results.push({ eventId: id, ...(await processQuotationEvent(ctx, claim, hmrIds.has(id) ? 'hmr' : 'default')) });
+      results.push({ eventId: id, ...(await processQuotationEvent(ctx, claim, fixedLaneIds.get(id) || 'default')) });
     } catch (err) {
       // Rolled back or unknown: nothing partial exists. The lease expires and recovery retries the event.
       ctx.log.error(`[quotation-sync] event ${claim.id}: ${err && err.name ? err.name : 'error'}; left for lease recovery.`);

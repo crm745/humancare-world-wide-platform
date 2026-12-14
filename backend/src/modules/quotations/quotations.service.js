@@ -18,17 +18,18 @@
 //   * a repeated confirm / publish / withdraw is a no-op that returns the current state (no second audit row, no second notification);
 //   * every action writes an append-only audit row in the same transaction; reading the PDF writes one too;
 //   * no invoice and no payment is created here (an invoice is created only when the patient ACCEPTS), nothing is written to Bitrix (the one read is the
-//     live Deal check before a person publishes a quotation, quotation-deal-check.js), and the database
+//     live Deal check before a person publishes a quotation, and for HHC before a new version, quotation-deal-check.js), and the database
 //     CHECKs of case_quotations (clean scan before confirmation, money pair, slots, decision, supersession) are a second line of defence.
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { quotationCaseProblem } = require('./quotation-eligibility');
-const { checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow } = require('./quotation-deal-check');
+const { checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow, checkHomecareDealOpen } = require('./quotation-deal-check');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { commercialProtection, PROTECTIONS } = require('./commercial-quotation-protection');
 const { privateCharterProtection, PROTECTIONS: PRIVATE_CHARTER_PROTECTIONS } = require('./private-charter-quotation-protection');
 const { QUOTATION_SYNC_EVENT } = require('../bitrix/quotation-outbox');
+const { PROFILE_HHC, HOMECARE_PROFILE } = require('../bitrix/bitrix-profiles');
 const { isUnderDealReview, isReviewStatus } = require('../../common/constants/deal-review.constants');
 const { createQuotationStorage, sha256Of } = require('../bitrix/quotation-storage');
 const { WORKING_STATUSES } = require('../bitrix/quotation-versioning');
@@ -107,7 +108,7 @@ async function loadCase(db, idOrReference) {
 const {
   isCommercialDealKey,
   isMortalDealKey,
-  HOMECARE_SERVICE_KEY,
+  isHomecareDealKey,
 } = require('../bitrix/bitrix-config');
 
 // ---- what an Admin sees ----------------------------------------------------------------------------------------------------------------
@@ -264,8 +265,10 @@ const isCommercialCase = (caseRecord) => isCommercialDealKey(caseRecord.serviceR
 const isPrivateCharterCase = (caseRecord) => Boolean(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey === PRIVATE_CHARTER_KEY);
 // HMR (mortal) takes Commercial's protection exactly: an accepted quotation, or any invoice, closes the Case to publication and to new versions.
 const isMortalCase = (caseRecord) => isMortalDealKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey);
+// HHC (homecare) takes the same protection (its synchronization already does), the same live Deal check before a person publishes, and the same review re-read.
+const isHomecareCase = (caseRecord) => isHomecareDealKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey);
 const protectionOf = async (db, caseRecord) => {
-  if (isCommercialCase(caseRecord) || isMortalCase(caseRecord)) return commercialProtection(db, caseRecord.id);
+  if (isCommercialCase(caseRecord) || isMortalCase(caseRecord) || isHomecareCase(caseRecord)) return commercialProtection(db, caseRecord.id);
   return isPrivateCharterCase(caseRecord) ? privateCharterProtection(db, caseRecord.id) : null;
 };
 // Refuses a publication or a new version of a protected Case, whoever asks.
@@ -284,7 +287,7 @@ function commercialFacts(q, caseRecord, evidence) {
 // A Commercial or Private Charter publication (by a person or automatic), and an automatic confirmation, re-reads the review state under the Case lock (a
 // locking read: a review may have just opened). Private Charter: a link that has meanwhile disappeared or been left in "error" is refused too.
 async function assertNotUnderReview(tx, caseRecord) {
-  if (!isCommercialCase(caseRecord) && !isPrivateCharterCase(caseRecord) && !isMortalCase(caseRecord)) return;
+  if (!isCommercialCase(caseRecord) && !isPrivateCharterCase(caseRecord) && !isMortalCase(caseRecord) && !isHomecareCase(caseRecord)) return;
   const [link] = (await tx.$queryRaw`SELECT sync_status AS syncStatus FROM bitrix_deal_links WHERE case_id = ${caseRecord.id} FOR UPDATE`) || [];
   if (isUnderDealReview(caseRecord) || isReviewStatus(link && link.syncStatus)) throw conflict('case_under_review', DEAL_REFUSALS.case_under_review);
   if (isPrivateCharterCase(caseRecord) && (!link || link.syncStatus === 'error')) throw conflict('deal_link_unresolved', DEAL_REFUSALS.deal_link_unresolved);
@@ -309,7 +312,7 @@ const DEAL_REFUSALS = {
   deal_identity_mismatch: 'The Bitrix24 Deal is not verified as this patient\'s Deal, so the quotation was not published.',
   deal_link_unresolved: 'The link between this Case and its Bitrix24 Deal is unresolved, so the quotation was not published. It must be checked first.',
 };
-const needsLiveCheck = (caseRecord) => isCommercialCase(caseRecord) || isPrivateCharterCase(caseRecord) || isMortalCase(caseRecord);
+const needsLiveCheck = (caseRecord) => isCommercialCase(caseRecord) || isPrivateCharterCase(caseRecord) || isMortalCase(caseRecord) || isHomecareCase(caseRecord);
 async function liveDealCheck(ctx, quotationId, revision) {
   const q = await ctx.prisma.caseQuotation.findUnique({ where: { id: quotationId } });
   if (!q || q.status !== 'confirmed' || q.revision !== revision) return null;
@@ -322,7 +325,7 @@ async function liveDealCheck(ctx, quotationId, revision) {
   const serviceKey = caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey;
   const result = isMortalCase(caseRecord)
     ? await checkHmrDealNow(ctx, q, caseRecord)
-    : serviceKey === HOMECARE_SERVICE_KEY
+    : isHomecareCase(caseRecord)
       ? await checkHomecareDealNow(ctx, q, caseRecord)
       : commercial
         ? await checkCommercialDealNow(ctx, q, caseRecord)
@@ -383,7 +386,7 @@ async function publishQuotation({ quotationId, adminId, adminRole, revision, val
     const live = await tx.caseQuotation.findFirst({ where: { caseId: caseRecord.id, liveSlot: 1 } });
     if (live && live.id !== q.id) {
       // What the transaction itself sees (assertNotProtected above; an acceptance committed meanwhile also fails the compare-and-set below).
-      if (live.status === 'accepted') throw conflict('accepted_quotation_immutable', (isCommercialCase(caseRecord) || isMortalCase(caseRecord) ? PROTECTIONS : PRIVATE_CHARTER_PROTECTIONS).accepted_quotation_immutable);
+      if (live.status === 'accepted') throw conflict('accepted_quotation_immutable', (isCommercialCase(caseRecord) || isMortalCase(caseRecord) || isHomecareCase(caseRecord) ? PROTECTIONS : PRIVATE_CHARTER_PROTECTIONS).accepted_quotation_immutable);
       await casUpdate(tx, live, { status: 'superseded', supersededAt: ctx.now(), supersededById: q.id, liveSlot: null });
       await appendAuditLog(tx, audit(ctx, 'quotation.superseded', live, caseRecord, admin, {
         reasonCode: 'newer_version_published', before: { status: live.status }, after: { status: 'superseded', supersededById: q.id },
@@ -445,6 +448,18 @@ async function createNewVersion({ quotationId, adminId, adminRole, revision }, d
   if (!source) throw httpError(404, 'Quotation not found', 'quotation_not_found');
   if (!NEW_VERSION_SOURCES.has(source.status)) throw conflict('quotation_not_versionable', `A new version can be made from an accepted, rejected, withdrawn or superseded quotation (this one is ${source.status}).`);
   if (source.scanStatus !== 'clean') throw conflict('scan_not_clean', SCAN_MESSAGES[source.scanStatus] || 'The malware scan is not clean.');
+
+  // Fail closed, before anything is copied: the owning Case must load and be eligible (loadCase refuses a missing Case or service request, and for HHC any
+  // inconsistency between the Case, the request and the Deal link). A Case linked to an HHC Deal whose request is not HHC is refused too.
+  // Then, HHC: no new draft for a Deal that is closed (won or lost) or cannot be verified right now.
+  const owner = await loadCase(ctx.prisma, source.caseId);
+  const link = owner.bitrixDealLink;
+  const hhcLink = Boolean(link && (link.profile === PROFILE_HHC || String(link.categoryId) === String(HOMECARE_PROFILE.categoryId)));
+  if (hhcLink && !isHomecareCase(owner)) throw conflict('deal_identity_mismatch', 'The Case and its Home Healthcare Deal do not match, so no new quotation draft was created.');
+  if (isHomecareCase(owner)) {
+    const { problem } = await checkHomecareDealOpen(ctx, source, owner);
+    if (problem) throw conflict(problem, problem === 'deal_closed' ? 'The Bitrix24 Deal is closed (won or lost), so no new quotation draft can be created.' : 'The Bitrix24 Deal could not be verified, so no new quotation draft was created.');
+  }
 
   const storage = storageOf(ctx);
   let bytes;

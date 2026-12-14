@@ -238,7 +238,7 @@ const HOMECARE_PROFILE = Object.freeze({
   documentsField: 'UF_CRM_1795447841',
   documentsMultiple: true,
   referenceField: 'TITLE', // correlation key only; the Bitrix-generated Case Reference field is never written
-  closedStageIds: Object.freeze([]),
+  closedStageIds: Object.freeze(['C22:WON', 'C22:LOSE', 'C22:APOLOGY']), // Bitrix24's standard closing stage ids; quotation-outbox.js also reads the Deal's own CLOSED flag
   quotationFields: HOMECARE_QUOTATION_FIELD,
   quotationFileMultiple: false,
   stageIds: Object.freeze(Object.keys(HOMECARE_STAGES)),
