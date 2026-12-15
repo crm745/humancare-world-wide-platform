@@ -39,12 +39,12 @@ function singleOption(table, value, code, label) {
   return table[value];
 }
 
-function criticalLevelOptions(careLevel, travelType) {
+function careLevelOptions(careLevel, travelType) {
   if (careLevel == null || careLevel === '') return undefined;
   const problem = groundCareLevelProblem(careLevel, travelType);
   if (problem) throw new DealMappingError('care_level_invalid', problem);
-  const ids = careLevel.split(',').map((k) => k.trim()).filter(Boolean).map((k) => GA_OPTIONS.CRITICAL_LEVEL[k]);
-  if (!ids.every(Number.isInteger)) throw new DealMappingError('care_level_invalid', 'Critical level has no verified Bitrix option.');
+  const ids = careLevel.split(',').map((k) => k.trim()).filter(Boolean).map((k) => GA_OPTIONS.CARE_LEVEL[k]);
+  if (!ids.every(Number.isInteger)) throw new DealMappingError('care_level_invalid', 'Care level has no verified Bitrix option.');
   return ids.length ? ids : undefined;
 }
 
@@ -80,7 +80,7 @@ function buildGroundDealFields(caseRecord, request) {
     [GA_FIELD.PATIENT_AGE]: ageValue(request.patientAge),
     [GA_FIELD.GENDER]: singleOption(GA_OPTIONS.GENDER, genderKey, 'gender', 'Gender'),
     [GA_FIELD.TRAVEL_TYPE]: travelTypeId,
-    [GA_FIELD.CRITICAL_LEVEL]: criticalLevelOptions(request.careLevel, request.travelType),
+    [GA_FIELD.CARE_LEVEL]: careLevelOptions(request.careLevel, request.travelType),
     [GA_FIELD.ORIGIN_CITY]: cleanText(request.origin),
     [GA_FIELD.DESTINATION_CITY]: cleanText(request.destination),
     [GA_FIELD.COUNTRY]: cleanText(request.country),

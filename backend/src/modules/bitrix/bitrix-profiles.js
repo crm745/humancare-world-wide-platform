@@ -278,6 +278,7 @@ const GA_FIELD = Object.freeze({
   PATIENT_AGE: ACTUAL_FIELD.PATIENT_AGE,
   GENDER: ACTUAL_FIELD.GENDER,
   TRAVEL_TYPE: ACTUAL_FIELD.TRAVEL_TYPE, // UF_CRM_1795170598
+  CARE_LEVEL: FIELD.CARE_LEVEL, // UF_CRM_1794548015097 (multiple)
   CRITICAL_LEVEL: ACTUAL_FIELD.CRITICAL_LEVEL, // UF_CRM_1795171046 (multiple)
   ORIGIN_CITY: ACTUAL_FIELD.ORIGIN_CITY,
   DESTINATION_CITY: ACTUAL_FIELD.DESTINATION_CITY,
@@ -293,6 +294,7 @@ const GA_FIELD = Object.freeze({
 const GA_OPTIONS = Object.freeze({
   GENDER: ACTUAL_OPTIONS.GENDER,
   TRAVEL_TYPE: Object.freeze({ acls: 7334, bsls: 7336 }),
+  CARE_LEVEL: Object.freeze({ ga_home: 7344, ga_ward: 7346, ga_tracheostomy: 7340, ga_ventilator: 7338 }),
   CRITICAL_LEVEL: Object.freeze({ ga_home: 7330, ga_ward: 7332, ga_tracheostomy: 6052, ga_ventilator: 6050 }),
   OXYGEN_REQUIRED: ACTUAL_OPTIONS.OXYGEN_REQUIRED,
   URGENCY: HMR_OPTIONS.TREATMENT_URGENCY,
@@ -413,7 +415,7 @@ const SHARED_ACTUAL_HHC = Object.freeze([
 // The ONLY id HHC may share with the test pipeline's fields (bitrix-deal.js), bound to its role.
 const SHARED_TEST_HHC = Object.freeze([Object.freeze({ role: 'care_level', id: FIELD.CARE_LEVEL })]);
 
-// GA (Category 18) intentionally shares these exact fields with actual (in their exact roles) and quotation_amount with test.
+// GA (Category 18) intentionally shares these exact fields with actual (in their exact roles) and care_level + quotation_amount with test.
 const SHARED_ACTUAL_GA = Object.freeze([
   Object.freeze({ role: 'case_reference', id: ACTUAL_FIELD.CASE_REFERENCE }),
   Object.freeze({ role: 'travel_type', id: ACTUAL_FIELD.TRAVEL_TYPE }),
@@ -429,7 +431,10 @@ const SHARED_ACTUAL_GA = Object.freeze([
   Object.freeze({ role: 'medical_history', id: ACTUAL_FIELD.MEDICAL_HISTORY }),
   Object.freeze({ role: 'oxygen_required', id: ACTUAL_FIELD.OXYGEN_REQUIRED }),
 ]);
-const SHARED_TEST_GA = Object.freeze([Object.freeze({ role: 'quotation_amount', id: QUOTATION_FIELD.AMOUNT })]);
+const SHARED_TEST_GA = Object.freeze([
+  Object.freeze({ role: 'care_level', id: FIELD.CARE_LEVEL }),
+  Object.freeze({ role: 'quotation_amount', id: QUOTATION_FIELD.AMOUNT }),
+]);
 
 // [{ id, role }] for every id a profile uses. `named` are the roles that may be shared; everything else carries the role 'own'.
 const quotationRolesOf = (fields) => (fields ? [['quotation_file', fields.FILE], ['quotation_amount', fields.AMOUNT], ['quotation_currency', fields.CURRENCY]] : []);
@@ -487,14 +492,14 @@ function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = 
     if (!sharedHhc.some((entry) => entry.id === id && entry.role === role)) hhcShared.push(id);
   }
   if (hhcShared.length) problems.push(`The HHC profile shares ids: ${[...new Set(hhcShared)].join(', ')}`);
-  // GA (Category 18): may share only its explicitly allow-listed ACTUAL_FIELD roles and QUOTATION_FIELD.AMOUNT (with test).
+  // GA (Category 18): may share only its explicitly allow-listed ACTUAL_FIELD roles and care_level / quotation_amount (with test).
   const gaAllowedActual = new Set(SHARED_ACTUAL_GA.map((e) => e.id));
   const gaAllowedTest = new Set(SHARED_TEST_GA.map((e) => e.id));
-  for (const { role, id } of [
+  for (const [role, id] of [
     ['own', String(GA_PROFILE.categoryId)], ['own', GA_PROFILE.newStageId], ['documents_field', GA_PROFILE.documentsField],
-    ...GA_PROFILE.stageIds.map((id) => ['own', id]), ['case_reference', GA_PROFILE.referenceField],
+    ...GA_PROFILE.stageIds.map((stageId) => ['own', stageId]), ['case_reference', GA_PROFILE.referenceField],
     ...quotationRolesOf(GA_PROFILE.quotationFields), ['travel_type', GA_FIELD.TRAVEL_TYPE], ['critical_level', GA_FIELD.CRITICAL_LEVEL],
-    ['oxygen_flow_lpm', GA_FIELD.OXYGEN_FLOW_LPM], ['urgency', GA_FIELD.URGENCY],
+    ['care_level', GA_FIELD.CARE_LEVEL], ['oxygen_flow_lpm', GA_FIELD.OXYGEN_FLOW_LPM], ['urgency', GA_FIELD.URGENCY],
   ]) {
     if (testIds.has(id) && !gaAllowedTest.has(id)) problems.push(`The GA profile shares test id: ${id}`);
     if ((actualSet.has(id) || actualIds.includes(id)) && !gaAllowedActual.has(id)) problems.push(`The GA profile shares actual id: ${id}`);
