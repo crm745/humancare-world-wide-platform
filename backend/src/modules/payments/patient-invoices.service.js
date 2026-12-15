@@ -47,7 +47,7 @@ function invoiceView(invoice, payments, { now = new Date(), env = process.env } 
   if (!isPaymentsEnabled(env) || credentialProblem(env)) payableReason = 'payments_disabled';
   else if (invoice.status !== 'issued') payableReason = 'invoice_not_payable';
   else if (balance === 0n) payableReason = 'fully_paid';
-  else payableReason = orders.eligibilityProblem(invoice, now); // null when payable
+  else payableReason = orders.eligibilityProblem(invoice, now, env); // null when payable
 
   return {
     id: invoice.id,

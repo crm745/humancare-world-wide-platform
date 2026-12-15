@@ -61,7 +61,7 @@ async function createCheckoutSession({ userId, invoiceId, db = prisma, env = pro
   const invoice = await store.loadInvoice(db, id);
   if (!orders.ownedBy(invoice, userId) || invoice.status === 'draft') throw orders.fail('invoice_not_found');
   if (!isPaymentsEnabled(env) || credentialProblem(env)) throw orders.fail('payments_disabled');
-  const problem = orders.eligibilityProblem(invoice, now());
+  const problem = orders.eligibilityProblem(invoice, now(), env);
   if (problem) throw orders.fail(problem);
 
   const payments = await store.listPayments(db, id);
@@ -99,7 +99,7 @@ async function openCheckout({ token, db = prisma, env = process.env, now = () =>
   // The invoice must still belong to THIS patient and still be payable, and the payment must still be the open Razorpay payment OF THIS INVOICE.
   const invoice = await store.loadInvoice(db, invoiceId);
   const payment = await store.loadPayment(db, paymentId);
-  if (!orders.ownedBy(invoice, userId) || invoice.status === 'draft' || orders.eligibilityProblem(invoice, now())) return { outcome: 'unavailable', invoiceId };
+  if (!orders.ownedBy(invoice, userId) || invoice.status === 'draft' || orders.eligibilityProblem(invoice, now(), env)) return { outcome: 'unavailable', invoiceId };
   if (!payment || payment.invoiceId !== invoiceId || payment.kind !== 'payment' || payment.status !== 'pending' || !payment.razorpayOrderId) return { outcome: 'unavailable', invoiceId };
   const amount = toMinorUnits(toThousandths(payment.amount), payment.currency);
   if (amount === null) return { outcome: 'unavailable', invoiceId };
