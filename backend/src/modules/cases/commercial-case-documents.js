@@ -10,16 +10,30 @@
 const { prisma } = require('../../db/prisma');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { keyFromStoredReference } = require('../../storage/keys');
-const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey } = require('../bitrix/bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey } = require('../bitrix/bitrix-config');
 const { SUPPORTING_DOCUMENT_TYPE } = require('../bitrix/deal-document-safeguards');
 const { isScanClean } = require('../documents/document-scan');
 const { findWorkflowSource, readVerifiedFile, httpError } = require('../request-review/request-review.files');
 
 const ID = /^[1-9]\d{0,9}$/;
-const REQUEST_SELECT = { serviceKey: true, equipOxygen: true, equipOxygenLpm: true };
+const REQUEST_SELECT = {
+  serviceKey: true,
+  equipOxygen: true,
+  equipOxygenLpm: true,
+  travelType: true,
+  careLevel: true,
+  preferredDate: true,
+  description: true,
+};
 
-// Commercial Stretcher / Wheelchair and Human Mortal Remains ("mortal"): the Case holds the patient's uploads and no request review applies.
-const isEligible = (caseRecord, request) => !!caseRecord && caseRecord.corporateId == null && !!request && (isCommercialDealKey(request.serviceKey) || isMortalDealKey(request.serviceKey));
+// Commercial Stretcher / Wheelchair, Human Mortal Remains ("mortal"), and Ground Ambulance ("ground"):
+// the Case holds the patient's uploads and no request review applies.
+const isEligible = (caseRecord, request) => (
+  !!caseRecord
+  && caseRecord.corporateId == null
+  && !!request
+  && (isCommercialDealKey(request.serviceKey) || isMortalDealKey(request.serviceKey) || isGroundDealKey(request.serviceKey))
+);
 
 // Why this stored row may not be opened here, or null. The same rules decide the `downloadable` flag and the download itself.
 async function documentProblem(document) {
@@ -57,6 +71,35 @@ async function adminCaseView(caseRecord) {
       documents: (caseRecord.documents || []).map((d) => ({
         id: d.id, caseId: d.caseId, type: d.type, name: d.name, fileSizeBytes: d.fileSizeBytes, uploadedAt: d.uploadedAt,
         downloadable: downloadable.has(d.id), shareable: downloadable.has(d.id) && d.type === SUPPORTING_DOCUMENT_TYPE,
+      })),
+    };
+  }
+  if (isGroundDealKey(request.serviceKey)) {
+    const dealLink = await prisma.bitrixDealLink.findUnique({
+      where: { caseId: caseRecord.id },
+      select: { bitrixDealId: true, categoryId: true, stageId: true, syncStatus: true, lastError: true, lastSyncedAt: true },
+    });
+    return {
+      ...caseRecord,
+      groundSource: {
+        serviceKey: request.serviceKey,
+        requestId: caseRecord.serviceRequest.id,
+        travelType: request.travelType ?? null,
+        careLevel: request.careLevel ?? null,
+        equipOxygen: request.equipOxygen ?? null,
+        equipOxygenLpm: request.equipOxygenLpm ?? null,
+        preferredDate: request.preferredDate ?? null,
+        description: request.description ?? null,
+        bitrixDealLink: dealLink || null,
+      },
+      documents: (caseRecord.documents || []).map((d) => ({
+        id: d.id,
+        caseId: d.caseId,
+        type: d.type,
+        name: d.name,
+        fileSizeBytes: d.fileSizeBytes,
+        uploadedAt: d.uploadedAt,
+        downloadable: downloadable.has(d.id),
       })),
     };
   }

@@ -7,6 +7,10 @@ const CARE_LEVEL_LABEL = {
   care_stable: 'Stable / Monitored',
   care_ambulatory: 'Ambulatory',
   care_na: 'Not Applicable',
+  ga_home: 'Home',
+  ga_ward: 'Ward',
+  ga_tracheostomy: 'Tracheostomy',
+  ga_ventilator: 'Ventilator',
 };
 const MOBILITY_LABEL = { bedridden: 'Bedridden', wheelchair: 'Wheelchair', walking: 'Walking' };
 
@@ -30,7 +34,12 @@ export function mobilityLabel(value) {
     .join(', ');
 }
 
-const TRAVEL_TYPE_LABEL = { patient_transfer: 'Patient Transfer', organ_transfer: 'Organ Transfer' };
+const TRAVEL_TYPE_LABEL = {
+  patient_transfer: 'Patient Transfer',
+  organ_transfer: 'Organ Transfer',
+  acls: 'ACLS',
+  bsls: 'BSLS',
+};
 const CRITICAL_LEVEL_LABEL = { icu: 'ICU', ventilated: 'Ventilated', tracheostomy: 'Tracheostomy', ecmo: 'ECMO' };
 
 /** Private Charter: "patient_transfer" -> "Patient Transfer". Anything else is shown as stored. */

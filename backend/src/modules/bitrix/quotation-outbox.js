@@ -45,21 +45,33 @@ const FILE_ID = /^[1-9]\d{0,17}$/;
 function quotationFieldsForProfile(profile) {
   const fields = quotationFieldsOf(profile && profile.quotationFields);
   if (!fields) return null;
+  if (profile.name === 'ga') return profile.quotationFileMultiple === true ? fields : null;
   if (profile.name !== 'test' && profile.quotationFileMultiple !== false) return null;
   if (profile.name === 'test' && profile.quotationFileMultiple !== undefined && profile.quotationFileMultiple !== false) return null;
   return fields;
 }
 
+function fileIdOf(entry) {
+  if (entry && typeof entry === 'object' && !Array.isArray(entry) && FILE_ID.test(String(entry.id))) return String(entry.id);
+  if ((typeof entry === 'string' || typeof entry === 'number') && FILE_ID.test(String(entry))) return String(entry);
+  return 'invalid';
+}
+
 /** { fileId: '65834' | 'none' | 'invalid', amountRaw, currencyRaw } from a Deal as crm.deal.get returns it. A single-file field is ONE object
- *  ({ id, ... }) or empty; a list with any file in it (what a multiple field returns) is 'invalid', never read as one file. */
-function readQuotationSignature(deal, fields = QUOTATION_FIELD) {
+ *  ({ id, ... }) or empty; a list is accepted only when `profile.quotationFileMultiple === true` (e.g. GA Category 18). */
+function readQuotationSignature(deal, fields = QUOTATION_FIELD, profile = null) {
   const value = deal ? deal[fields.FILE] : undefined;
   let fileId;
   if (value === undefined || value === null || value === false || value === '' || (Array.isArray(value) && value.length === 0)) fileId = NO_FILE;
-  else if (typeof value === 'object' && !Array.isArray(value) && FILE_ID.test(String(value.id))) fileId = String(value.id);
-  else if ((typeof value === 'string' || typeof value === 'number') && FILE_ID.test(String(value))) fileId = String(value);
-  else fileId = 'invalid';
-  return { fileId, amountRaw: rawText(deal && deal[fields.AMOUNT], 64), currencyRaw: rawText(deal && deal[fields.CURRENCY], 32) };
+  else if (Array.isArray(value)) fileId = profile && profile.quotationFileMultiple === true ? fileIdOf(value[value.length - 1]) : 'invalid';
+  else fileId = fileIdOf(value);
+
+  const rawCurrency = rawText(deal && deal[fields.CURRENCY], 32);
+  const currencyMap = profile && profile.quotationCurrencyOptions;
+  const currencyRaw = rawCurrency && currencyMap && Object.prototype.hasOwnProperty.call(currencyMap, rawCurrency)
+    ? currencyMap[rawCurrency]
+    : rawCurrency;
+  return { fileId, amountRaw: rawText(deal && deal[fields.AMOUNT], 64), currencyRaw };
 }
 
 // Does the head version already record exactly this observation?
@@ -87,7 +99,7 @@ async function detectAndEnqueueQuotationSync(db, caseRecord, deal, profile = nul
   if (!fields) return { queued: false, reason: 'quotation_not_configured' };
   const closed = profile ? new Set(profile.closedStageIds) : CLOSED_STAGES;
   if (closed.has(deal && deal.STAGE_ID) || isClosedHomecareDeal(profile, deal)) return { queued: false, reason: 'deal_closed' };
-  const signature = readQuotationSignature(deal, fields);
+  const signature = readQuotationSignature(deal, fields, profile);
   if (signature.fileId === 'invalid') return { queued: false, reason: 'file_unreadable' };
   const head = await db.caseQuotation.findFirst({
     where: { caseId: caseRecord.id }, orderBy: { versionNumber: 'desc' },

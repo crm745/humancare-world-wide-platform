@@ -12,12 +12,13 @@
 //
 // `caseRecord` for a Commercial service must carry `bitrixDealLink` { profile, categoryId, bitrixDealId }; without it nothing is eligible.
 const { assertDealEligible } = require('../bitrix/deal-outbox');
-const { isCommercialDealKey, isMortalDealKey, isQuotationSyncActive, COMMERCIAL_DEAL_FLAGS, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY } = require('../bitrix/bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, isGroundDealKey, isQuotationSyncActive, COMMERCIAL_DEAL_FLAGS, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY } = require('../bitrix/bitrix-config');
 const { mortalDealEligibilityProblem } = require('../bitrix/hmr-deal');
 const { homecareDealEligibilityProblem } = require('../bitrix/hhc-deal');
+const { groundDealEligibilityProblem } = require('../bitrix/ga-deal');
 const { commercialDealEligibilityProblem } = require('../bitrix/deal-outbox.store');
 const { serviceCapabilityStatus } = require('../bitrix/deal-services');
-const { ACTUAL_PROFILE, PROFILE_ACTUAL, HMR_PROFILE, PROFILE_HMR, HOMECARE_PROFILE, PROFILE_HHC } = require('../bitrix/bitrix-profiles');
+const { ACTUAL_PROFILE, PROFILE_ACTUAL, HMR_PROFILE, PROFILE_HMR, HOMECARE_PROFILE, PROFILE_HHC, GA_PROFILE, PROFILE_GA } = require('../bitrix/bitrix-profiles');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 
 // HMR: is quotation processing switched on now? (its own switch plus the HMR Deal prerequisites, deal-services.js)
@@ -25,6 +26,20 @@ const mortalQuotationOn = (env = process.env) => serviceCapabilityStatus(MORTAL_
 
 // HHC quotation processing is controlled by its own capability and HHC Deal prerequisites.
 const homecareQuotationOn = (env = process.env) => serviceCapabilityStatus(HOMECARE_SERVICE_KEY, 'quotation', env).allowed;
+
+const groundQuotationOn = (env = process.env) => serviceCapabilityStatus(GROUND_SERVICE_KEY, 'quotation', env).allowed;
+
+function groundQuotationCaseProblem(caseRecord, request, env) {
+  if (!groundQuotationOn(env)) return 'ga_quotation_off';
+  const problem = groundDealEligibilityProblem(caseRecord, request, { allowClosed: true });
+  if (problem) return problem;
+  if (!Number.isInteger(request.userId) || request.userId < 1) return 'patient_missing';
+  if (!caseRecord.referenceNumber || caseRecord.referenceNumber !== request.referenceNumber) return 'reference_mismatch';
+  const link = caseRecord.bitrixDealLink;
+  if (!link || !link.bitrixDealId) return 'deal_not_linked';
+  if (link.profile !== PROFILE_GA || link.categoryId == null || String(link.categoryId) !== String(GA_PROFILE.categoryId)) return 'deal_not_ga';
+  return null;
+}
 
 function homecareQuotationCaseProblem(caseRecord, request, env) {
   if (!homecareQuotationOn(env)) return 'hhc_quotation_off';
@@ -63,6 +78,7 @@ function mortalQuotationCaseProblem(caseRecord, request, env) {
 function quotationCaseProblem(caseRecord, request, env = process.env) {
   if (request && isMortalDealKey(request.serviceKey)) return mortalQuotationCaseProblem(caseRecord, request, env);
   if (request && request.serviceKey === HOMECARE_SERVICE_KEY) return homecareQuotationCaseProblem(caseRecord, request, env);
+  if (request && isGroundDealKey(request.serviceKey)) return groundQuotationCaseProblem(caseRecord, request, env);
   if (!request || !isCommercialDealKey(request.serviceKey)) {
     try { assertDealEligible(caseRecord, request); } catch { return 'not_eligible'; }
     return null;
@@ -82,6 +98,6 @@ const commercialQuotationKeys = (env = process.env) => Object.keys(COMMERCIAL_DE
 
 // Every service whose quotation processing is switched on now ([] = the sync, scan and publication workers stay idle).
 // HMR comes last and only with its own switch, so the sync, scan and detection of every other service are exactly as before.
-const quotationServiceKeys = (env = process.env) => [...(isQuotationSyncActive(env) ? [PRIVATE_CHARTER_KEY] : []), ...commercialQuotationKeys(env), ...(mortalQuotationOn(env) ? [MORTAL_SERVICE_KEY] : []), ...(homecareQuotationOn(env) ? [HOMECARE_SERVICE_KEY] : [])];
+const quotationServiceKeys = (env = process.env) => [...(isQuotationSyncActive(env) ? [PRIVATE_CHARTER_KEY] : []), ...commercialQuotationKeys(env), ...(mortalQuotationOn(env) ? [MORTAL_SERVICE_KEY] : []), ...(homecareQuotationOn(env) ? [HOMECARE_SERVICE_KEY] : []), ...(groundQuotationOn(env) ? [GROUND_SERVICE_KEY] : [])];
 
-module.exports = { quotationCaseProblem, commercialQuotationKeys, quotationServiceKeys, mortalQuotationOn, homecareQuotationOn };
+module.exports = { quotationCaseProblem, commercialQuotationKeys, quotationServiceKeys, mortalQuotationOn, homecareQuotationOn, groundQuotationOn };

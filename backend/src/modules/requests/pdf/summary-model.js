@@ -13,7 +13,7 @@
 //
 // ONLY what the patient may see: the model reads a fixed list of fields of the request (below). It never reads, so can never print, the Bitrix fields, the owner's id, file paths, storage keys,
 // checksums, scan details, tokens or any other internal column.
-const { mobilityText, URGENCY_LABEL, EQUIPMENT, TRAVEL_TYPE_LABEL, criticalLevelText } = require('../../../common/constants/request.constants');
+const { mobilityText, URGENCY_LABEL, EQUIPMENT, TRAVEL_TYPE_LABEL, GROUND_TRAVEL_TYPE_LABEL, criticalLevelText } = require('../../../common/constants/request.constants');
 const { careLevelText } = require('../../../common/utils/care-level');
 const { SCOPES, MODES, userDetailsOf } = require('../mortal-remains.validation');
 const { HOURS, CARETAKERS, parseHomeDescription, isNewHomeFormat } = require('../home-healthcare.validation');
@@ -152,7 +152,7 @@ function transportLayout(request) {
     patient: rows([mortal ? "Deceased Person's Name:" : 'Patient Name:', request.patientName], ['Age / Gender:', ageGender(request)], ['Contact Number:', request.patientContact],
       ['Country:', countryText(request.country)], ['Relation to the deceased:', request.deceasedRelation], ['Place of death:', request.placeOfDeath], ['Date of death:', day(request.dateOfDeath)]),
     service: rows(['Service:', baseServiceName(request)], ['Transfer scope:', SCOPES[request.transferScope]], ['Transport mode:', MODES[request.transportMode]],
-      ['Travel type:', travel ? travel[1].charAt(0).toUpperCase() + travel[1].slice(1) : TRAVEL_TYPE_LABEL[request.travelType]], [mortal ? 'Preferred transfer date:' : 'Date Of Service:', day(request.preferredDate)],
+      ['Travel type:', travel ? travel[1].charAt(0).toUpperCase() + travel[1].slice(1) : (TRAVEL_TYPE_LABEL[request.travelType] || GROUND_TRAVEL_TYPE_LABEL[request.travelType])], [mortal ? 'Preferred transfer date:' : 'Date Of Service:', day(request.preferredDate)],
       ['Urgency:', URGENCY_LABEL[request.urgency]]),
     details: rows(['From:', request.origin], ['To:', request.destination], [mortal ? 'Details:' : 'Condition & diagnosis:', details],
       ['Critical level:', criticalLevelText(request.criticalLevel)], // Private Charter's revised form: a list of keys (empty for every other service)

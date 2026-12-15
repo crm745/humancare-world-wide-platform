@@ -20,7 +20,7 @@
 // The keys the generic path keeps. Everything the mobile app's generic body sends (apps/mobile/src/app/request/review.js) is here.
 const KEPT_FIELDS = [
   'serviceType', 'serviceKey', 'patientName', 'patientAge', 'patientGender', 'patientLocation', 'patientContact', 'origin', 'destination', 'country', 'preferredDate',
-  'careLevel', 'description', 'mobility', 'equipOxygen', 'equipOxygenLpm', 'equipCardiacMonitor', 'equipVentilator', 'urgency',
+  'careLevel', 'description', 'mobility', 'equipOxygen', 'equipOxygenLpm', 'equipCardiacMonitor', 'equipVentilator', 'urgency', 'travelType',
 ];
 const KEPT = new Set(KEPT_FIELDS);
 
@@ -150,6 +150,11 @@ function validateGenericRequest(body) {
   // The medical page's own fields were validated by the controller (their values, and which services may send them); they are passed on exactly as sent.
   for (const field of ['mobility', 'equipOxygen', 'equipOxygenLpm', 'equipCardiacMonitor', 'equipVentilator', 'urgency']) {
     if (!isAbsent(body[field])) data[field] = body[field];
+  }
+  if (!isAbsent(body.travelType)) {
+    if (typeof body.travelType !== 'string') return { error: 'travelType must be text' };
+    if (codePoints(body.travelType) > 24) return { error: 'travelType can be at most 24 characters' };
+    data.travelType = body.travelType;
   }
 
   // 3. stage 1 of unknown keys: names only

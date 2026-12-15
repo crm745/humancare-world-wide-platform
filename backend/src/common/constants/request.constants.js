@@ -59,10 +59,38 @@ function commercialAirCareLevelProblem(value) {
 const isCommercialAirKey = (serviceKey) => /^commercialair(_|$)/.test(serviceKey || '');
 // Mortal Remains ("mortal", plus legacy stored "mortal_domestic" / "mortal_international").
 const isMortalRequestKey = (serviceKey) => /^mortal(_|$)/.test(serviceKey || '');
-// Ground Ambulance ("ground") has the same medical page as Commercial Air, without Travel type: the four critical levels, Oxygen with its
-// flow rate, and no Patient mobility, Cardiac monitor or Ventilator. Its rules are keyed on this key alone (Private Charter and "air" are not it).
+// Ground Ambulance ("ground") has Travel type (acls / bsls), its own care levels (ga_home, ga_ward, and for ACLS also ga_tracheostomy, ga_ventilator),
+// Oxygen with its flow rate, and no Patient mobility, Cardiac monitor or Ventilator. Its rules are keyed on this key alone (Private Charter and "air" are not it).
 const isGroundKey = (serviceKey) => /^ground(_|$)/.test(serviceKey || '');
-// The services that ask the critical levels (crit_*) and the oxygen flow rate.
+const GROUND_TRAVEL_TYPES = ['acls', 'bsls'];
+const GROUND_TRAVEL_TYPE_LABEL = { acls: 'ACLS', bsls: 'BSLS' };
+const GROUND_CARE_LEVEL_LABEL_EN = {
+  ga_home: 'Home',
+  ga_ward: 'Ward',
+  ga_tracheostomy: 'Tracheostomy',
+  ga_ventilator: 'Ventilator',
+};
+const GROUND_CARE_LEVEL_KEYS = Object.keys(GROUND_CARE_LEVEL_LABEL_EN);
+const GROUND_CARE_LEVELS_BY_TRAVEL_TYPE = {
+  acls: ['ga_home', 'ga_ward', 'ga_tracheostomy', 'ga_ventilator'],
+  bsls: ['ga_home', 'ga_ward'],
+};
+function groundCareLevelProblem(value, travelType) {
+  if (value === undefined || value === null || value === '') return null;
+  const allowedKeys = GROUND_CARE_LEVELS_BY_TRAVEL_TYPE[travelType] || GROUND_CARE_LEVEL_KEYS;
+  const allowed = `Use one or more of: ${allowedKeys.join(', ')} (comma-separated).`;
+  if (typeof value !== 'string') return `Invalid careLevel. ${allowed}`;
+  const pieces = value.split(',').map((piece) => piece.trim());
+  if (pieces.some((piece) => !allowedKeys.includes(piece))) {
+    if (travelType === 'bsls' && pieces.some((piece) => piece === 'ga_tracheostomy' || piece === 'ga_ventilator')) {
+      return `Invalid careLevel for BSLS. ${allowed}`;
+    }
+    return `Invalid careLevel. ${allowed}`;
+  }
+  if (new Set(pieces).size !== pieces.length) return 'Invalid careLevel. Each option can be chosen only once.';
+  return null;
+}
+// The services that ask the oxygen flow rate (and, for Commercial Air, the crit_* levels).
 const usesCriticalLevelPage = (serviceKey) => isCommercialAirKey(serviceKey) || isGroundKey(serviceKey);
 const OXYGEN_LPM_MAX = 15;
 // Why a value is not an acceptable flow rate, or null when it is. Only a JSON number is accepted (not text).
@@ -139,6 +167,8 @@ module.exports = {
   CARE_LEVEL_LABEL_EN,
   MOBILITY, MOBILITY_LABEL, mobilityText, URGENCY, URGENCY_LABEL, URGENCY_TO_CASE, EQUIPMENT, isTransportKey,
   isCommercialAirKey, isMortalRequestKey, isGroundKey, usesCriticalLevelPage, OXYGEN_LPM_MAX, oxygenLpmProblem,
+  GROUND_TRAVEL_TYPES, GROUND_TRAVEL_TYPE_LABEL, GROUND_CARE_LEVEL_KEYS, GROUND_CARE_LEVEL_LABEL_EN,
+  GROUND_CARE_LEVELS_BY_TRAVEL_TYPE, groundCareLevelProblem,
   COMMERCIAL_AIR_CARE_LEVEL_KEYS, COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN, commercialAirCareLevelProblem,
   PRIVATE_CHARTER_KEY, PRIVATE_CHARTER_SERVICE_TYPE, GENDERS, CARE_LEVEL_KEYS, CARE_LEVEL_EXCLUSIVE, CARE_LEVEL_LEGACY_LABELS,
 };

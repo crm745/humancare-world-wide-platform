@@ -16,6 +16,7 @@ export const TRACKING_STEPS = [
 ];
 
 export const COMMERCIAL_STEPS = TRACKING_STEPS.filter((s) => s.key !== 'scheduled');
+export const GROUND_STEPS = TRACKING_STEPS.filter((s) => s.key !== 'scheduled');
 export const HMR_STEPS = [
   { key: 'submitted', title: 'trk_received', sub: 'trk_received_sub', chip: 'trk_chip_received' },
   { key: 'scheduled', title: 'trk_medical', sub: 'trk_medical_sub', chip: 'trk_chip_medical' },
@@ -27,11 +28,13 @@ export const HMR_STEPS = [
 const QUOTE_STEP = 'payment'; // the key of "Quote approved"
 
 export const isCommercialAirRequest = (request) => /^commercialair(_|$)/.test(request?.serviceKey || '');
+export const isGroundRequest = (request) => /^ground(_|$)/.test(request?.serviceKey || '');
 export const isHmrRequest = (request) => /^mortal(_|$)/.test(request?.serviceKey || '');
 export const stepsFor = (request) => (
   isCommercialAirRequest(request) ? COMMERCIAL_STEPS
-    : isHmrRequest(request) ? HMR_STEPS
-      : TRACKING_STEPS
+    : isGroundRequest(request) ? GROUND_STEPS
+      : isHmrRequest(request) ? HMR_STEPS
+        : TRACKING_STEPS
 );
 // Home Healthcare: the backend's cumulative stage (request-response.js). The five steps stay; reaching a stage marks every earlier one done.
 // Absent (an older backend, or still "Request Received") the generic model below applies unchanged.
@@ -41,7 +44,7 @@ export const homecareStageIndex = (request) => (
     ? HOMECARE_STAGE_INDEX[request.homecareTracking.stage]
     : null
 );
-const quoteAccepted = (request) => isCommercialAirRequest(request) && request.quotationAccepted === true;
+const quoteAccepted = (request) => (isCommercialAirRequest(request) || isGroundRequest(request)) && request.quotationAccepted === true;
 
 const dateTime = (iso) => {
   const day = formatDayMonth(iso);
@@ -198,11 +201,12 @@ export function trackingView(request) {
     return i === 0 ? dateTime(request?.createdAt) : '';
   };
   const commercial = isCommercialAirRequest(request);
+  const ground = isGroundRequest(request);
   const defined = stepsFor(request);
   const steps = defined.map((step, i) => {
     let state = 'todo';
-    // Commercial "Quote approved" follows the acceptance alone: never the position or the Case being completed.
-    if (commercial && step.key === QUOTE_STEP) {
+    // Commercial and Ground "Quote approved" follows the acceptance alone: never the position, Bitrix Confirmed (scheduled) or the Case being completed.
+    if ((commercial || ground) && step.key === QUOTE_STEP) {
       if (quoteAccepted(request)) state = 'done';
       else if (i === index) state = cancelled ? 'bad' : 'now';
     } else if (done || i < index) state = 'done';

@@ -20,12 +20,13 @@
 
 const {
   CARE_LEVEL_KEYS, CARE_LEVEL_LEGACY_LABELS, CARE_LEVEL_LABEL_EN, COMMERCIAL_AIR_CARE_LEVEL_KEYS, COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN,
+  GROUND_CARE_LEVEL_KEYS, GROUND_CARE_LEVEL_LABEL_EN,
 } = require('../constants/request.constants');
 
-// Commercial Air's own four keys (ICU, Ventilated, Tracheostomy, ECMO) read the same way as the original ones. Private Charter and
-// older requests never hold them, so what they show does not change.
-const KNOWN_KEYS = [...CARE_LEVEL_KEYS, ...COMMERCIAL_AIR_CARE_LEVEL_KEYS];
-const LABEL_EN = { ...CARE_LEVEL_LABEL_EN, ...COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN };
+// Commercial Air's four keys, Ground Ambulance's four keys, and the original ones all read the same way.
+// Private Charter and older requests never hold the new keys, so what they show does not change.
+const KNOWN_KEYS = [...CARE_LEVEL_KEYS, ...COMMERCIAL_AIR_CARE_LEVEL_KEYS, ...GROUND_CARE_LEVEL_KEYS];
+const LABEL_EN = { ...CARE_LEVEL_LABEL_EN, ...COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN, ...GROUND_CARE_LEVEL_LABEL_EN };
 
 const LABEL_TO_KEY = new Map(
   Object.entries(CARE_LEVEL_LEGACY_LABELS).flatMap(([key, labels]) => labels.map((label) => [label.normalize('NFC'), key])),

@@ -6,7 +6,7 @@ import { Accessibility, Activity, BedDouble, PersonStanding } from 'lucide-react
 import { needsCareLevel, useApp } from '../../state/AppContext';
 import { AIRLINE_MODES, EQUIPMENT_OPTIONS, MOBILITY_OPTIONS, URGENCY_OPTIONS, isMortal } from '../../data/mock';
 import { CRITICAL_LEVELS, orderedCriticalLevels, firstAnchorOnStep, isOrganTransfer, isOxygenFlow, isPrivateCharter, mobilityList, needsDocument, singleChoice } from '../../lib/privateCharter';
-import { OXYGEN_LPM_MAX, asksPatientMobility, careLevelOptionsFor, equipmentOptionsFor, isGroundService, needsOxygenRate, needsTravelType, oxygenLpmProblem, presentIssueMissing } from '../../lib/requestForm';
+import { GROUND_TRAVEL_TYPES, OXYGEN_LPM_MAX, asksPatientMobility, careLevelOptionsFor, equipmentOptionsFor, groundTravelTypePatch, isGroundService, needsGroundTravelType, needsOxygenRate, needsTravelType, oxygenLpmProblem, presentIssueMissing } from '../../lib/requestForm';
 import { Anchor, RequestFrame } from '../../components/request/RequestFrame';
 import { ChoiceChips, FieldError, FieldHeader, ReportTiles, SwitchRow } from '../../components/request/fields';
 import { CARE_LEVELS, Field } from '../../components/ui';
@@ -53,6 +53,7 @@ function GenericStep2() {
   const askLpm = needsOxygenRate(draft.service) && draft.equipOxygen;
   // Commercial Air: Travel type is asked here (it was on Step 1), and Patient mobility is not asked.
   const askTravel = needsTravelType(draft.service);
+  const askGroundTravel = needsGroundTravelType(draft.service);
   const askMobility = asksPatientMobility(draft.service);
   const equipment = equipmentOptionsFor(draft.service, EQUIPMENT_OPTIONS);
   const [attempted, setAttempted] = useState(false);
@@ -68,6 +69,7 @@ function GenericStep2() {
     ['files', needsDocument(draft)],
   ] : [
     ['desc', presentIssueMissing(draft)],
+    ['groundTravelType', askGroundTravel && !GROUND_TRAVEL_TYPES.includes(draft.travelType)],
     ['travel', askTravel && !draft.airlineMode],
     ['mobility', askMobility && !singleChoice(mobility)],
     ['oxygenLpm', lpmProblem !== null],
@@ -139,13 +141,25 @@ function GenericStep2() {
         </Anchor>
       )}
 
+      {askGroundTravel && (
+        <Anchor id="groundTravelType">
+          <FieldHeader title={t('field_travel_type')} required />
+          <ChoiceChips
+            columns={2} label={t('field_travel_type')} value={draft.travelType}
+            onChange={(travelType) => updateDraft(groundTravelTypePatch(draft, travelType))}
+            options={GROUND_TRAVEL_TYPES.map((key) => ({ value: key, label: t(`rd_travel_${key}`) }))}
+          />
+          <FieldError>{attempted && !GROUND_TRAVEL_TYPES.includes(draft.travelType) ? t('req_required') : serverError('travelType')}</FieldError>
+        </Anchor>
+      )}
+
       {transport && !charter && (
         <Anchor id="care">
           <FieldHeader title={t('field_care_level')} />
-          {/* Commercial Air and Ground: the critical levels; every other transport service: the care levels. Several may be chosen. */}
+          {/* Commercial Air: critical levels; Ground Ambulance: GA care levels (BSLS restricted to Home/Ward); others: generic care levels. */}
           <ChoiceChips
             columns={2} label={t('field_care_level')} multiple value={draft.care} onChange={(care) => updateDraft({ care })}
-            options={careLevelOptionsFor(draft.service, CARE_LEVELS).map((key) => ({ value: key, label: t(key), exclusive: key === 'care_na' }))}
+            options={careLevelOptionsFor(draft.service, CARE_LEVELS, draft.travelType).map((key) => ({ value: key, label: t(key), exclusive: key === 'care_na' }))}
           />
           <FieldError>{serverError('careLevel')}</FieldError>
         </Anchor>

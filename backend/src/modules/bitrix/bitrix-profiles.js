@@ -256,10 +256,77 @@ const HOMECARE_PROFILE = Object.freeze({
   services: Object.freeze(['homecare']),
 });
 
-// PROFILES is what BITRIX_DEAL_PROFILE may name (test and actual). ALL_PROFILES also holds fixed service profiles (HMR and HHC); it is what a stored stamp
+// ---- GA profile: Ground Ambulance, Category 18 ----------------------------------------------------------------------
+// A fifth fixed service profile. Never selected by BITRIX_DEAL_PROFILE, keeping Private Charter / Commercial, HMR and HHC isolated.
+const PROFILE_GA = 'ga';
+const GA_STAGES = Object.freeze({
+  'C18:NEW': Object.freeze({ label: 'Enquiry', workflow: true, rank: 0 }),
+  'C18:UC_OH5YIV': Object.freeze({ label: 'Quoted', workflow: true, rank: 1 }),
+  'C18:PREPAYMENT_INVOIC': Object.freeze({ label: 'Confirmed', workflow: true, rank: 2 }),
+  'C18:EXECUTING': Object.freeze({ label: 'Activate', workflow: true, rank: 3, key: 'in_progress', status: 'in_progress' }),
+  'C18:UC_2IN57U': Object.freeze({ label: 'Invoice', workflow: true, rank: 4 }),
+  'C18:WON': Object.freeze({ label: 'Case Completed', workflow: true, rank: 5, key: 'completed', status: 'completed' }),
+  'C18:APOLOGY': Object.freeze({ label: 'Junk', workflow: false }),
+  'C18:LOSE': Object.freeze({ label: 'Deal lost', workflow: false }),
+  'C18:UC_DYNHBQ': Object.freeze({ label: 'Duplicate', workflow: false }),
+});
+const GA_QUOTED_STAGE_ID = 'C18:UC_OH5YIV';
+const GA_REQUIRED_SERVICE_OPTION = 2854; // Ground Ambulance (GA) on UF_CRM_6A2FB92FE1881
+const GA_FIELD = Object.freeze({
+  CASE_REFERENCE: ACTUAL_FIELD.CASE_REFERENCE,
+  PATIENT_NAME: ACTUAL_FIELD.PATIENT_NAME,
+  PATIENT_AGE: ACTUAL_FIELD.PATIENT_AGE,
+  GENDER: ACTUAL_FIELD.GENDER,
+  TRAVEL_TYPE: ACTUAL_FIELD.TRAVEL_TYPE, // UF_CRM_1795170598
+  CRITICAL_LEVEL: ACTUAL_FIELD.CRITICAL_LEVEL, // UF_CRM_1795171046 (multiple)
+  ORIGIN_CITY: ACTUAL_FIELD.ORIGIN_CITY,
+  DESTINATION_CITY: ACTUAL_FIELD.DESTINATION_CITY,
+  COUNTRY: ACTUAL_FIELD.COUNTRY,
+  CONTACT_NUMBER: ACTUAL_FIELD.CONTACT_NUMBER,
+  PREFERRED_DATE: ACTUAL_FIELD.PREFERRED_DATE,
+  MEDICAL_HISTORY: ACTUAL_FIELD.MEDICAL_HISTORY,
+  OXYGEN_REQUIRED: ACTUAL_FIELD.OXYGEN_REQUIRED,
+  OXYGEN_FLOW_LPM: 'UF_CRM_1795615823', // Double (preserves 1 decimal place, max 15 LPM; never UF_CRM_1795171175 integer)
+  URGENCY: HMR_FIELD.TREATMENT_URGENCY, // UF_CRM_1796802319
+  MEDICAL_REPORT: 'UF_CRM_1768194664955', // single file (Multiple: No); never UF_CRM_1795447841
+});
+const GA_OPTIONS = Object.freeze({
+  GENDER: ACTUAL_OPTIONS.GENDER,
+  TRAVEL_TYPE: Object.freeze({ acls: 7334, bsls: 7336 }),
+  CRITICAL_LEVEL: Object.freeze({ ga_home: 7330, ga_ward: 7332, ga_tracheostomy: 6052, ga_ventilator: 6050 }),
+  OXYGEN_REQUIRED: ACTUAL_OPTIONS.OXYGEN_REQUIRED,
+  URGENCY: HMR_OPTIONS.TREATMENT_URGENCY,
+});
+const GA_QUOTATION_CURRENCY = Object.freeze({
+  3878: 'AED', 3880: 'USD', 3882: 'OMR', 3884: 'AUD', 3886: 'GBP',
+  3888: 'INR', 3890: 'SGD', 3892: 'EUR', 3894: 'CNY', 3896: 'BRL', 6032: 'SAR',
+});
+// Category 18 quotation fields: multi-file Quotation field, Double amount, enumeration Currency; never UF_CRM_1795177914.
+const GA_QUOTATION_FIELD = Object.freeze({
+  FILE: 'UF_CRM_1776053038841',
+  AMOUNT: 'UF_CRM_6A3399F56ECFF',
+  CURRENCY: 'UF_CRM_6A327A6809106',
+});
+const GA_PROFILE = Object.freeze({
+  name: PROFILE_GA,
+  categoryId: 18,
+  newStageId: 'C18:NEW',
+  documentsField: GA_FIELD.MEDICAL_REPORT,
+  documentsMultiple: false, // verified: UF_CRM_1768194664955 is a single-file field (Multiple: No)
+  referenceField: GA_FIELD.CASE_REFERENCE,
+  closedStageIds: Object.freeze(['C18:WON', 'C18:LOSE', 'C18:APOLOGY']),
+  quotationFields: GA_QUOTATION_FIELD,
+  quotationFileMultiple: true, // verified: UF_CRM_1776053038841 is a multiple-file field (Multiple: Yes)
+  quotationCurrencyOptions: GA_QUOTATION_CURRENCY,
+  stageIds: Object.freeze(Object.keys(GA_STAGES)),
+  workflowStageIds: Object.freeze(Object.keys(GA_STAGES).filter((id) => GA_STAGES[id].workflow)),
+  services: Object.freeze(['ground']),
+});
+
+// PROFILES is what BITRIX_DEAL_PROFILE may name (test and actual). ALL_PROFILES also holds fixed service profiles (HMR, HHC and GA); it is what a stored stamp
 // (an outbox event's payload.profile, a Deal link's profile) is read against.
 const PROFILES = Object.freeze({ [PROFILE_TEST]: TEST_PROFILE, [PROFILE_ACTUAL]: ACTUAL_PROFILE });
-const ALL_PROFILES = Object.freeze({ ...PROFILES, [PROFILE_HMR]: HMR_PROFILE, [PROFILE_HHC]: HOMECARE_PROFILE });
+const ALL_PROFILES = Object.freeze({ ...PROFILES, [PROFILE_HMR]: HMR_PROFILE, [PROFILE_HHC]: HOMECARE_PROFILE, [PROFILE_GA]: GA_PROFILE });
 
 // The profile named by BITRIX_DEAL_PROFILE, or null. There is deliberately no default, and "hmr" is not accepted here (it is not in PROFILES).
 function resolveProfile(env = process.env) {
@@ -286,6 +353,7 @@ function profileForCategory(categoryId) {
   if (text === String(ACTUAL_PROFILE.categoryId)) return ACTUAL_PROFILE;
   if (text === String(HMR_PROFILE.categoryId)) return HMR_PROFILE;
   if (text === String(HOMECARE_PROFILE.categoryId)) return HOMECARE_PROFILE;
+  if (text === String(GA_PROFILE.categoryId)) return GA_PROFILE;
   return null;
 }
 
@@ -345,6 +413,24 @@ const SHARED_ACTUAL_HHC = Object.freeze([
 // The ONLY id HHC may share with the test pipeline's fields (bitrix-deal.js), bound to its role.
 const SHARED_TEST_HHC = Object.freeze([Object.freeze({ role: 'care_level', id: FIELD.CARE_LEVEL })]);
 
+// GA (Category 18) intentionally shares these exact fields with actual (in their exact roles) and quotation_amount with test.
+const SHARED_ACTUAL_GA = Object.freeze([
+  Object.freeze({ role: 'case_reference', id: ACTUAL_FIELD.CASE_REFERENCE }),
+  Object.freeze({ role: 'travel_type', id: ACTUAL_FIELD.TRAVEL_TYPE }),
+  Object.freeze({ role: 'critical_level', id: ACTUAL_FIELD.CRITICAL_LEVEL }),
+  Object.freeze({ role: 'patient_name', id: ACTUAL_FIELD.PATIENT_NAME }),
+  Object.freeze({ role: 'patient_age', id: ACTUAL_FIELD.PATIENT_AGE }),
+  Object.freeze({ role: 'gender', id: ACTUAL_FIELD.GENDER }),
+  Object.freeze({ role: 'origin_city', id: ACTUAL_FIELD.ORIGIN_CITY }),
+  Object.freeze({ role: 'destination_city', id: ACTUAL_FIELD.DESTINATION_CITY }),
+  Object.freeze({ role: 'country', id: ACTUAL_FIELD.COUNTRY }),
+  Object.freeze({ role: 'contact_number', id: ACTUAL_FIELD.CONTACT_NUMBER }),
+  Object.freeze({ role: 'preferred_date', id: ACTUAL_FIELD.PREFERRED_DATE }),
+  Object.freeze({ role: 'medical_history', id: ACTUAL_FIELD.MEDICAL_HISTORY }),
+  Object.freeze({ role: 'oxygen_required', id: ACTUAL_FIELD.OXYGEN_REQUIRED }),
+]);
+const SHARED_TEST_GA = Object.freeze([Object.freeze({ role: 'quotation_amount', id: QUOTATION_FIELD.AMOUNT })]);
+
 // [{ id, role }] for every id a profile uses. `named` are the roles that may be shared; everything else carries the role 'own'.
 const quotationRolesOf = (fields) => (fields ? [['quotation_file', fields.FILE], ['quotation_amount', fields.AMOUNT], ['quotation_currency', fields.CURRENCY]] : []);
 function idsOf(profile, own, extra = []) {
@@ -401,6 +487,20 @@ function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = 
     if (!sharedHhc.some((entry) => entry.id === id && entry.role === role)) hhcShared.push(id);
   }
   if (hhcShared.length) problems.push(`The HHC profile shares ids: ${[...new Set(hhcShared)].join(', ')}`);
+  // GA (Category 18): may share only its explicitly allow-listed ACTUAL_FIELD roles and QUOTATION_FIELD.AMOUNT (with test).
+  const gaAllowedActual = new Set(SHARED_ACTUAL_GA.map((e) => e.id));
+  const gaAllowedTest = new Set(SHARED_TEST_GA.map((e) => e.id));
+  for (const { role, id } of [
+    ['own', String(GA_PROFILE.categoryId)], ['own', GA_PROFILE.newStageId], ['documents_field', GA_PROFILE.documentsField],
+    ...GA_PROFILE.stageIds.map((id) => ['own', id]), ['case_reference', GA_PROFILE.referenceField],
+    ...quotationRolesOf(GA_PROFILE.quotationFields), ['travel_type', GA_FIELD.TRAVEL_TYPE], ['critical_level', GA_FIELD.CRITICAL_LEVEL],
+    ['oxygen_flow_lpm', GA_FIELD.OXYGEN_FLOW_LPM], ['urgency', GA_FIELD.URGENCY],
+  ]) {
+    if (testIds.has(id) && !gaAllowedTest.has(id)) problems.push(`The GA profile shares test id: ${id}`);
+    if ((actualSet.has(id) || actualIds.includes(id)) && !gaAllowedActual.has(id)) problems.push(`The GA profile shares actual id: ${id}`);
+    if (role === 'quotation_file' && id === ACTUAL_QUOTATION_FIELD.FILE) problems.push('GA quotation file must not use UF_CRM_1795177914');
+    if (role === 'documents_field' && id === ACTUAL_FIELD.MEDICAL_REPORTS) problems.push('GA medical report must not use UF_CRM_1795447841');
+  }
   return problems;
 }
 
@@ -413,7 +513,9 @@ assertDisjoint();
 
 module.exports = {
   PROFILE_HMR, HMR_PROFILE, HMR_STAGES, HMR_FIELD, HMR_OPTIONS, HMR_QUOTED_STAGE_ID, HMR_QUOTATION_FIELD, SHARED_ACTUAL_HMR,
-  PROFILE_HHC, HOMECARE_PROFILE, HOMECARE_STAGES, HOMECARE_FIELD, HOMECARE_OPTIONS, HOMECARE_QUOTED_STAGE_ID, HOMECARE_QUOTATION_FIELD, SHARED_ACTUAL_HHC, disjointProblems, ALL_PROFILES,
+  PROFILE_HHC, HOMECARE_PROFILE, HOMECARE_STAGES, HOMECARE_FIELD, HOMECARE_OPTIONS, HOMECARE_QUOTED_STAGE_ID, HOMECARE_QUOTATION_FIELD, SHARED_ACTUAL_HHC,
+  PROFILE_GA, GA_PROFILE, GA_STAGES, GA_FIELD, GA_OPTIONS, GA_QUOTED_STAGE_ID, GA_QUOTATION_FIELD, GA_QUOTATION_CURRENCY, GA_REQUIRED_SERVICE_OPTION, SHARED_ACTUAL_GA, SHARED_TEST_GA,
+  disjointProblems, ALL_PROFILES,
   PROFILE_TEST, PROFILE_ACTUAL, PROFILES, TEST_PROFILE, ACTUAL_PROFILE, ACTUAL_STAGES, COMMERCIAL_STAGES, ACTUAL_FIELD, ACTUAL_QUOTATION_FIELD, quotationFieldsOf, quotationFieldsForProfile, ACTUAL_OPTIONS,
   ACTUAL_CRITICAL_LEVEL_MULTIPLE,
   lookupActualStage, ACTUAL_STAGE_LOST, commercialStageRank, commercialKeyRank, documentsConfig, referenceFieldOf, activeProfileName, resolveProfile, profileForCategory, stampProfile, eventProfileProblem, assertDisjoint,
