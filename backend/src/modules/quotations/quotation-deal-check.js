@@ -221,6 +221,9 @@ async function checkForAutomation(ctx, profile, q, found) {
   if (found.serviceKey === HOMECARE_SERVICE_KEY) {
     return checkHomecareDealNow(ctx, q, found.caseRecord);
   }
+  if (found.serviceKey === GROUND_SERVICE_KEY) {
+    return checkGroundDealNow(ctx, q, found.caseRecord);
+  }
   const first = await checkDeal(ctx, profile, q, found);
   if (first.problem || found.commercial) return first;
   const problem = await liveFileProblem(ctx, profile, quotationFieldsForProfile(profile), q, q.bitrixFileId);

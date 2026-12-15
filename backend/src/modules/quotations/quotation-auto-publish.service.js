@@ -28,7 +28,7 @@
 // confirmation this sweep itself made (its own audit row for this exact revision) is carried on to publication.
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const bitrixDealApi = require('../bitrix/bitrix-deal.api');
-const { isCommercialDealKey, isPrivateCharterAutoPublishRequested, HOMECARE_SERVICE_KEY } = require('../bitrix/bitrix-config');
+const { isCommercialDealKey, isPrivateCharterAutoPublishRequested, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY } = require('../bitrix/bitrix-config');
 const { quotationCaseProblem } = require('./quotation-eligibility');
 const { isDevelopmentDatabase } = require('../../common/safety/development-databases');
 const { testMarkerProblem, TEST_MARKER } = require('../../common/safety/test-data-marker');
@@ -57,6 +57,8 @@ const PRIVATE_CHARTER_PERMANENT = new Set([...PERMANENT_BLOCKS, 'case_has_paymen
 // Unlike Private Charter, HHC has no payment-specific or replaced-in-place hold rules.
 const HOMECARE_PERMANENT = new Set([...PERMANENT_BLOCKS, 'bitrix_file_changed']);
 const HOMECARE_RECORDED = new Set([...HOMECARE_PERMANENT]);
+const GROUND_PERMANENT = new Set([...PERMANENT_BLOCKS, 'bitrix_file_changed']);
+const GROUND_RECORDED = new Set([...GROUND_PERMANENT]);
 const PRIVATE_CHARTER_RECORDED = new Set([...PRIVATE_CHARTER_PERMANENT, 'deal_identity_mismatch', 'deal_link_unresolved', 'bitrix_file_unverified', REFUND_BLOCK]);
 const MANUAL_REVIEW_BLOCKS = new Set(['bitrix_file_changed', 'bitrix_file_unverified']);
 // Not a finding about the quotation: nothing to record, the next sweep simply tries again.
@@ -124,7 +126,7 @@ async function confirmedByAutomation(ctx, q) {
 async function checkCase(ctx, settings, q) {
   const caseRecord = await ctx.prisma.case.findFirst({ where: { id: q.caseId }, include: { serviceRequest: true, bitrixDealLink: true } });
   if (!caseRecord) return { problem: 'case_not_found' };
-  if (quotationCaseProblem(caseRecord, caseRecord.serviceRequest)) return { problem: 'case_not_eligible' };
+  if (quotationCaseProblem(caseRecord, caseRecord.serviceRequest, ctx.env)) return { problem: 'case_not_eligible' };
   const { serviceKey } = caseRecord.serviceRequest;
   const commercial = isCommercialDealKey(serviceKey);
   const found = (problem) => ({ problem, caseRecord, serviceKey, commercial });
@@ -142,7 +144,9 @@ async function checkCase(ctx, settings, q) {
 async function recordBlocked(ctx, settings, q, found, reason) {
   const recordedForService = found.serviceKey === HOMECARE_SERVICE_KEY
     ? HOMECARE_RECORDED.has(reason)
-    : found.commercial || PRIVATE_CHARTER_RECORDED.has(reason);
+    : found.serviceKey === GROUND_SERVICE_KEY
+      ? GROUND_RECORDED.has(reason)
+      : found.commercial || PRIVATE_CHARTER_RECORDED.has(reason);
   if (UNRECORDED_BLOCKS.has(reason) || !recordedForService) return;
   const code = String(reason).toLowerCase().replace(/[^a-z0-9_.:-]/g, '_').slice(0, 64);
   try {
@@ -309,6 +313,9 @@ async function sweepQuotationAutoPublish(overrides = {}) {
       } else if (serviceKey === HOMECARE_SERVICE_KEY) {
         // HHC uses its own permanent blocks and direct selection; no Private Charter rotation or holds.
         due.push(...await dueCandidates(ctx, where, limit, HOMECARE_PERMANENT));
+      } else if (serviceKey === GROUND_SERVICE_KEY) {
+        // GA uses its own permanent blocks and direct selection; no Private Charter rotation or holds.
+        due.push(...await dueCandidates(ctx, where, limit, GROUND_PERMANENT));
       } else {
         due.push(...nextInTurn(await dueCandidates(ctx, where, limit, PRIVATE_CHARTER_PERMANENT, Infinity), limit));
       }
