@@ -138,8 +138,13 @@ describe('Request Details', () => {
   });
 
   test('the existing sections and navigation are untouched', () => {
-    for (const needle of ['<InvoicesSection request={request} onChanged={reload} />', '<DocumentHistory request={request} />', '<AdditionalDocuments request={request} onUploaded={reload} />', "router.push({ pathname: '/request-tracking'"]) {
-      expect(details).toContain(needle);
+    // By component name and the props that wire it to the request; extra styling props (className, styled, ...) are allowed.
+    for (const [name, wiring] of [['InvoicesSection', ['request={request}', 'onChanged={reload}']], ['DocumentHistory', ['request={request}']], ['AdditionalDocuments', ['request={request}', 'onUploaded={reload}']]]) {
+      expect(details).toContain(`import ${name} from '../components/request/${name}';`);
+      const tag = details.match(new RegExp(`<${name}\\b[^>]*/>`));
+      expect({ name, drawn: Boolean(tag) }).toEqual({ name, drawn: true });
+      for (const prop of wiring) expect({ name, prop, wired: tag[0].includes(prop) }).toEqual({ name, prop, wired: true });
     }
+    expect(details).toContain("router.push({ pathname: '/request-tracking'");
   });
 });

@@ -228,6 +228,10 @@ export const extOf = (name) => {
   return m ? m[1].toLowerCase() : '';
 };
 
+// A submitted Private Charter (Air Ambulance) request whose travel type is Organ Transfer. Only its labels differ: "Organ / Transplant Details" and
+// "Supporting document". Its stored fields, API names and documents are the same as a Patient Transfer's.
+export const isOrganTransferRequest = (request) => !!request && textOf(request.serviceKey) === 'privatecharter' && textOf(request.travelType) === 'organ_transfer';
+
 const typeLabel = (type, t) => {
   const v = textOf(type);
   if (!v || v === 'Medical Report') return t('lbl_medical_report');
@@ -241,13 +245,20 @@ const typeLabel = (type, t) => {
 // stay in Document history) and they are display-only; any other request lists its Case documents, which open.
 export function documentRows(request, t) {
   const workflow = reviewState(request) !== null;
+  // Private Charter Organ Transfer: the files are its Supporting Documents, so a file stored as the default Medical Report reads "Supporting document".
+  // Only the label changes: the rows, their order, opening and status are exactly as before.
+  const organ = isOrganTransferRequest(request);
+  const labelOf = (type) => {
+    const v = textOf(type);
+    return organ && (!v || v === 'Medical Report') ? t('lbl_supporting_document') : typeLabel(type, t);
+  };
   const rows = workflow
     ? documentHistory(request.requestDocuments).filter((d) => d.isCurrent).map((d) => ({
-      id: d.id, name: documentNameText(d.name, t), type: typeLabel('Medical Report', t), size: d.sizeBytes, at: d.uploadedAt, openable: false,
+      id: d.id, name: documentNameText(d.name, t), type: labelOf('Medical Report'), size: d.sizeBytes, at: d.uploadedAt, openable: false,
       status: d.status, statusLabel: documentStatusText(d.status, t, d.statusLabel), reason: d.rejectionReason || documentGuidanceText(d.status, t, d.guidance) || null,
     }))
     : ((request && request.case && request.case.documents) || []).map((d) => ({
-      id: d.id, name: textOf(d.name) || documentNameText('Document', t), type: typeLabel(d.type, t), size: d.fileSizeBytes, at: d.uploadedAt, openable: true, status: null, statusLabel: null, reason: null,
+      id: d.id, name: textOf(d.name) || documentNameText('Document', t), type: labelOf(d.type), size: d.fileSizeBytes, at: d.uploadedAt, openable: true, status: null, statusLabel: null, reason: null,
     }));
   return rows.map((r) => {
     const ext = extOf(r.name);
@@ -363,7 +374,7 @@ export function detailsView(request, t) {
     },
     medical: {
       urgency,
-      conditionLabel: marine ? marineText(t, 'marine_history') : mvt ? mvtText(t, 'mvt_history') : tele ? t('rd_consultation_details') : home ? t('req_medical_history') : t(mortal ? 'req_details' : request.serviceKey === 'privatecharter' ? 'req_medical_history' : baseKeyOf(request) === 'ground' ? 'field_present_issue' : 'req_condition'),
+      conditionLabel: marine ? marineText(t, 'marine_history') : mvt ? mvtText(t, 'mvt_history') : tele ? t('rd_consultation_details') : home ? t('req_medical_history') : t(mortal ? 'req_details' : isOrganTransferRequest(request) ? 'req_organ_details' : request.serviceKey === 'privatecharter' ? 'req_medical_history' : baseKeyOf(request) === 'ground' ? 'field_present_issue' : 'req_condition'),
       // Mortal Remains (new format): the stored description starts with the scope and mode lines (written for Bitrix), which are shown as their own rows
       // above; only the person's own Details are shown here. An older request's description is shown as it is.
       // Home Healthcare (new format): the Medical History exactly as typed, read from the parsed description (the care lines are shown as rows below).

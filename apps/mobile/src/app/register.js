@@ -7,6 +7,7 @@ import { Button, Field, Heading, Text } from '../components/ui';
 import { SignupConsents, consentsBody } from '../components/SignupConsents';
 import { NationalityPhoneFields } from '../components/NationalityPhone';
 import { GenderField } from '../components/GenderField';
+import { REGISTER_GENDER_OPTIONS } from '../data/mock';
 import { PasswordField } from '../components/widgets';
 import { LOGO } from '../data/images';
 import { errorText } from '../lib/errorText';
@@ -99,7 +100,7 @@ export default function Register() {
               autoCapitalize="words" error={lastName && !isValidNamePart(lastName) ? t('pd_err_last') : undefined}
             />
           </View>
-          <GenderField value={gender} onChange={setGender} showError={attempted} />
+          <GenderField value={gender} onChange={setGender} showError={attempted} options={REGISTER_GENDER_OPTIONS} />
           <NationalityPhoneFields
             nationality={where.nationality} phoneCountry={where.phoneCountry} phone={phone} showErrors={attempted}
             onNationality={(code) => setWhere((s) => pickNationality(s, code))}

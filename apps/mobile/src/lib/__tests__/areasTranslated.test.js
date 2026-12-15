@@ -138,7 +138,7 @@ describe('country names and the Select Country dropdowns', () => {
       expect(text).not.toContain("'Select country'");
       expect(text).not.toMatch(/\{item\.name\}/);
     }
-    expect(read('components/NationalityPhone.js')).toContain('{displayNameOf(item.code)}</Text>');
+    expect(read('components/NationalityPhone.js')).toContain('{displayNameOf(item.code)}');
     expect(read('components/NationalityPhone.js')).toContain('searchCountriesLocalized(query)');
     for (const lang of CODES) expect(translate(I18N, lang, 'ph_select_country')).toBeTruthy();
   });
@@ -147,7 +147,8 @@ describe('country names and the Select Country dropdowns', () => {
 describe('Stretcher and Wheelchair', () => {
   test('the Travel type chips read in the language; the stored values are unchanged', () => {
     const step2 = read('app/request/step2.js');
-    expect(step2).toContain('options={AIRLINE_MODES.map((key) => ({ value: key, label: t(`rd_travel_${key}`) }))}');
+    expect(step2).toContain('<TravelTypeCards label={t(\'field_airline_mode\')}');
+    expect(read('components/request/TravelTypeCards.js')).toContain('const title = t(`rd_travel_${mode}`);');
     for (const lang of OTHERS) {
       expect(I18N[lang].rd_travel_stretcher).not.toBe('Stretcher');
       expect(I18N[lang].rd_travel_wheelchair).not.toBe('Wheelchair');

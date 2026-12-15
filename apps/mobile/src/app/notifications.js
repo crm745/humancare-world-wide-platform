@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
-import { Bell, CircleCheck, CircleX, Clock, FileText, KeyRound, Loader, ShieldCheck, Trash, Undo2 } from 'lucide-react-native';
+import { Bell, CircleCheck, CircleX, Clock, FileText, KeyRound, Loader, ShieldCheck, Undo2 } from 'lucide-react-native';
 import { useApp } from '../state/AppContext';
 import { apiGet } from '../lib/api';
 import { goBack } from '../lib/nav';
 import { targetFromNotification } from '../lib/notificationLink';
-import { deleteNotification, fetchPreferences, markAllNotificationsRead, markNotificationRead, updatePreferences } from '../lib/notificationsApi';
-import { applyEdits, EMPTY_EDITS, hasUnread, unreadIds, withDeleted, withRead } from '../lib/notificationsView';
+import { fetchPreferences, markAllNotificationsRead, markNotificationRead, updatePreferences } from '../lib/notificationsApi';
+import { applyEdits, EMPTY_EDITS, hasUnread, unreadIds, withRead } from '../lib/notificationsView';
 import { setCached } from '../lib/screenCache';
 import { TRACKING_PALETTE as P } from '../lib/tracking/palette';
 import { relativeParts, relativeText } from '../lib/trackingBanner';
@@ -55,7 +55,7 @@ export default function Notifications() {
   });
   const gate = useSkeletonGate(loading);
 
-  // What the patient changed and the server confirmed (a read, a delete). Nothing is shown as done before the server says so.
+  // What the patient changed and the server confirmed (a read). Cards have no Delete action. Nothing is shown as done before the server says so.
   const [edits, setEdits] = useState(EMPTY_EDITS);
   const editsRef = useRef(edits);
   const dataRef = useRef(data);
@@ -88,23 +88,6 @@ export default function Notifications() {
   const readAll = () => {
     const ids = unreadIds(items);
     if (ids.length) perform('read-all', markAllNotificationsRead, (e) => withRead(e, ids, new Date().toISOString()));
-  };
-  const remove = (n) => perform(`delete:${n.id}`, () => deleteNotification(n.id), (e) => withDeleted(e, n.id));
-
-  // A delete cannot be undone from the app, so it is confirmed first. Cancel (or dismissing the dialog) makes no request; Delete runs
-  // `remove` above, which only takes the notification off the screen after the server has accepted the delete.
-  // (React Native's Alert.alert does nothing in the browser preview, so the web uses the browser's own confirm.)
-  const confirmRemove = (n) => {
-    const title = t('notif_delete_title');
-    const message = t('notif_delete_message');
-    if (Platform.OS === 'web') {
-      if (typeof globalThis.confirm === 'function' && globalThis.confirm(`${title}\n${message}`)) remove(n);
-      return;
-    }
-    Alert.alert(title, message, [
-      { text: t('notif_cancel'), style: 'cancel' },
-      { text: t('notif_delete_confirm'), style: 'destructive', onPress: () => remove(n) },
-    ]);
   };
 
   // A tap opens what the notification is about (the same mapping a push tap uses) and marks it read in the background.
@@ -171,15 +154,6 @@ export default function Notifications() {
               </View>
               <View className="items-center">
                 {!read ? <View accessible accessibilityLabel={t('notif_unread')} className="h-2 w-2 rounded-full" style={{ backgroundColor: P.brand }} /> : null}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t('notif_delete')}
-                  hitSlop={8}
-                  onPress={() => confirmRemove(n)}
-                  className="mt-1 h-7 w-7 items-center justify-center active:opacity-60"
-                >
-                  <Trash size={15} color="#8A97AB" />
-                </Pressable>
               </View>
             </Card>
           );

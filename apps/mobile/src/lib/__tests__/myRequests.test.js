@@ -1,4 +1,4 @@
-/* global describe, test, expect, __dirname */
+/* global describe, test, expect, jest, __dirname */
 // The My Requests screen: what a card shows (from the list API's own fields), that its step agrees with the Tracking
 // screen, the header and chips, the states, and that the backend calls and the other screens are as they were.
 const fs = require('fs');
@@ -405,13 +405,15 @@ describe('the list and its states', () => {
     expect(read('../myRequestsResource.js')).toContain('list.map((r) => r.rawId)');
     expect(card).toContain('{isNew ? <HighlightFill radius={L.radius} /> : null}');
   });
-  test('a search or filter with no match says "No requests match"; no requests at all keeps the old empty state', () => {
-    expect(screen).toContain('{requests.length > 0 && items.length === 0 && (');
-    expect(screen).toContain("{t('mr_no_match')}");
-    expect(screen).toContain('{requests.length === 0 && (');
-    expect(screen).toContain("{t('mr_empty_title')}");
-    expect(screen).toContain("{t('mr_empty_sub')}");
-    expect(screen).toContain("fontFamily: 'Inter_400Regular', fontSize: L.noMatch, color: '#5B6B84', textAlign: 'center'");
+  test('an empty list shows one message, chosen from the total and what is left (lib/myRequestsControls.js), in the screen\'s empty-state look', () => {
+    expect(screen).toContain('const empty = emptyMessageOf(requests.length, items.length);');
+    expect(screen).toContain('{empty ? <EmptyMessage L={L} title={t(empty.titleKey)} sub={t(empty.subKey)} /> : null}');
+    expect(screen).toContain("<Text style={{ marginBottom: 6, fontFamily: 'Inter_700Bold', fontSize: L.emptyTitle, color: '#5B6B84', textAlign: 'center' }}>{title}</Text>");
+    expect(screen).toContain("<Text style={{ fontFamily: 'Inter_400Regular', fontSize: L.emptySub, color: '#97A4B8', textAlign: 'center' }}>{sub}</Text>");
+    // drawn only once the list has loaded: the skeleton and "Couldn't load" are as they were
+    expect(screen.indexOf('{!loading && rows && (')).toBeLessThan(screen.indexOf('{empty ? <EmptyMessage'));
+    expect(screen).toContain('{loading && gate.visible && <RequestsSkeleton');
+    expect(screen).toContain('{error && !rows && <LoadFailure titleKey="lf_title_requests" error={error} onRetry={reload} />}');
   });
   test('search finds a request by number, by the service name shown, or by the service type it was saved with', () => {
     expect(screen).toContain('r.id.toLowerCase().includes(q)');
@@ -422,9 +424,9 @@ describe('the list and its states', () => {
     expect(screen).toContain("useState(params.status || 'all')");
     expect(screen).toContain("(status === 'active' ? isActiveRequest(r) : r.status === status)"); // the ONE definition of "active" (lib/myRequestsView.js)
   });
-  test('the bottom navigation and the filter sheet are as they were', () => {
+  test('the bottom navigation and the filter sheet are as they were (the sheet cannot open while the controls are hidden)', () => {
     expect(screen).toContain('<BottomNav />');
-    expect(screen).toContain('<FilterSheet visible={sheet} onClose={() => setSheet(false)} title={t(\'filter_requests_title\')} services={FILTER_SERVICES} value={filters} onApply={setFilters} />');
+    expect(screen).toContain('<FilterSheet visible={sheet && controls} onClose={() => setSheet(false)} title={t(\'filter_requests_title\')} services={FILTER_SERVICES} value={filters} onApply={setFilters} />');
   });
 });
 
@@ -449,5 +451,138 @@ describe('what was not touched', () => {
     expect(read('../../components/ui.js')).toContain('export function Pill(');
     expect(read('../../app/request-details.js')).toContain("apiGet(`/requests/me/${id}`)");
     expect(read('../../app/request-tracking.js')).toContain('/requests/me/${id}');
+  });
+});
+
+// ---- No requests at all: no search, no filter button, no status chips ----------------------------------------------------------------
+describe('the search bar, the filter button and the status chips follow the TOTAL number of requests', () => {
+  const { emptyMessageOf, showRequestControls } = require('../myRequestsControls');
+  const { DEFAULT_FILTERS, applyFilters } = require('../filters');
+  const TODAY = '2026-11-20';
+  const rows = [toListItem(ROW()), toListItem(ROW({ id: 8, referenceNumber: 'REQ-1065', status: 'in_progress' }))];
+
+  // RequestsHeader drawn without a React renderer (it has no hooks): JSX becomes { type, props }, the native pieces are names.
+  function renderHeader(props) {
+    let RequestsHeader;
+    jest.isolateModules(() => {
+      const element = (type, p, key) => ({ type, props: p || {}, key });
+      jest.doMock('react-native-css-interop/jsx-runtime', () => ({ jsx: element, jsxs: element, Fragment: 'Fragment' }));
+      jest.doMock('react-native-css-interop/jsx-dev-runtime', () => ({ jsxDEV: element, Fragment: 'Fragment' }));
+      jest.doMock('react-native', () => ({ Platform: { OS: 'ios' }, Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View' }));
+      jest.doMock('lucide-react-native', () => ({ ChevronLeft: 'ChevronLeft', Search: 'Search', SlidersHorizontal: 'SlidersHorizontal' }));
+      jest.doMock('../../components/PressBox', () => ({ PressBox: 'PressBox' }));
+      jest.doMock('../../components/network/ConnectionBanner', () => ({ ConnectionBanner: 'ConnectionBanner' }));
+      RequestsHeader = require('../../components/requests/RequestsHeader').RequestsHeader;
+    });
+    const chips = ['all', 'active', 'submitted', 'progress', 'completed', 'cancelled'].map((value) => ({ value, label: value, count: 0 }));
+    return RequestsHeader({
+      width: 390, title: 'My Requests', backLabel: 'Back', searchPlaceholder: 'Search requests', filterLabel: 'Filter requests', query: '', onQuery: () => {},
+      onBack: () => {}, onFilters: () => {}, chips, value: 'all', onChange: () => {}, isRTL: false, ...props,
+    });
+  }
+  const all = (node, out = []) => {
+    if (!node || typeof node !== 'object') return out;
+    if (Array.isArray(node)) { node.forEach((n) => all(n, out)); return out; }
+    out.push(node);
+    all(node.props && node.props.children, out);
+    return out;
+  };
+  const parts = (tree) => {
+    const nodes = all(tree);
+    return {
+      title: nodes.some((n) => n.type === 'Text' && n.props.accessibilityRole === 'header' && n.props.children === 'My Requests'),
+      back: nodes.some((n) => n.type === 'PressBox' && n.props.accessibilityLabel === 'Back'),
+      search: nodes.some((n) => n.type === 'TextInput'),
+      filter: nodes.some((n) => n.type === 'PressBox' && n.props.accessibilityLabel === 'Filter requests'),
+      chips: nodes.filter((n) => typeof n.type === 'function' && n.type.name === 'Chip').length,
+      banner: nodes.some((n) => n.type === 'ConnectionBanner'),
+    };
+  };
+
+  test('zero requests (loaded): the controls are hidden', () => {
+    expect(showRequestControls({ rows: [], loading: false })).toBe(false);
+  });
+  test('requests available: the controls are shown', () => {
+    expect(showRequestControls({ rows, loading: false })).toBe(true);
+    expect(showRequestControls({ rows: rows.slice(0, 1), loading: false })).toBe(true);
+  });
+  test('still loading, or a first load that failed: nothing is known yet, so the controls stay', () => {
+    expect(showRequestControls({ rows: undefined, loading: true })).toBe(true);
+    expect(showRequestControls({ rows: undefined, loading: false })).toBe(true); // the first load failed ("Couldn't load", Try again)
+    expect(showRequestControls({ rows: [], loading: true })).toBe(true);
+    expect(showRequestControls()).toBe(true);
+  });
+  test('filters that match nothing: the controls stay (the total decides, not the filtered list), and the message is "No requests match your filters"', () => {
+    const filtered = applyFilters(rows, { ...DEFAULT_FILTERS, service: 'hospital' }, TODAY);
+    expect(filtered).toHaveLength(0); // the filters leave nothing
+    expect(showRequestControls({ rows, loading: false })).toBe(true); // ...but the person has requests
+    const m = emptyMessageOf(rows.length, filtered.length);
+    expect([t(m.titleKey), t(m.subKey)]).toEqual(['No requests match your filters', 'Try changing or resetting the filters.']);
+  });
+  test('the screen decides from the loaded rows (the total) and passes it to the header', () => {
+    expect(screen).toContain("import { emptyMessageOf, showRequestControls } from '../../lib/myRequestsControls';");
+    expect(screen).toContain('const controls = showRequestControls({ rows, loading });');
+    expect(screen).toContain('showControls={controls}');
+    expect(screen).not.toMatch(/showRequestControls\(\{[^}]*(items|filtered)/);
+  });
+  test('the header with no requests: the back button, the title and the connection banner only', () => {
+    expect(parts(renderHeader({ showControls: false }))).toEqual({ title: true, back: true, search: false, filter: false, chips: 0, banner: true });
+  });
+  test('the header with requests (and by default): the search field, the filter button and all six status chips, as before', () => {
+    expect(parts(renderHeader({ showControls: true }))).toEqual({ title: true, back: true, search: true, filter: true, chips: 6, banner: true });
+    expect(parts(renderHeader({}))).toEqual({ title: true, back: true, search: true, filter: true, chips: 6, banner: true });
+  });
+  test('the empty screen keeps the header, the bottom navigation and the SOS clearance', () => {
+    expect(screen).toContain('<RequestsHeader');
+    expect(screen).toContain('<BottomNav />');
+    expect(screen).toContain('useFabScrollPad({ ownPad: L.listPadBottom, edge: TAB_BAR + insets.bottom })');
+  });
+});
+
+// ---- The two empty states ------------------------------------------------------------------------------------------------------------
+describe('the empty states: "No requests yet" and "No requests match your filters"', () => {
+  const { emptyMessageOf, showRequestControls } = require('../myRequestsControls');
+  const LANGS = ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN'];
+  const NONE = { titleKey: 'mr_none_title', subKey: 'mr_none_sub' };
+  const NO_MATCH = { titleKey: 'mr_empty_title', subKey: 'mr_empty_sub' };
+
+  test('zero requests: "No requests yet" / "You haven\'t submitted any requests yet.", and the controls are hidden', () => {
+    expect(emptyMessageOf(0, 0)).toEqual(NONE);
+    expect([t(NONE.titleKey), t(NONE.subKey)]).toEqual(['No requests yet', "You haven't submitted any requests yet."]);
+    expect(showRequestControls({ rows: [], loading: false })).toBe(false);
+  });
+  test('zero requests never says "No requests match your filters", in any language', () => {
+    for (const lang of LANGS) {
+      const m = emptyMessageOf(0, 0);
+      expect({ lang, title: tIn(lang)(m.titleKey) }).not.toEqual({ lang, title: tIn(lang)('mr_empty_title') });
+      expect({ lang, sub: tIn(lang)(m.subKey) }).not.toEqual({ lang, sub: tIn(lang)('mr_empty_sub') });
+    }
+  });
+  test('requests exist but nothing is left on screen: "No requests match your filters" / "Try changing or resetting the filters.", controls shown', () => {
+    expect(emptyMessageOf(3, 0)).toEqual(NO_MATCH);
+    expect(emptyMessageOf(1, 0)).toEqual(NO_MATCH);
+    expect([t(NO_MATCH.titleKey), t(NO_MATCH.subKey)]).toEqual(['No requests match your filters', 'Try changing or resetting the filters.']);
+  });
+  test('requests on screen: no message', () => {
+    expect(emptyMessageOf(3, 3)).toBeNull();
+    expect(emptyMessageOf(3, 1)).toBeNull();
+  });
+  test('the new words exist in all six languages, are translated (not copied from English), and the filter words are unchanged', () => {
+    const EXPECTED = {
+      EN: ['No requests yet', "You haven't submitted any requests yet."],
+      HI: ['अभी कोई अनुरोध नहीं', 'आपने अभी तक कोई अनुरोध सबमिट नहीं किया है।'],
+      AR: ['لا توجد طلبات بعد', 'لم ترسل أي طلبات بعد.'],
+      DE: ['Noch keine Anfragen', 'Sie haben noch keine Anfragen gesendet.'],
+      JA: ['リクエストはまだありません', 'まだリクエストを送信していません。'],
+      'ZH-CN': ['暂无申请', '您还没有提交任何申请。'],
+    };
+    expect(Object.keys(i18n).sort()).toEqual([...LANGS].sort());
+    for (const lang of LANGS) {
+      expect({ lang, words: [i18n[lang].mr_none_title, i18n[lang].mr_none_sub] }).toEqual({ lang, words: EXPECTED[lang] });
+      for (const key of ['mr_empty_title', 'mr_empty_sub']) expect({ lang, key, ok: typeof i18n[lang][key] === 'string' && i18n[lang][key].length > 0 }).toEqual({ lang, key, ok: true });
+    }
+    for (const lang of LANGS.filter((l) => l !== 'EN')) for (const key of ['mr_none_title', 'mr_none_sub']) expect({ lang, key, copy: i18n[lang][key] === i18n.EN[key] }).toEqual({ lang, key, copy: false });
+    expect(i18n.EN.mr_empty_title).toBe('No requests match your filters');
+    expect(i18n.EN.mr_empty_sub).toBe('Try changing or resetting the filters.');
   });
 });

@@ -1,4 +1,4 @@
-/* global describe, test, expect, __dirname */
+/* global describe, test, expect, jest, afterEach, __dirname */
 // How the Notifications screen, Home, the push tap handler and the layout are wired to the notification API and link mapping.
 // The mobile jest setup tests pure logic only (no renderer), so these read the source, like the other screen tests here.
 const fs = require('fs');
@@ -19,10 +19,9 @@ describe('the list', () => {
     expect(screen).toContain('if (target) router.push(target);');
   });
 
-  test('read, read-all and delete go through the API and only update the screen after the server accepted them', () => {
+  test('read and read-all go through the API and only update the screen after the server accepted them', () => {
     expect(screen).toContain('markNotificationRead(id)');
     expect(screen).toContain('markAllNotificationsRead');
-    expect(screen).toContain('deleteNotification(n.id)');
     // the change is applied after `await call()` succeeded; a failure returns before it, with a toast
     const perform = screen.slice(screen.indexOf('const perform = useCallback'), screen.indexOf('const readOne'));
     expect(perform.indexOf('await call();')).toBeGreaterThan(-1);
@@ -33,27 +32,21 @@ describe('the list', () => {
     expect(perform).toContain('reload();'); // and the list is quietly re-read
   });
 
-  test('mark all read is offered only when something is unread, and a delete button is on every row', () => {
+  test('mark all read is offered only when something is unread', () => {
     expect(screen).toContain('{hasUnread(items) ? (');
     expect(screen).toContain("t('notif_mark_all_read')");
-    expect(screen).toContain("accessibilityLabel={t('notif_delete')}");
-    expect(screen).toContain('onPress={() => confirmRemove(n)}');
   });
 
-  test('a delete is confirmed first: Cancel makes no request, Delete runs the existing delete', () => {
-    // the button asks, it never deletes directly
-    expect(screen).not.toContain('onPress={() => remove(n)}');
-    const confirm = screen.slice(screen.indexOf('const confirmRemove'), screen.indexOf('// A tap opens what the notification is about'));
-    expect(confirm).toContain("t('notif_delete_title')");
-    expect(confirm).toContain("t('notif_delete_message')");
-    // exactly one place calls remove(n): the Delete action (and the browser's confirm on the web)
-    expect(confirm.match(/remove\(n\)/g)).toHaveLength(2);
-    expect(confirm).toContain("{ text: t('notif_cancel'), style: 'cancel' },"); // Cancel has no onPress: nothing runs
-    expect(confirm).toContain("{ text: t('notif_delete_confirm'), style: 'destructive', onPress: () => remove(n) },");
-    expect(confirm).toContain('if (typeof globalThis.confirm === \'function\' && globalThis.confirm(`${title}\\n${message}`)) remove(n);');
-    // the request and the on-screen change still happen only inside perform, after the server accepted it
-    expect(screen).toContain('const remove = (n) => perform(`delete:${n.id}`, () => deleteNotification(n.id), (e) => withDeleted(e, n.id));');
-    expect(screen.match(/deleteNotification\(/g)).toHaveLength(1);
+  // The individual Delete action was removed from the cards. The delete API helper (lib/notificationsApi.js), withDeleted
+  // (lib/notificationsView.js), the backend route and the notif_delete* strings are kept; only this screen stops using them.
+  test('cards have no Delete action: no trash button, no confirmation popup, no delete request', () => {
+    expect(screen).not.toContain('Trash');
+    expect(screen).not.toContain("t('notif_delete')");
+    expect(screen).not.toMatch(/notif_delete_(title|message|confirm)|notif_cancel/);
+    expect(screen).not.toMatch(/confirmRemove|\bremove\(/);
+    expect(screen).not.toMatch(/deleteNotification|withDeleted/);
+    expect(screen).not.toMatch(/Alert\.alert|globalThis\.confirm/);
+    expect(screen).not.toMatch(/import \{[^}]*\bAlert\b[^}]*\} from 'react-native'/);
   });
 
   test('the existing skeleton, pull-to-refresh, failure and fade-in behaviour is kept', () => {
@@ -130,5 +123,222 @@ describe('strings', () => {
   test('every new string exists in all six languages', () => {
     for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) for (const key of KEYS) expect(typeof i18n[lang][key]).toBe('string');
     for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) for (const key of KEYS) expect(i18n[lang][key].length).toBeGreaterThan(['JA', 'ZH-CN'].includes(lang) ? 1 : 2); // a whole word is two characters in Japanese and Chinese
+  });
+});
+
+// ---- The screen itself, rendered (behaviour, not its source text) ------------------------------------------------------------------
+// jest here runs in plain Node with no React renderer (jest.config.js), so the screen is rendered by a small hook runner: useState / useRef keep their values
+// between renders, a state change renders again, and effects run after each render. JSX becomes plain { type, props } objects; every child component and
+// native piece is a name, so only this screen's own tree is built. The API, the router and the cache are fakes (no network). Dummy data only.
+// The mocks are scoped to these tests (jest.isolateModules + jest.doMock).
+const mockRuntime = { current: null };
+
+function loadRenderedScreen() {
+  const fakes = {
+    markNotificationRead: jest.fn(() => Promise.resolve({})),
+    markAllNotificationsRead: jest.fn(() => Promise.resolve({})),
+    deleteNotification: jest.fn(() => Promise.resolve({})),
+    fetchPreferences: jest.fn(() => Promise.resolve({ inAppEnabled: true, pushEnabled: true })),
+    updatePreferences: jest.fn((p) => Promise.resolve({ inAppEnabled: true, pushEnabled: true, ...p })),
+    push: jest.fn(),
+    alert: jest.fn(),
+    setCached: jest.fn(),
+  };
+  let Notifications;
+  jest.isolateModules(() => {
+    const slot = (make) => { const rt = mockRuntime.current; const k = rt.i++; if (!rt.slots[k]) rt.slots[k] = make(); return rt.slots[k]; };
+    const same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, n) => Object.is(x, b[n]));
+    jest.doMock('react', () => ({
+      useState: (init) => {
+        const s = slot(() => ({ v: typeof init === 'function' ? init() : init }));
+        const rt = mockRuntime.current;
+        return [s.v, (next) => { const v = typeof next === 'function' ? next(s.v) : next; if (Object.is(v, s.v)) return; s.v = v; if (rt.mounted) rt.render(); }];
+      },
+      useRef: (init) => slot(() => ({ current: init })),
+      useCallback: (fn) => fn,
+      useEffect: (fn, deps) => { const s = slot(() => ({ deps: null, first: true })); if (s.first || deps === undefined || !same(s.deps, deps)) { s.first = false; s.deps = deps; mockRuntime.current.effects.push(fn); } },
+    }));
+    const element = (type, props, key) => ({ type, props: props || {}, key });
+    jest.doMock('react-native-css-interop/jsx-runtime', () => ({ jsx: element, jsxs: element, Fragment: 'Fragment' }));
+    jest.doMock('react-native-css-interop/jsx-dev-runtime', () => ({ jsxDEV: element, Fragment: 'Fragment' }));
+    jest.doMock('nativewind/jsx-runtime', () => ({ jsx: element, jsxs: element, Fragment: 'Fragment' }));
+    jest.doMock('nativewind/jsx-dev-runtime', () => ({ jsxDEV: element, Fragment: 'Fragment' }));
+    // Alert is offered so a popup would be caught if the screen ever opened one again.
+    jest.doMock('react-native', () => ({ View: 'View', Pressable: 'Pressable', Alert: { alert: fakes.alert }, Platform: { OS: 'ios', select: (o) => o.ios ?? o.default } }));
+    jest.doMock('expo-router', () => ({ router: { push: fakes.push } }));
+    jest.doMock('lucide-react-native', () => new Proxy({}, { get: (_, name) => (name === '__esModule' ? false : String(name)) }));
+    jest.doMock('../../state/AppContext', () => ({ useApp: () => mockRuntime.current.app }));
+    jest.doMock('../api', () => ({ apiGet: jest.fn() }));
+    jest.doMock('../nav', () => ({ goBack: jest.fn() }));
+    jest.doMock('../notificationLink', () => ({ targetFromNotification: (n) => (n.data && n.data.screen) || null }));
+    jest.doMock('../notificationsApi', () => ({
+      markNotificationRead: fakes.markNotificationRead,
+      markAllNotificationsRead: fakes.markAllNotificationsRead,
+      deleteNotification: fakes.deleteNotification,
+      fetchPreferences: fakes.fetchPreferences,
+      updatePreferences: fakes.updatePreferences,
+    }));
+    jest.doMock('../screenCache', () => ({ setCached: fakes.setCached }));
+    jest.doMock('../tracking/palette', () => ({ TRACKING_PALETTE: { brand: '#123456' } }));
+    jest.doMock('../trackingBanner', () => ({ relativeParts: () => null, relativeText: () => 'Just now' }));
+    jest.doMock('../useResource', () => ({ useResource: () => mockRuntime.current.resource }));
+    jest.doMock('../../components/layout', () => ({ Body: 'Body', Screen: 'Screen', TopBar: 'TopBar' }));
+    jest.doMock('../../components/ui', () => ({ Button: 'Button', Card: 'Card', Spacer: 'Spacer', Text: 'Text' }));
+    jest.doMock('../../components/request/fields', () => ({ SwitchRow: 'SwitchRow' }));
+    jest.doMock('../../components/AppRefreshControl', () => ({ AppRefreshControl: 'AppRefreshControl' }));
+    jest.doMock('../../components/LoadFailure', () => ({ LoadFailure: 'LoadFailure' }));
+    jest.doMock('../../components/network/CachedNote', () => ({ CachedNote: 'CachedNote' }));
+    jest.doMock('../../components/skeleton/HighlightFill', () => ({ HighlightFill: 'HighlightFill' }));
+    jest.doMock('../../components/skeleton/Reveal', () => ({ Reveal: 'Reveal' }));
+    jest.doMock('../../components/skeleton/hooks', () => ({ useSkeletonGate: () => ({ visible: false, wasShown: false }) }));
+    jest.doMock('../../components/skeleton/screens', () => ({ RowsSkeleton: 'RowsSkeleton' }));
+    jest.doMock('../../theme/colors', () => ({ COLORS: { primary: '#0000AA' } }));
+    Notifications = require('../../app/notifications').default;
+  });
+  return { Notifications, fakes };
+}
+
+// Dummy notifications: one unread with a link, one unread with no link, one already read with a link.
+const DUMMY = () => [
+  { id: 101, kind: 'stage_update', title: 'Test update', body: 'Dummy body', readAt: null, createdAt: '2026-01-01T10:00:00.000Z', data: { screen: '/test-target-a' } },
+  { id: 102, kind: 'document', title: 'Test document', body: null, readAt: null, createdAt: '2026-01-01T09:00:00.000Z', data: null },
+  { id: 103, kind: 'system', title: 'Test notice', body: null, readAt: '2026-01-01T08:30:00.000Z', createdAt: '2026-01-01T08:00:00.000Z', data: { screen: '/test-target-c' } },
+];
+
+function mountScreen(list = DUMMY()) {
+  const { Notifications, fakes } = loadRenderedScreen();
+  const toast = jest.fn();
+  const reload = jest.fn();
+  const rt = {
+    slots: [], i: 0, effects: [], mounted: false, tree: null,
+    app: { t: (key) => key, toast },
+    resource: { data: list, loading: false, error: null, reload, onRefresh: jest.fn(), refreshing: false, highlight: [] },
+  };
+  rt.render = () => {
+    mockRuntime.current = rt;
+    rt.i = 0;
+    rt.effects = [];
+    rt.tree = Notifications();
+    for (const fn of rt.effects) fn();
+  };
+  rt.render();
+  rt.mounted = true;
+  return { rt, fakes, toast, reload };
+}
+
+const settle = async () => { for (let n = 0; n < 10; n += 1) await Promise.resolve(); };
+
+function findAll(node, test, out = []) {
+  if (node == null || typeof node !== 'object') return out;
+  if (Array.isArray(node)) { node.forEach((child) => findAll(child, test, out)); return out; }
+  if (test(node)) out.push(node);
+  return findAll(node.props && node.props.children, test, out);
+}
+const cardsOf = (tree) => findAll(tree, (n) => n.type === 'Card' && typeof n.props.onPress === 'function');
+const cardById = (tree, id) => cardsOf(tree).find((c) => c.key === id);
+const unreadDotsOf = (node) => findAll(node, (n) => n.props.accessibilityLabel === 'notif_unread');
+const markAllButtonOf = (tree) => findAll(tree, (n) => n.type === 'Pressable' && n.props.accessibilityLabel === 'notif_mark_all_read')[0];
+
+describe('the screen, rendered', () => {
+  afterEach(() => { delete globalThis.confirm; });
+
+  test('every card is shown, with no Delete (trash) button on any of them', async () => {
+    const { rt } = mountScreen();
+    await settle();
+    const cards = cardsOf(rt.tree);
+    expect(cards.map((c) => c.key)).toEqual([101, 102, 103]);
+    for (const card of cards) {
+      expect(findAll(card, (n) => n.type === 'Pressable')).toHaveLength(0); // the card itself is the only thing to press
+      expect(findAll(card, (n) => n.type === 'Trash')).toHaveLength(0);
+    }
+    expect(findAll(rt.tree, (n) => n.props.accessibilityLabel === 'notif_delete')).toHaveLength(0);
+    expect(findAll(rt.tree, (n) => n.type === 'Trash')).toHaveLength(0);
+  });
+
+  test('no delete confirmation popup appears and no delete request is sent, whatever is pressed', async () => {
+    globalThis.confirm = jest.fn(() => true);
+    const { rt, fakes } = mountScreen();
+    await settle();
+    for (const card of cardsOf(rt.tree)) card.props.onPress();
+    await settle();
+    const markAll = markAllButtonOf(rt.tree);
+    if (markAll) markAll.props.onPress();
+    await settle();
+    expect(fakes.alert).not.toHaveBeenCalled();
+    expect(globalThis.confirm).not.toHaveBeenCalled();
+    expect(fakes.deleteNotification).not.toHaveBeenCalled();
+    expect(cardsOf(rt.tree)).toHaveLength(3); // nothing was taken off the list
+  });
+
+  test('opening an unread notification marks it read and goes to its linked screen', async () => {
+    const { rt, fakes, reload } = mountScreen();
+    await settle();
+    expect(unreadDotsOf(cardById(rt.tree, 101))).toHaveLength(1);
+    cardById(rt.tree, 101).props.onPress();
+    expect(fakes.push).toHaveBeenCalledWith('/test-target-a');
+    expect(fakes.markNotificationRead).toHaveBeenCalledWith(101);
+    await settle();
+    expect(unreadDotsOf(cardById(rt.tree, 101))).toHaveLength(0); // read once the server accepted it
+    expect(fakes.setCached).toHaveBeenCalledWith('notifications', expect.any(Array));
+    expect(reload).toHaveBeenCalled();
+  });
+
+  test('a notification with no link is only marked read; an already read one only opens', async () => {
+    const { rt, fakes } = mountScreen();
+    await settle();
+    cardById(rt.tree, 102).props.onPress();
+    expect(fakes.markNotificationRead).toHaveBeenCalledWith(102);
+    expect(fakes.push).not.toHaveBeenCalled();
+    await settle();
+    expect(unreadDotsOf(cardById(rt.tree, 102))).toHaveLength(0);
+    fakes.markNotificationRead.mockClear();
+    cardById(rt.tree, 103).props.onPress();
+    expect(fakes.push).toHaveBeenCalledWith('/test-target-c');
+    expect(fakes.markNotificationRead).not.toHaveBeenCalled();
+  });
+
+  test('if marking read fails, the card stays unread and the patient is told', async () => {
+    const { rt, fakes, toast } = mountScreen();
+    fakes.markNotificationRead.mockImplementationOnce(() => Promise.reject(new Error('offline')));
+    await settle();
+    cardById(rt.tree, 101).props.onPress();
+    await settle();
+    expect(toast).toHaveBeenCalledWith('notif_action_failed');
+    expect(unreadDotsOf(cardById(rt.tree, 101))).toHaveLength(1);
+  });
+
+  test('Mark all read is shown while something is unread, marks everything read, then goes away', async () => {
+    const { rt, fakes } = mountScreen();
+    await settle();
+    expect(unreadDotsOf(rt.tree)).toHaveLength(2);
+    const markAll = markAllButtonOf(rt.tree);
+    expect(markAll).toBeTruthy();
+    markAll.props.onPress();
+    expect(fakes.markAllNotificationsRead).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(unreadDotsOf(rt.tree)).toHaveLength(0);
+    expect(markAllButtonOf(rt.tree)).toBeUndefined();
+    expect(cardsOf(rt.tree)).toHaveLength(3);
+  });
+
+  test('with nothing unread there is no Mark all read; with no notifications the empty message shows', async () => {
+    const read = mountScreen(DUMMY().map((n) => ({ ...n, readAt: n.readAt || '2026-01-01T11:00:00.000Z' })));
+    await settle();
+    expect(markAllButtonOf(read.rt.tree)).toBeUndefined();
+    const none = mountScreen([]);
+    await settle();
+    expect(cardsOf(none.rt.tree)).toHaveLength(0);
+    expect(findAll(none.rt.tree, (n) => n.type === 'Text' && n.props.children === 'notif_empty')).toHaveLength(1);
+  });
+
+  test('the two preference switches still load and save', async () => {
+    const { rt, fakes } = mountScreen();
+    await settle();
+    expect(fakes.fetchPreferences).toHaveBeenCalledTimes(1);
+    const switches = findAll(rt.tree, (n) => n.type === 'SwitchRow');
+    expect(switches.map((s) => s.props.label)).toEqual(['notif_pref_in_app', 'notif_pref_push']);
+    switches[1].props.onChange(false);
+    await settle();
+    expect(fakes.updatePreferences).toHaveBeenCalledWith({ pushEnabled: false });
   });
 });

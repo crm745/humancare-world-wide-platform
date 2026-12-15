@@ -13,6 +13,7 @@ import { useSkeletonGate } from '../components/skeleton/hooks';
 import { TrackingSkeleton } from '../components/skeleton/screens';
 import { ScreenHeader } from '../components/request/DetailsParts';
 import TrackingDetails from '../components/tracking/TrackingDetails';
+import { GoogleReviewInvite } from '../components/review/GoogleReviewInvite';
 
 // Tracking Details: where the request is, drawn to the design (a route card and a progress timeline). Opened from
 // "Open live tracking" on Request Details, "Track request" on Home and the Tracking tab. Its only link back to Request Details is the Private Charter "Open request" button, while the patient has something to do. What it draws comes from lib/trackingDetailsView.js,
@@ -68,6 +69,8 @@ export default function RequestTracking() {
       <Body clearSos refreshControl={<AppRefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
         <Reveal animate={gate.wasShown}>
           <TrackingDetails d={details} highlightKeys={highlightKeys} onOpenRequest={() => router.push({ pathname: '/request-details', params: { id: request.id } })} />
+          {/* LAST on the page: the Google Review card (after the sheet was closed) and the sheet itself (lib/googleReview.js). */}
+          <GoogleReviewInvite request={request} style={{ marginHorizontal: 16, marginTop: 14 }} />
         </Reveal>
       </Body>
     </Screen>

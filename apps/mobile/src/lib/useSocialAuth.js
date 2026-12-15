@@ -10,6 +10,7 @@ import { setAuthStep } from './authFlow';
 import { runGoogleLogin } from './googleLogin';
 import { GoogleMark, AppleMark } from '../components/SocialMarks';
 import { useNetwork } from '../state/NetworkContext';
+import { useApp } from '../state/AppContext';
 import { TIMEOUT_CODE, createFlowWatch, isOfflineError, startSocialSignIn } from './socialGuard';
 
 // Used by login.js: Google works on both platforms, Apple is
@@ -46,6 +47,16 @@ export function useSocialAuth({ toast, afterSocialLogin, t }) {
   const google = useGoogleSignIn();
 
   const googleGuard = useRef({ busy: false }); // a second tap while one attempt is running does nothing
+  // Web: the "sign-in window was blocked" warning on screen now (null when none). It is taken away as soon as a popup opens or the attempt ends
+  // (onUnblocked), and only if it is still the message showing: never next to an open popup, and never removing a newer message.
+  const { clearToast } = useApp();
+  const blockedShown = useRef(null);
+  const showBlocked = (err) => { blockedShown.current = errorText(err, t); toast(blockedShown.current); };
+  const hideBlocked = () => {
+    if (!blockedShown.current) return;
+    clearToast(blockedShown.current);
+    blockedShown.current = null;
+  };
   const onGoogle = async () => {
     if (!isGoogleConfigured) { toast(t('social_not_configured')); return; }
     try {
@@ -59,7 +70,10 @@ export function useSocialAuth({ toast, afterSocialLogin, t }) {
   const runGoogle = () => runGoogleLogin({
     // Closing the picker or the popup ends quietly (no sign-in, no message); the screen after sign-in opens only once the backend has said yes.
     begin: beginSignIn,
-    getIdToken: () => watch.run(google.signIn()), // ends with an error if the connection drops or Google never answers
+    // ends with an error if the connection drops or Google never answers. Web: a popup the browser refused is said once (onBlocked) while the
+    // attempt keeps waiting, so the person can allow it or tap again and still finish this sign-in; the warning goes once a popup opens or the
+    // attempt ends (onUnblocked). The phones' picker never calls either.
+    getIdToken: () => watch.run(google.signIn({ onBlocked: showBlocked, onUnblocked: hideBlocked })),
     postToken: (idToken) => apiPost('/auth/google', { idToken }),
     afterLogin: afterSocialLogin,
     reopenPicker: google.reopen, // web: a second tap brings the popup back

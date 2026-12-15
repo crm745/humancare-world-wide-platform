@@ -60,26 +60,37 @@ describe('the rule that hides it', () => {
 
 describe('the notice Google asks for', () => {
   const t = (lang, key, values) => translate(i18n, lang, key, values);
+  const NOTICE = {
+    EN: 'This site is protected by reCAPTCHA.',
+    HI: 'यह साइट reCAPTCHA से सुरक्षित है।',
+    AR: 'هذا الموقع محمي بواسطة reCAPTCHA.',
+    DE: 'Diese Website ist durch reCAPTCHA geschützt.',
+    JA: 'このサイトはreCAPTCHAで保護されています。',
+    'ZH-CN': '本网站受 reCAPTCHA 保护。',
+  };
   test('the English sentence is the one Google specifies', () => {
-    expect(t('EN', 'recaptcha_notice', { privacy: i18n.EN.recaptcha_privacy, terms: i18n.EN.recaptcha_terms }))
-      .toBe('This site is protected by reCAPTCHA and the Google Privacy Policy and Terms of Service apply.');
+    expect(t('EN', 'recaptcha_notice')).toBe('This site is protected by reCAPTCHA.');
   });
-  test('it exists in all six languages, keeps both link places, and the link names are translated', () => {
-    for (const lang of Object.keys(i18n)) {
-      for (const key of ['recaptcha_notice', 'recaptcha_privacy', 'recaptcha_terms']) expect(typeof i18n[lang][key]).toBe('string');
-      expect(i18n[lang].recaptcha_notice).toContain('{{privacy}}');
-      expect(i18n[lang].recaptcha_notice).toContain('{{terms}}');
+  test('it is the plain sentence in all six languages, with no Google Privacy Policy or Terms of Service', () => {
+    expect(Object.keys(i18n).sort()).toEqual(Object.keys(NOTICE).sort());
+    for (const lang of Object.keys(NOTICE)) {
+      expect({ lang, notice: t(lang, 'recaptcha_notice') }).toEqual({ lang, notice: NOTICE[lang] });
+      expect(i18n[lang].recaptcha_notice).not.toMatch(/\{\{|Google/);
+      expect(i18n[lang]).not.toHaveProperty('recaptcha_privacy');
+      expect(i18n[lang]).not.toHaveProperty('recaptcha_terms');
     }
-    for (const lang of ['HI', 'AR', 'DE', 'JA', 'ZH-CN']) expect(i18n[lang].recaptcha_privacy).not.toBe(i18n.EN.recaptcha_privacy);
   });
-  test('the links go to Google\'s pages, and the component shows only on the web', () => {
-    expect(R.RECAPTCHA_PRIVACY_URL).toBe('https://policies.google.com/privacy');
-    expect(R.RECAPTCHA_TERMS_URL).toBe('https://policies.google.com/terms');
-    expect(read('../../components/RecaptchaNotice.js')).toContain("if (Platform.OS !== 'web') return null;");
+  test('the old Google links are gone, and the component shows only on the web', () => {
+    expect(R).not.toHaveProperty('RECAPTCHA_PRIVACY_URL');
+    expect(R).not.toHaveProperty('RECAPTCHA_TERMS_URL');
+    const notice = read('../../components/RecaptchaNotice.js');
+    expect(notice).not.toMatch(/policies\.google\.com|RECAPTCHA_PRIVACY_URL|RECAPTCHA_TERMS_URL|recaptcha_privacy|recaptcha_terms|useOpenLink/);
+    expect(notice).toContain("t('recaptcha_notice')");
+    expect(notice).toContain("if (Platform.OS !== 'web') return null;");
   });
   test('every screen that sends a code through Firebase shows it, and the corporate code screen (no reCAPTCHA) does not', () => {
     expect(read('../../components/OtpScreen.js')).toContain('{recaptcha ? <RecaptchaNotice /> : null}');
-    for (const screen of ['login-otp', 'register-otp', 'forgot-password-otp', 'change-contact-otp']) {
+    for (const screen of ['login-otp', 'register-otp', 'forgot-password-otp', 'change-contact-otp', 'delete-account-otp']) {
       const source = read(`../../app/${screen}.js`);
       expect(source).toContain('usePhoneCode(step)');
       expect(source).toMatch(/\brecaptcha\b/);

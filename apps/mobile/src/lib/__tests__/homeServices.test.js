@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { HOME_SERVICES, AIR_OPTIONS, SERVICE_TILES } = require('../../data/mock');
 const { isPublicRoute } = require('../authGuard');
-const { COLUMNS, HOME_SIDE_PADDING, HOME_MAX_WIDTH, LABEL_SIZES, LONGEST_WORD_EM, gridFor } = require('../homeLayout');
+const { COLUMNS, HOME_SIDE_PADDING, HOME_MAX_WIDTH, LABEL_SIZES, LONGEST_WORD_EM, COLUMN_GAP, ROW_GAP, gridFor, longestWordEm } = require('../homeLayout');
 const i18n = JSON.parse(fs.readFileSync(path.join(__dirname, '../../data/i18n.json'), 'utf8'));
 
 const read = (relative) => fs.readFileSync(path.join(__dirname, relative), 'utf8');
@@ -111,7 +111,7 @@ describe('the services keep their navigation, Corporate Medical Solutions includ
 });
 
 describe('Marine Medical Safety and Medical Value Travel are full services, with the standard flow', () => {
-  const NEW = [['marine', 'Marine Medical Safety', 'IMG_AIR'], ['medvalue', 'Medical Value Travel', 'IMG_HOSPITAL']];
+  const NEW = [['marine', 'Marine Medical Safety', 'IMG_MARINES'], ['medvalue', 'Medical Value Travel', 'IMG_MEDICAL_VALUE']]; // their own pictures (assets/service-images)
   const services = JSON.parse(read('../../data/services.json'));
   test.each(NEW)('%s is the existing kind of tile: no placeholder, no route, opened as /service/<key>', (key) => {
     const entry = HOME_SERVICES.find((s) => s.key === key);
@@ -185,7 +185,7 @@ describe('Marine Medical Safety and Medical Value Travel are full services, with
     expect(files.filter((f) => /marine|medvalue|medical-value/i.test(path.basename(f)))).toEqual([]);
   });
   test('the grid and the All Services list can still draw a placeholder tile (none is one now)', () => {
-    expect(grid).toContain('if (s.placeholder) return <View');
+    expect(grid).toContain('if (placeholder) return <View');
     expect(all).toContain('if (s.placeholder) return <View');
   });
 });
@@ -207,7 +207,7 @@ describe('the Home grid: ALWAYS three columns, at every width', () => {
     const layout = codeOf(read('../homeLayout.js'));
     expect(layout).not.toMatch(/NARROW|columnsFor|labelSizeFor|FOUR_COLUMN_MIN_CELL|WIDE_COLUMNS/);
     expect(grid).not.toMatch(/columnsFor|NARROW|columns === 2|columns: 2/);
-    expect(grid).toContain('const { columns, gap, bleed, labelSize, lineHeight } = gridFor(width);');
+    expect(grid).toContain('const { columns, gap, rowGap, bleed, labelSize, lineHeight } = gridFor(width, lang);');
     expect(grid).toContain('i += columns) rows.push(items.slice(i, i + columns));');
   });
   test.each(WIDTHS)('%ipx: the three tiles and their gaps fit the screen exactly, with no sideways scroll', (w) => {
@@ -217,46 +217,93 @@ describe('the Home grid: ALWAYS three columns, at every width', () => {
     expect(g.bleed).toBe(HOME_SIDE_PADDING - g.pad);
     expect(g.pad + g.bleed).toBe(HOME_SIDE_PADDING);
   });
-  test('Home keeps its own spacing (18 padding, 8 gap) at every width, and does not reach into its padding', () => {
-    for (const w of [320, 360, 375, 390, 412, 600, 720]) { expect(gridFor(w).pad).toBe(18); expect(gridFor(w).gap).toBe(8); expect(gridFor(w).bleed).toBe(0); }
+  test('Home keeps its own 18 padding; 6 between columns and 18 between rows at every width, and does not reach into its padding', () => {
+    expect(COLUMN_GAP).toBe(6);
+    expect(ROW_GAP).toBe(18);
+    for (const w of [320, 360, 375, 390, 412, 600, 720]) {
+      const g = gridFor(w, 'EN');
+      expect(g.pad).toBe(18); expect(g.gap).toBe(6); expect(g.rowGap).toBe(18); expect(g.bleed).toBe(0);
+    }
   });
-  test('a tile is never narrower than 85, so a name keeps a readable width', () => {
+  test('a tile is never narrower than 85, so a name keeps a readable width (and the 58 tile always fits)', () => {
     for (let w = 320; w <= 1400; w += 1) expect(gridFor(w).cell).toBeGreaterThanOrEqual(85);
   });
-  test('names stay readable: 10.5 as before where there is room, never below 9.5', () => {
-    for (let w = 200; w <= 1400; w += 1) {
-      const size = gridFor(w).labelSize;
-      expect(LABEL_SIZES).toContain(size);
-      expect(size).toBeGreaterThanOrEqual(9.5);
+  test('names are 12/16 where the language\'s longest word fits at 12, never below 10', () => {
+    expect(LABEL_SIZES[0]).toBe(12);
+    for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
+      for (let w = 200; w <= 1400; w += 1) {
+        const size = gridFor(w, lang).labelSize;
+        expect(LABEL_SIZES).toContain(size);
+        expect(size).toBeGreaterThanOrEqual(10);
+      }
     }
-    for (const w of [320, 360, 375, 390, 412, 600]) expect(gridFor(w).labelSize).toBe(10.5);
+    for (const w of [360, 375, 390, 412, 600]) expect(gridFor(w, 'EN').labelSize).toBe(12);
+    for (const lang of ['HI', 'AR', 'JA', 'ZH-CN']) for (const w of [320, 360]) expect(gridFor(w, lang).labelSize).toBe(12);
+    expect(gridFor(390, 'DE').labelSize).toBe(12);
   });
-  test('the size is never scaled down further than needed: the longest word fits the tile at the chosen size', () => {
-    for (const w of [320, 360, 375, 390, 412, 600]) {
-      const g = gridFor(w);
-      expect(LONGEST_WORD_EM * g.labelSize).toBeLessThan(g.cell);
+  test('the size is never scaled down further than needed: the longest word of the language fits the tile, unbroken', () => {
+    for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) {
+      for (const w of [320, 360, 375, 390, 412, 600]) {
+        const g = gridFor(w, lang);
+        expect(longestWordEm(lang) * g.labelSize).toBeLessThan(g.cell);
+        const bigger = LABEL_SIZES[LABEL_SIZES.indexOf(g.labelSize) - 1];
+        if (bigger) expect(longestWordEm(lang) * bigger + 1.5).toBeGreaterThan(g.cell); // a bigger size would not have fitted
+      }
     }
+    expect(gridFor(320, 'EN').labelSize).toBe(11); // "Teleconsultation"
+    expect(gridFor(360, 'DE').labelSize).toBe(11.5); // "Medizintourismus"
+    expect(longestWordEm('XX')).toBe(Math.max(...Object.values(LONGEST_WORD_EM))); // an unknown language gets the most room
   });
-  test('the line height follows the size', () => {
-    for (const w of [320, 360, 390, 412]) expect(gridFor(w).lineHeight).toBe(Math.round(gridFor(w).labelSize * 1.35));
+  test('the line height follows the size: 12/16', () => {
+    expect(gridFor(390, 'EN').lineHeight).toBe(16);
+    for (const w of [320, 360, 390, 412]) for (const lang of ['EN', 'HI', 'AR', 'DE', 'JA', 'ZH-CN']) { const g = gridFor(w, lang); expect(g.lineHeight).toBe(Math.round((g.labelSize * 4) / 3)); }
   });
   test('odd inputs give the normal layout, not a broken one', () => {
     for (const w of [undefined, null, NaN, 0, -5]) expect(gridFor(w).columns).toBe(3);
   });
-  test('the grid draws three columns with that gap, wraps a name onto up to three lines, and does not shrink text', () => {
-    expect(grid).toContain("<View style={{ gap: 12, marginHorizontal: -bleed }}>");
-    expect(grid).toContain("flexDirection: 'row', gap }}");
-    expect(grid).toContain('fontSize: labelSize, lineHeight, color: NAVY, textAlign:');
-    expect(grid).toContain('numberOfLines={3}');
-    expect(grid).not.toContain('adjustsFontSizeToFit');
+  test('the grid draws three columns with those gaps; a name is never cut off, reserves two lines, and stays at the top of its row', () => {
+    expect(grid).toContain('<View style={{ gap: rowGap, marginHorizontal: -bleed }}>');
+    expect(grid).toContain("flexDirection: 'row', alignItems: 'flex-start', gap }}");
+    expect(grid).toContain("const label = { fontSize: labelSize, lineHeight, minHeight: 2 * lineHeight * (fontScale || 1), color: NAVY, textAlign: 'center', alignSelf: 'stretch', ...BREAK_LONG_WORDS };");
+    expect(grid).toContain("const BREAK_LONG_WORDS = Platform.OS === 'web' ? { overflowWrap: 'anywhere', wordBreak: 'break-word' } : null;"); // a word wider than its cell (very large system font) stays in its cell
+    expect(grid).toContain('<Text className="font-inter-semibold" style={labelStyle}>{name}</Text>');
+    expect(grid).not.toMatch(/numberOfLines|adjustsFontSizeToFit|ellipsizeMode/);
+    expect(grid).toContain("const NAVY = '#0D2340';");
   });
   test('the last row is padded so tiles stay the same width', () => {
     expect(grid).toContain('row.length < columns && Array.from({ length: columns - row.length }');
   });
-  test('the tiles keep their icon box, centred', () => {
-    expect(grid).toContain('width: 48, height: 48, borderRadius: 14');
-    expect(grid).toContain("alignItems: 'center', gap: 6");
+  test('the tile: 58 x 58, radius 18, white, a 1px #E1E6F0 line, a soft shadow (a small elevation on Android); the name 9 below it, centred', () => {
+    expect(grid).toContain('const TILE = 58;');
+    expect(grid).toContain('const TILE_RADIUS = 18;');
+    expect(grid).toContain("width: TILE, height: TILE, borderRadius: TILE_RADIUS, borderWidth: 1, borderColor: '#E1E6F0'");
+    expect(grid).toContain("const TILE_BG = '#FFFFFF';");
+    expect(grid).toContain('android: { elevation: 2, shadowColor: NAVY }');
+    expect(grid).toContain('default: { shadowColor: NAVY, shadowOpacity: 0.07, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } }');
+    expect(grid).toContain('const LABEL_GAP = 9;');
+    expect(grid).toContain("alignItems: 'center', gap: LABEL_GAP");
     expect(grid).toContain("textAlign: 'center'");
+  });
+  test('the icons are the same icons, at 25, in black (navy #0D2340, as the service icons everywhere else), not the brand blue', () => {
+    expect(grid).toContain('const ICON = 25;');
+    expect(grid).toContain("const NAVY = '#0D2340';");
+    expect(grid).toContain('<ServiceIcon serviceKey={s.key} size={ICON} color={NAVY} fill={NAVY} fillOpacity={0.12} />');
+    expect(grid).toContain('<LayoutGrid size={ICON} color={NAVY} strokeWidth={1.8} />');
+    expect(grid).not.toMatch(/BRAND|COLORS\.primary/);
+  });
+  test('pressed: the tile goes #F5F6FB and shrinks to 0.96; with Reduce Motion only the colour changes, with no animation', () => {
+    expect(grid).toContain("const TILE_BG_PRESSED = '#F5F6FB';");
+    expect(grid).toContain('const PRESSED_SCALE = 0.96;');
+    expect(grid).toContain('backgroundColor: pressed ? TILE_BG_PRESSED : TILE_BG');
+    expect(grid).toContain('if (reduceMotion) { scale.set(1); return; }');
+    expect(grid).toContain('scale.set(withTiming(isPressed ? PRESSED_SCALE : 1, { duration: PRESS_MS }));');
+  });
+  test('the whole cell (tile + name) is one button, at least 48 x 48, read as the service name', () => {
+    expect(grid).toContain('accessibilityRole="button"');
+    expect(grid).toContain('accessibilityLabel={name}');
+    expect(grid).toContain("const cell = { flex: 1, minWidth: 48, minHeight: 48, alignItems: 'center', gap: LABEL_GAP };");
+    expect(grid).toContain('name={s.more ? t(\'home_more\') : t(s.title)}');
+    expect(grid.match(/<Pressable\b/g)).toHaveLength(1); // no second button inside the cell
   });
 });
 
@@ -318,9 +365,9 @@ describe('one icon per service everywhere: Home\'s ServiceIcon is the only place
     const users = files.filter((f) => /import \{[^}]*\bServiceIcon(Tile)?\b[^}]*\} from '[^']*home\/ServiceIcon'|from '\.\/ServiceIcon'/.test(src(f))).map(rel).sort();
     expect(users).toEqual([
       'app/air-ambulance.js', 'app/all-services.js', 'app/request-details.js', 'components/home/ActiveRequestCard.js', 'components/home/ServicesGrid.js', 'components/request/RequestFrame.js',
-      'components/request/ReviewParts.js', 'components/requests/RequestCard.js', 'components/tracking/TrackingBanner.js', 'components/tracking/TrackingRequestCard.js',
-      'components/feedback/FeedbackRequestCard.js', // the request on the feedback screens
-      'components/tracking/TrackingTicketBanner.js', // the refined Tracking Details banner (the old TrackingBanner.js stays until the merge is finished)
+      'components/request/ReviewParts.js', 'components/requests/RequestCard.js', 'components/tracking/TrackingRequestCard.js',
+      'components/review/GoogleReviewSheet.js', // the request in the Google Review sheet
+      'components/tracking/TrackingTicketBanner.js', // the Tracking Details banner (the old TrackingBanner.js was retired)
     ].sort());
   });
   test('no other file draws service icon shapes of its own (only ServiceIcon.js and the brand marks of the social buttons have SVG paths)', () => {
@@ -336,7 +383,7 @@ describe('one icon per service everywhere: Home\'s ServiceIcon is the only place
       if (!m) continue;
       for (const name of m[1].split(',').map((x) => x.trim().split(/\s+as\s+/)[0])) if (SERVICE_LIKE.includes(name)) hits.push(`${rel(f)}:${name}`);
     }
-    expect(hits.sort()).toEqual(['app/notifications.js:Hospital', 'app/notifications.js:Plane']); // notification categories (flight, hospital), not services
+    expect(hits.sort()).toEqual([]); // none: the notifications screen no longer imports Plane or Hospital either
   });
   test('the old hand-and-heart Mortal Remains drawing is gone everywhere', () => {
     for (const f of files) expect({ file: rel(f), old: /M19 14c1\.49|M12 5 9\.04|\bHEART\b/.test(src(f)) }).toEqual({ file: rel(f), old: false });
@@ -361,7 +408,7 @@ describe('every service icon has the Home look: navy, a soft navy fill, a white 
     expect(icons).not.toContain('SERVICE_TONE[key]'); // no per-service colour is read any more
   });
   test('no caller overrides the colour of a service icon with anything but navy', () => {
-    const files = ['app/air-ambulance.js', 'app/all-services.js', 'app/request-details.js', 'components/home/ServicesGrid.js', 'components/request/ReviewParts.js', 'components/requests/RequestCard.js', 'components/tracking/TrackingBanner.js'];
+    const files = ['app/air-ambulance.js', 'app/all-services.js', 'app/request-details.js', 'components/home/ServicesGrid.js', 'components/request/ReviewParts.js', 'components/requests/RequestCard.js']; // (the ticket banner's chip icon is the brand blue on white, by design: trackingTicketBanner.test.js)
     for (const f of files) {
       for (const m of src(f).matchAll(/<ServiceIcon [^>]*>/g)) expect({ f, tag: m[0], navy: /color=\{(NAVY|C\.navy)\}/.test(m[0]) && /fill=\{(NAVY|C\.navy)\}/.test(m[0]) && /fillOpacity=\{0\.12\}/.test(m[0]) }).toMatchObject({ navy: true });
     }

@@ -5,14 +5,14 @@ import { Building2, ChevronDown } from 'lucide-react-native';
 import { genderLabels } from '../../lib/genderLabels';
 import { useApp } from '../../state/AppContext';
 import { nameOf } from '../../lib/phoneCountry';
-import { displayNameOf, countryDisplay } from '../../lib/countryNames';
+import { countryDisplay } from '../../lib/countryNames';
 import { pickRequestPhoneCountry } from '../../lib/requestForm';
 import { isValidMobileNumber, isValidName } from '../../lib/validators';
 import {
   ADDRESS_MAX, COMPANY_MAX, EMPLOYEES_MAX, EMPLOYEES_MIN, GENDERS, PROGRAMME_KEYS, codePointLength, companyProblem, corporateStep1Problems, corporateText, employeeCountProblem,
   isValidOfficeCountry, isValidServiceDate, officeAddressProblem, programmeName,
 } from '../../lib/corporateMedical';
-import { CountryPicker } from '../NationalityPhone';
+import { CountryPicker, PhoneCodeButton } from '../NationalityPhone';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { ChoiceChips, FieldError, FieldHeader } from './fields';
 import { HomeDateField } from './HomeDateField';
@@ -86,13 +86,7 @@ export function CorporateStep1() {
       <Anchor id="phone">
         <FieldLabel required>{text('corp_patient_contact')}</FieldLabel>
         <View className="flex-row gap-2">
-          <Pressable
-            onPress={() => setPicking('phone')} accessibilityRole="button" accessibilityLabel={`${t('phone_country_code_label')}, ${displayNameOf(draft.phoneCountry)} ${draft.cc}`}
-            className="min-h-[48px] min-w-[96px] flex-row items-center justify-center gap-1 rounded-[10px] border-[1.5px] border-field bg-input px-3 active:opacity-80"
-          >
-            <Text className="text-[13px]">{draft.phoneCountry} {draft.cc}</Text>
-            <ChevronDown size={16} color="#97A4B8" />
-          </Pressable>
+          <PhoneCodeButton iso={draft.phoneCountry} dial={draft.cc} label={t('phone_country_code_label')} onPress={() => setPicking('phone')} />
           <Input className="flex-1" placeholder={t('ph_enter_number')} keyboardType="phone-pad" value={draft.phone} onChangeText={(phone) => updateDraft({ phone })} />
         </View>
         {(attempted || draft.phone) && !isValidMobileNumber(draft.phone, draft.cc)
@@ -144,7 +138,7 @@ export function CorporateStep1() {
 
       {/* The phone's code picker only changes the dialling code; the office country has its own picker and its own draft keys, so neither moves the other. */}
       <CountryPicker
-        visible={picking === 'phone'} title={t('phone_country_code_label')} selected={draft.phoneCountry}
+        visible={picking === 'phone'} title={t('phone_country_code_label')} selected={draft.phoneCountry} showDial
         onPick={(code) => { setPicking(null); updateDraft(pickRequestPhoneCountry(draft, code)); }} onClose={() => setPicking(null)}
       />
       <CountryPicker

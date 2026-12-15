@@ -639,7 +639,7 @@ describe('the Marine service page figures', () => {
     expect(marine.features).toEqual([
       '24/7 Tele-Medical Advice for the Vessel', 'Port-Side Ambulance & Hospital Coordination', 'Medical Evacuation & Repatriation', 'Crew Illness & Injury Case Management',
     ]);
-    expect(marine.img).toBe('IMG_AIR');
+    expect(marine.img).toBe('IMG_MARINES');
   });
   test('every other service page keeps its figures exactly (none of them lost an entry)', () => {
     for (const [key, entry] of Object.entries(SERVICES)) {
@@ -679,6 +679,6 @@ describe('isolation: nothing else was changed to get here', () => {
   test('the Marine service page content is the one that was there (the page, its description and its features)', () => {
     expect(SERVICES.marine.title).toBe('Marine Medical Safety');
     expect(SERVICES.marine.features).toHaveLength(4);
-    expect(SERVICES.marine.img).toBe('IMG_AIR');
+    expect(SERVICES.marine.img).toBe('IMG_MARINES');
   });
 });

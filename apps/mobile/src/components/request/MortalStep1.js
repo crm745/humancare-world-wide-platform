@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { ChevronDown } from 'lucide-react-native';
 import { genderLabels } from '../../lib/genderLabels';
 import { useApp } from '../../state/AppContext';
-import { displayNameOf, countryDisplay } from '../../lib/countryNames';
+import { countryDisplay } from '../../lib/countryNames';
 import { locationProblems } from '../../lib/locationRules';
 import { pickRequestCountry, pickRequestPhoneCountry } from '../../lib/requestForm';
 import { isValidMobileNumber, isValidName } from '../../lib/validators';
@@ -13,7 +13,7 @@ import {
   AGE_MAX, MORTAL_GENDERS, MORTAL_MODES, MORTAL_MODE_LABEL_KEYS, MORTAL_RELATIONS, MORTAL_SCOPES, MORTAL_SCOPE_LABEL_KEYS, PLACE_MAX,
   isValidDeathDate, isValidMortalAge, isValidTransferDate, mortalStep1Problems,
 } from '../../lib/mortalRemains';
-import { CountryPicker } from '../NationalityPhone';
+import { CountryPicker, PhoneCodeButton } from '../NationalityPhone';
 import CityField from './CityField';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { ChoiceChips, FieldError, FieldHeader } from './fields';
@@ -128,13 +128,7 @@ export function MortalStep1() {
       <Anchor id="phone">
         <FieldLabel required>{t('field_contact_number')}</FieldLabel>
         <View className="flex-row gap-2">
-          <Pressable
-            onPress={() => setPicking('phone')} accessibilityRole="button" accessibilityLabel={`${t('phone_country_code_label')}, ${displayNameOf(draft.phoneCountry)} ${draft.cc}`}
-            className="min-h-[48px] min-w-[96px] flex-row items-center justify-center gap-1 rounded-[10px] border-[1.5px] border-field bg-input px-3 active:opacity-80"
-          >
-            <Text className="text-[13px]">{draft.phoneCountry} {draft.cc}</Text>
-            <ChevronDown size={16} color="#97A4B8" />
-          </Pressable>
+          <PhoneCodeButton iso={draft.phoneCountry} dial={draft.cc} label={t('phone_country_code_label')} onPress={() => setPicking('phone')} />
           <Input className="flex-1" placeholder={t('ph_enter_number')} keyboardType="phone-pad" value={draft.phone} onChangeText={(phone) => updateDraft({ phone })} />
         </View>
         {(attempted || draft.phone) && !isValidMobileNumber(draft.phone, draft.cc)
@@ -143,7 +137,7 @@ export function MortalStep1() {
 
       <Anchor id="location">
         <CityField
-          required label={t('field_location')} testID="origin-city" structured={false} localized
+          required label={t('field_mortal_location')} testID="origin-city" structured={false} localized
           value={draft.location} city={draft.originCity}
           countryIso={draft.countryIso} countryName={draft.country} restrictToCountry
           onChangeText={(location) => updateDraft({ location, originCity: null })}
@@ -154,7 +148,7 @@ export function MortalStep1() {
 
       <Anchor id="dest">
         <CityField
-          required label={t('field_destination')} testID="destination-city" structured={false} localized
+          required label={t('field_mortal_destination')} testID="destination-city" structured={false} localized
           value={draft.dest} city={draft.destCity}
           onChangeText={(dest) => updateDraft({ dest, destCity: null })}
           onSelect={(city) => updateDraft({ destCity: city, dest: city.label })}
@@ -174,7 +168,7 @@ export function MortalStep1() {
         onPick={(code) => { setPicking(null); updateDraft(pickRequestCountry(draft, code)); }} onClose={() => setPicking(null)}
       />
       <CountryPicker
-        visible={picking === 'phone'} title={t('phone_country_code_label')} selected={draft.phoneCountry}
+        visible={picking === 'phone'} title={t('phone_country_code_label')} selected={draft.phoneCountry} showDial
         onPick={(code) => { setPicking(null); updateDraft(pickRequestPhoneCountry(draft, code)); }} onClose={() => setPicking(null)}
       />
     </RequestFrame>

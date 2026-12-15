@@ -23,16 +23,17 @@ describe('flagEmoji', () => {
 
 describe('the country list rows', () => {
   const picker = read('components', 'NationalityPhone.js');
-  const rows = picker.slice(picker.indexOf('renderItem'), picker.indexOf('// "Nationality" with the phone number'));
-  test('each row has the flag and the name; the dial code is not shown, nor read out', () => {
+  const rows = picker.slice(picker.indexOf('renderItem'), picker.indexOf('// The button of a phone number\'s country code'));
+  test('each row has the flag and the name; the dial code only in a phone code list (showDial), where it is also read out', () => {
     expect(rows).toContain('{flagEmoji(item.code)}');
     expect(rows).toContain('{displayNameOf(item.code)}');
-    expect(rows).not.toMatch(/item\.dial|\.dial\b/);
-    expect(rows).toContain('accessibilityLabel={displayNameOf(item.code)}');
+    expect(rows).toContain("const dial = showDial ? dialOf(item.code) : '';");
+    expect(rows).toContain('accessibilityLabel={dial ? `${displayNameOf(item.code)}, ${dial}` : displayNameOf(item.code)}');
+    expect(picker).toContain('export function CountryPicker({ visible, title, selected, onPick, onClose, showDial = false })'); // Nationality / Country lists: names only, as before
   });
   test('the flag sits in a fixed-width slot before the name, so the names line up', () => {
     expect(rows).toContain("width: 30, fontSize: 22, lineHeight: 28, textAlign: 'center'");
-    expect(rows.indexOf('flagEmoji(item.code)')).toBeLessThan(rows.indexOf('displayNameOf(item.code)}</Text>'));
+    expect(rows.indexOf('{flagEmoji(item.code)}</Text>')).toBeLessThan(rows.lastIndexOf('{displayNameOf(item.code)}')); // the drawn name, after the flag
   });
   test('selection, the ticked row, the search by name and the ISO value picked are unchanged', () => {
     expect(picker).toContain('onPress={() => pick(item.code)}');

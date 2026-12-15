@@ -205,10 +205,6 @@ describe('the one-minute refresh (a fake clock)', () => {
     stop();
     expect(shown).toEqual(['Just now', '1 min ago', '2 min ago']);
   });
-  test('the screen starts it on mount and stops it on unmount', () => {
-    const banner = read('../../components/tracking/TrackingBanner.js');
-    expect(banner).toContain('useEffect(() => startMinuteTicker(() => setNow(Date.now())), []);'); // the effect returns the stopper
-  });
 });
 
 describe('the drawn picture of every service', () => {
@@ -241,14 +237,12 @@ describe('the drawn picture of every service', () => {
     expect(IM.bannerImageFor('air')).toBe(IM.BANNER_IMAGES.privatecharter);
     for (const key of ['nonsense', '', undefined, null, 'constructor', 'toString', 42, {}]) expect(IM.bannerImageFor(key)).toBeNull();
   });
-  test('every picture file is bundled with the app, is the file\'s own shape, and is required by the banner', () => {
-    const banner = read('../../components/tracking/TrackingBanner.js');
+  test('every picture file exists and is the file\'s own shape', () => {
     for (const [, [image, width, height]] of Object.entries(TABLE)) {
       const file = path.join(__dirname, '../../../assets/images/banner', image + '.png');
       expect(fs.existsSync(file)).toBe(true);
       const bytes = fs.readFileSync(file);
       expect(bytes.readUInt32BE(16) / bytes.readUInt32BE(20)).toBeCloseTo(width / height, 1);
-      expect(banner).toContain(`'${image}': require('../../../assets/images/banner/${image}.png')`);
     }
   });
   test('the old placement helpers are gone', () => {
@@ -394,22 +388,6 @@ describe('the ticket: the city names', () => {
     expect(v.to).toBe('Visakhapatnam');
     expect(v.label).toContain(long);
   });
-  test('in the component, the cities, the title and the fact values have no line limit (they wrap); only the chip and the REQ number are one line', () => {
-    const src = read('../../components/tracking/TrackingBanner.js');
-    expect((src.match(/numberOfLines/g) || []).length).toBe(2);
-    expect(src).toContain('<Text style={[BIG, { textAlign: start }]}>{v.from}</Text>');
-    expect(src).toContain('<Text style={[BIG, { textAlign: end }]}>{v.to}</Text>');
-    expect(src).toContain('<Text style={[FACT_VALUE, { textAlign: start }]}>{f.value}</Text>');
-    expect(src).not.toMatch(/ellipsizeMode|adjustsFontSizeToFit/);
-  });
-  test('each city takes at most 38%; the picture gives way first, down to 64 wide, and fits 96 x 52 (contain)', () => {
-    const src = read('../../components/tracking/TrackingBanner.js');
-    expect((src.match(/maxWidth: '38%'/g) || []).length).toBe(2);
-    expect(src).toContain("flex: 1, minWidth: 64, height: 52");
-    expect(src).toContain("width: '100%', maxWidth: 96, height: 52");
-    expect(src).toContain('style={{ width: 104, height: 64 }}');
-    expect(src).toContain('resizeMode="contain"');
-  });
 });
 
 describe('the ticket: right to left (Arabic)', () => {
@@ -419,12 +397,6 @@ describe('the ticket: right to left (Arabic)', () => {
     expect(v.from).toBe('Mumbai');
     expect(v.facts.map((f) => f.label)).toEqual([i18n.AR.lbl_status, i18n.AR.tb_col_updated, i18n.AR.tb_col_pickup]);
     expect(v.label).toContain(translate(i18n, 'AR', 'tb_a11y_route', { from: 'Mumbai', to: 'Delhi' }));
-  });
-  test('the text is aligned to the start and end of the reading direction, and the picture is not mirrored', () => {
-    const src = read('../../components/tracking/TrackingBanner.js');
-    expect(src).toContain("const start = isRTL ? 'right' : 'left';");
-    expect(src).toContain("const end = isRTL ? 'left' : 'right';");
-    expect(src).not.toMatch(/scaleX|transform:/);
   });
 });
 
@@ -440,12 +412,6 @@ describe('the spoken label of the card', () => {
   });
   test('a missing time, status or date is left out, not read as "undefined"', () => {
     expect(B.bannerAccessibilityLabel({ reference: 'REQ-1', hasRoute: false, shortName: '', serviceName: 'Some Service' }, t)).toBe('Some Service, REQ-1');
-  });
-  test('the card is read as one item; the picture, the glow and the tear line are skipped', () => {
-    const src = read('../../components/tracking/TrackingBanner.js');
-    expect(src).toContain('accessible accessibilityRole="summary" accessibilityLabel={v.label}');
-    expect(src).toContain('<Image source={source} accessible={false} importantForAccessibility="no"');
-    expect((src.match(/importantForAccessibility="no-hide-descendants"/g) || []).length).toBe(2);
   });
 });
 
@@ -522,7 +488,8 @@ describe('the banner modules agree with each other (a name imported from one mus
   // A missing export is not an error at import time: the name is just undefined, and the first call fails ("photoKeyFor is not a function"). So every named import
   // of the banner modules, in the code that uses them, is checked against what the module really exports.
   const MODULES = { trackingBanner: '../trackingBanner', trackingBannerConfig: '../trackingBannerConfig', trackingBannerImages: '../trackingBannerImages' };
-  const CONSUMERS = ['../trackingDetailsView.js', '../../components/tracking/TrackingBanner.js', '../../components/tracking/TrackingDetails.js'];
+  // the live consumers (the old components/tracking/TrackingBanner.js was retired)
+  const CONSUMERS = ['../trackingDetailsView.js', '../trackingTicketBanner.js', '../../components/tracking/TrackingTicketBanner.js', '../../components/tracking/TrackingDetails.js'];
   test('every named import of a banner module exists, as a function or a value, in that module', () => {
     let checked = 0;
     for (const file of CONSUMERS) {
@@ -535,7 +502,7 @@ describe('the banner modules agree with each other (a name imported from one mus
         }
       }
     }
-    expect(checked).toBe(6); // the scan really found the imports (1 + 1 in the view, 4 in the banner)
+    expect(checked).toBe(10); // the scan really found the imports (1 + 1 in the view, 5 in lib/trackingTicketBanner.js, 3 in the ticket banner)
   });
   test('the removed photo helpers are not used anywhere any more', () => {
     for (const file of [...CONSUMERS, '../trackingBannerConfig.js', '../trackingBanner.js', '../trackingBannerImages.js']) expect(read(file)).not.toMatch(/photoKeyFor|photoKey\b/);

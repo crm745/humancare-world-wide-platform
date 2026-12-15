@@ -1,8 +1,8 @@
 import { Text, View } from 'react-native';
 import { ArrowRight, Check } from 'lucide-react-native';
 import { useApp } from '../../state/AppContext';
-// TODO(after the merge): the old components/tracking/TrackingBanner.js and lib/trackingBannerImages.js (with its banner pictures) are no longer drawn here and can be
-// removed once the unfinished merge is finished (TrackingBanner.js is still listed as conflicted, so it is left untouched for now).
+// The top card is TrackingTicketBanner; the old components/tracking/TrackingBanner.js has been retired. lib/trackingBannerImages.js stays: lib/trackingDetailsView.js
+// still imports it.
 import TrackingTicketBanner from './TrackingTicketBanner';
 import { C, Card, FONT, Section, WRAP } from '../request/DetailsParts';
 import { COLORS } from '../../theme/colors';

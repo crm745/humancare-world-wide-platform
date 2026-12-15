@@ -115,6 +115,8 @@ function missingFormFields(r) {
   if (!r.preferredDate) miss.push('preferredDate');
   if (!r.travelType) miss.push('travelType');
   if (!r.origin || !r.destination) miss.push('route');
+  // An Organ Transfer has no Critical Level or Oxygen (the validation neither requires nor stores them).
+  if (r.travelType === 'organ_transfer') return miss;
   if (!r.criticalLevel) miss.push('criticalLevel');
   if (r.oxygenRequired === null || r.oxygenRequired === undefined) miss.push('oxygenRequired');
   else if (r.oxygenRequired === true && !(Number.isInteger(r.oxygenFlowLpm) && r.oxygenFlowLpm > 0)) miss.push('oxygenFlowLpm');

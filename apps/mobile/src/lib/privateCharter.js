@@ -66,6 +66,12 @@ export const isPrivateCharterAge = (value) => {
 
 // The revised Private Charter form's choices (the same keys as the backend's request.constants).
 export const TRAVEL_TYPES = ['patient_transfer', 'organ_transfer'];
+export const ORGAN_TRANSFER = 'organ_transfer';
+// An Organ Transfer moves an organ, not a patient: Critical Level and Oxygen Required do not apply, so they are not asked and never sent.
+// Its description is "Organ / Transplant Details" and its upload "Supporting Documents" (the same fields and API names as Patient Transfer).
+export const isOrganTransfer = (draft) => !!draft && isPrivateCharter(draft.service) && draft.travelType === ORGAN_TRANSFER;
+// Critical Level and Oxygen Required: Private Charter only, and not on an Organ Transfer.
+export const asksClinicalNeeds = (draft) => !!draft && isPrivateCharter(draft.service) && draft.travelType !== ORGAN_TRANSFER;
 export const CRITICAL_LEVELS = ['icu', 'ventilated', 'tracheostomy', 'ward', 'inotropic', 'home'];
 // Critical Level is a multi-select: the chosen keys, each at most once, in the order of the form (a bare key from an older draft is a list of one).
 export const orderedCriticalLevels = (value) => {
@@ -97,6 +103,8 @@ export const singleChoice = (list) => (list.length === 1 ? list[0] : '');
 // deceased fields. Optional values the person left empty are left out.
 export function buildPrivateCharterPayload(draft) {
   const contact = contactE164(draft.cc, draft.phone);
+  // Organ Transfer: Critical Level and Oxygen are left out, whatever the draft still holds from a Patient Transfer chosen earlier.
+  const clinical = draft.travelType !== ORGAN_TRANSFER;
   return {
     serviceKey: PRIVATE_CHARTER_KEY,
     serviceType: PRIVATE_CHARTER_SERVICE_TYPE,
@@ -110,10 +118,10 @@ export function buildPrivateCharterPayload(draft) {
     preferredDate: draft.date || undefined,
     travelType: draft.travelType || undefined,
     description: draft.desc || undefined,
-    criticalLevel: orderedCriticalLevels(draft.criticalLevel),
-    oxygenRequired: typeof draft.oxygenRequired === 'boolean' ? draft.oxygenRequired : undefined,
+    criticalLevel: clinical ? orderedCriticalLevels(draft.criticalLevel) : undefined,
+    oxygenRequired: clinical && typeof draft.oxygenRequired === 'boolean' ? draft.oxygenRequired : undefined,
     // The rate is sent only with "Yes"; with "No" (or unanswered) it is never sent, whatever was typed before.
-    oxygenFlowLpm: draft.oxygenRequired === true && isOxygenFlow(draft.oxygenFlowLpm) ? Number(String(draft.oxygenFlowLpm).trim()) : undefined,
+    oxygenFlowLpm: clinical && draft.oxygenRequired === true && isOxygenFlow(draft.oxygenFlowLpm) ? Number(String(draft.oxygenFlowLpm).trim()) : undefined,
   };
 }
 

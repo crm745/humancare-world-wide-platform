@@ -323,7 +323,7 @@ describe('P2: external links and toast duration', () => {
     (function walk(dir) { for (const e of fs.readdirSync(path.join(SRC, dir), { withFileTypes: true })) { if (e.isDirectory()) { walk(`${dir}/${e.name}`); } else if (/\.js$/.test(e.name)) files.push(`${dir}/${e.name}`); } }('components'));
     const raw = files.filter((f) => /Linking\.openURL\(/.test(read(f)));
     expect(raw).toEqual(['components/request/CityField.js']); // (that one already has its own .catch)
-    for (const file of ['app/help-support.js', 'app/request-details.js', 'app/request/submitted.js', 'components/sos/SosModal.js', 'components/RecaptchaNotice.js']) expect({ file, uses: read(file).includes('useOpenLink()') }).toEqual({ file, uses: true });
+    for (const file of ['app/help-support.js', 'app/request-details.js', 'app/request/submitted.js', 'components/sos/SosModal.js']) expect({ file, uses: read(file).includes('useOpenLink()') }).toEqual({ file, uses: true });
     expect(read('lib/useOpenLink.js')).toContain("toast(failureMessage || t('link_open_failed'))");
   });
   test('a toast stays long enough to read: 2.2 s for a short message, up to 7 s for a long one', () => {

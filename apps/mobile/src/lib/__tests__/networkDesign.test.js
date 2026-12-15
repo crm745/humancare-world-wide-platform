@@ -359,7 +359,12 @@ describe('translations', () => {
     }
   });
   test('the translation table for a native-speaker check exists and lists every new or changed string', () => {
-    const table = fs.readFileSync(path.join(SRC, '..', '..', '..', 'docs', 'network-design-refs', 'translations.md'), 'utf8');
+    const file = path.join(SRC, '..', '..', '..', 'docs', 'network-design-refs', 'translations.md');
+    // Fails (never skips) when the document is missing, and says which file it needs.
+    if (!fs.existsSync(file)) {
+      throw new Error(`Missing translation table for the native-speaker check: ${path.relative(path.join(SRC, '..', '..', '..'), file)} (expected at ${file}). It must list every key in NEW_KEYS and cc_body_offline, cc_body_server, cc_body_generic.`);
+    }
+    const table = fs.readFileSync(file, 'utf8');
     for (const key of NEW_KEYS) expect(table).toContain(`\`${key}\``);
     for (const key of ['cc_body_offline', 'cc_body_server', 'cc_body_generic']) expect(table).toContain(`\`${key}\``);
   });

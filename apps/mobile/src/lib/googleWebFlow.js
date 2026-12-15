@@ -16,6 +16,9 @@ export const RESULT_KEY = 'hc_google_result'; // what the popup found: { state, 
 export const CHANNEL_NAME = 'hc-google-auth';
 export const PENDING_MAX_AGE_MS = 10 * 60 * 1000; // a sign-in that has been open longer than this is stale
 export const WAIT_MAX_MS = 3 * 60 * 1000; // the person never finished: the attempt ends quietly
+// Shown ONLY when window.open() returned null (the browser refused to create the popup). Never inferred from popup.closed or window.opener:
+// Google's Cross-Origin-Opener-Policy makes those read "closed" / null while the popup is open.
+export const POPUP_BLOCKED_MESSAGE = 'The sign-in window was blocked. Allow pop-ups for this site and try again.';
 
 // A random string (hex) from the browser's crypto.
 export function randomToken(bytes = 16, cryptoObject = (typeof globalThis !== 'undefined' ? globalThis.crypto : undefined)) {

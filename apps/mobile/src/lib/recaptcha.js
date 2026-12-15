@@ -4,7 +4,9 @@
 // adds its badge (.grecaptcha-badge, fixed bottom-right) to <body>, and the app is a single page, so the badge outlives the
 // sign-in screens: it is still there after login, under the floating SOS button. The script cannot be unloaded safely (removing
 // the verifier breaks a send still in flight), so the badge is hidden with CSS everywhere except the sign-in screens, and
-// the notice Google asks for when the badge is hidden is shown on every screen that uses reCAPTCHA.
+// the notice Google asks for when the badge is hidden ("This site is protected by reCAPTCHA.", components/RecaptchaNotice.js)
+// is shown on every screen that uses reCAPTCHA. It carries no links to Google's Privacy Policy or Terms of Service: Google
+// dropped those from its badge on April 2, 2026 and recommends removing them from sites too.
 const normalise = (pathname) => {
   const path = String(pathname || '/').split('?')[0].split('#')[0];
   return path.length > 1 ? path.replace(/\/+$/, '') : '/';
@@ -19,7 +21,3 @@ export const BADGE_STYLE_ID = 'hc-recaptcha-badge-style';
 export const BADGE_ATTRIBUTE = 'data-recaptcha-badge';
 // Hidden unless the page says it is on a sign-in screen. (visibility, not display: the script keeps working.)
 export const BADGE_CSS = `html:not([${BADGE_ATTRIBUTE}="visible"]) .grecaptcha-badge { visibility: hidden !important; }`;
-
-// Google's own links, for the notice.
-export const RECAPTCHA_PRIVACY_URL = 'https://policies.google.com/privacy';
-export const RECAPTCHA_TERMS_URL = 'https://policies.google.com/terms';

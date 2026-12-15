@@ -6,6 +6,7 @@ import { useApp } from '../../state/AppContext';
 import { SOS_HELPLINES } from '../../data/mock';
 import { emergencyUrl, whatsappUrl } from '../../lib/sos';
 import { useOpenLink } from '../../lib/useOpenLink';
+import { holdSosOpen } from '../../lib/sosOpen';
 import { useReduceMotion } from '../skeleton/hooks';
 import { Text } from '../ui';
 import { PressBox } from '../PressBox';
@@ -52,6 +53,8 @@ export function SosModal({ visible, onClose }) {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
   const [progress] = useState(() => new Animated.Value(0));
+  // Tells other dialogs (the Google Review sheet) that SOS is on screen, so they wait (lib/sosOpen.js). Nothing about SOS changes.
+  useEffect(() => (visible ? holdSosOpen() : undefined), [visible]);
 
   useEffect(() => {
     if (!visible || reduceMotion) return undefined;

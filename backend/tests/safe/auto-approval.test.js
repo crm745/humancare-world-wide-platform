@@ -276,6 +276,12 @@ describe('eligibility rules', () => {
     expect(missingFormFields(request({ oxygenRequired: null }))).toEqual(['oxygenRequired']);
     expect(missingFormFields(request())).toEqual([]);
   });
+
+  test('an Organ Transfer is complete without Critical Level or Oxygen; a Patient Transfer still needs both', () => {
+    expect(missingFormFields(request({ travelType: 'organ_transfer', criticalLevel: null, oxygenRequired: null, oxygenFlowLpm: null }))).toEqual([]);
+    expect(missingFormFields(request({ travelType: 'organ_transfer', criticalLevel: null, patientAge: null }))).toEqual(['patientAge']);
+    expect(missingFormFields(request({ travelType: 'patient_transfer', criticalLevel: null, oxygenRequired: null }))).toEqual(['criticalLevel', 'oxygenRequired']);
+  });
 });
 
 describe('the engine', () => {

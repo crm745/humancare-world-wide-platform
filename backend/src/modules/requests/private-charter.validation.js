@@ -23,6 +23,7 @@ const {
 } = require('../../common/constants/request.constants');
 
 const ISO_COUNTRY_CODES = new Set(COUNTRIES.map((country) => country.code));
+const ORGAN_TRANSFER = 'organ_transfer';
 
 // Fields a Private Charter request may carry. Anything else is refused, not dropped.
 // `patientLocation` is not one of them: it only repeated `origin`, so it is refused (see
@@ -224,6 +225,11 @@ function validatePrivateCharterRequest(body, { now = Date.now(), cities = {} } =
       else if (text) data.description = text;
     }
   }
+
+  // --- Organ Transfer: no Critical Level and no Oxygen -------------------------------------
+  // An organ, not a patient, is moved: the app does not ask either question. Neither is required, and neither is stored, even
+  // when sent (an older app version still asks both), so an Organ Transfer never carries a patient's clinical answers.
+  if (body.travelType === ORGAN_TRANSFER) return { fields, data, legacy };
 
   // --- Critical level: a list of one or more choices, no repeats ---------------------------
   // Always an array (a bare string is refused). Returned in the order of the form, whatever the order sent.

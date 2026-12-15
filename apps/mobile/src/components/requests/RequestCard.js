@@ -17,7 +17,7 @@ const MUTED = '#5B6B84';
 const FONT = { 400: 'Inter_400Regular', 500: 'Inter_500Medium', 600: 'Inter_600SemiBold', 700: 'Inter_700Bold', 800: 'Inter_800ExtraBold' };
 
 // `footer` (optional): a row drawn at the bottom of the card but OUTSIDE its button, so it is its own control (a button inside the card's button
-// would be merged into it by a screen reader). My Requests passes the feedback row of a completed request (components/feedback/FeedbackEntry.js).
+// would be merged into it by a screen reader). No screen passes one at the moment (the old feedback row was removed); it stays for any later row.
 // Without a footer the card is exactly as before.
 export function RequestCard({ item, onPress, t, isRTL, isNew, footer = null }) {
   const v = cardView(item, t);

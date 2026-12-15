@@ -34,8 +34,7 @@ import { COLORS } from '../theme/colors';
 import { PressBox } from '../components/PressBox';
 import { ConnectionBanner } from '../components/network/ConnectionBanner';
 import { useOpenLink } from '../lib/useOpenLink';
-import { FeedbackEntry } from '../components/feedback/FeedbackEntry';
-import { showFeedbackEntry } from '../lib/feedback';
+import { GoogleReviewInvite } from '../components/review/GoogleReviewInvite';
 
 // Request Details, drawn to the design. Everything on it is worked out in lib/requestDetailsView.js; this file only
 // draws it. Every value wraps (nothing is cut off) except a file name, which is one line with an ellipsis.
@@ -196,8 +195,6 @@ export default function RequestDetails() {
           <PendingUploadsNoticeView state={pendingUploads} />
           <Summary view={view} t={t} onDownload={downloadSummary} offline={isOffline} onContact={() => open('tel:+919699999065')} />
           <StatusCard view={view} request={request} t={t} />
-          {/* Under the Completed banner, only when the request's own status is exactly 'completed' (lib/feedback.js; development builds only). */}
-          {showFeedbackEntry(request) ? <FeedbackEntry variant="button" requestId={request.id} reference={request.referenceNumber} /> : null}
 
           {view.patient.fields.length ? (
             <Section title={t(view.patient.titleKey)}>
@@ -234,6 +231,8 @@ export default function RequestDetails() {
               <AdditionalDocuments request={request} onUploaded={reload} pendingUploads={pendingUploads} />
             </>
           ) : null}
+          {/* LAST on the page: the Google Review card (after the sheet was closed) and the sheet itself, only for a completed request with an approved review page (lib/googleReview.js). */}
+          <GoogleReviewInvite request={request} />
         </Reveal>
       </Body>
       {view.showTrackingBar ? (

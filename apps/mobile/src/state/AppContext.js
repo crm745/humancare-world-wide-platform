@@ -175,6 +175,11 @@ export function AppProvider({ children }) {
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToastMsg(null), toastDuration(msg)); // long enough to read: 2.2 s for a short message, up to 7 s for a long one
   }, []);
+  // Takes a message away early, but only if it is still the one on screen: a newer message is never removed (e.g. the web Google
+  // "sign-in window was blocked" warning once the popup has opened, lib/useSocialAuth.js).
+  const clearToast = useCallback((msg) => {
+    setToastMsg((shown) => (shown === msg ? null : shown));
+  }, []);
 
   const updateDraft = useCallback((patch) => {
     setDraft((d) => ({ ...d, ...patch }));
@@ -335,9 +340,10 @@ export function AppProvider({ children }) {
       serverErrors,
       setServerErrors,
       toast,
+      clearToast,
       toastMsg,
     }),
-    [lang, setLang, t, session, authStatus, savedSession, retryAuth, refreshProfile, profile, draft, updateDraft, serverErrors, toast, toastMsg, savedDraft, refreshSavedDraft, resumeDraft, discardDraft, clearDraftEverywhere]
+    [lang, setLang, t, session, authStatus, savedSession, retryAuth, refreshProfile, profile, draft, updateDraft, serverErrors, toast, clearToast, toastMsg, savedDraft, refreshSavedDraft, resumeDraft, discardDraft, clearDraftEverywhere]
   );
 
   // Nothing is drawn until the language is known (a moment at most); sign-in restoration above keeps running.

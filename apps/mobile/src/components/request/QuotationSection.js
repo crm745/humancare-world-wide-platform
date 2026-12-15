@@ -8,6 +8,7 @@ import { formatDisplayDate } from '../../lib/requestShape';
 import { Spinner } from '../Spinner';
 import { Sheet } from '../widgets';
 import { Button, Card, Field, InfoRow, Text } from '../ui';
+import { COLORS } from '../../theme/colors';
 
 const TONE = {
   available: 'bg-warning-soft text-warning',
@@ -82,7 +83,7 @@ export default function QuotationSection({ request, onChanged, className = 'mt-5
 
   let body = null;
   if (q.status === 'loading') {
-    body = <View className="items-center py-5"><Spinner size={22} color="#1A73E8" trackColor="#E7F0FE" /></View>;
+    body = <View className="items-center py-5"><Spinner size={22} color={COLORS.primary} trackColor={COLORS.primarySoft} /></View>;
   } else if (q.status === 'error') {
     body = (
       <View>

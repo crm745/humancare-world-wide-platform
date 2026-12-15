@@ -22,7 +22,7 @@ const FULL = {
   location: 'City General Hospital, Andheri West, Mumbai, Maharashtra, India', dest: 'Sunrise Heart Institute, Baner, Pune, Maharashtra, India',
   date: '2026-11-15', urgency: 'urgent_24h', desc: 'Post-operative cardiac patient needing monitoring during the transfer.',
   care: ['care_stable'], mobility: 'wheelchair', equipOxygen: true, oxygenLpm: '4', equipVentilator: false,
-  travelType: 'organ_transfer', criticalLevel: ['ecmo'], oxygenRequired: true, oxygenFlowLpm: '4',
+  travelType: 'patient_transfer', criticalLevel: ['ecmo'], oxygenRequired: true, oxygenFlowLpm: '4',
   airlineMode: 'stretcher', mortalTransfer: 'domestic', transferScope: 'domestic', transportMode: 'private_charter', relation: 'Father', deathPlace: 'Sunrise Heart Institute, Pune', deathDate: '2026-10-01',
   teleScope: 'international', teleType: 'house_call', address: 'Flat 4B, Rose Villa\nMG Road, Pune 411001', allergies: 'Penicillin.',
   homeAddress: 'Flat 4B, Rose Villa  \r\nMG Road, Pune 411001\n', homeCaretakers: ['nurse', 'caretaker'], homeCareHours: '12_hours', homeCareLevel: 'full_icu', homeOxygen: 'yes',
@@ -69,7 +69,7 @@ describe('everything filled in', () => {
     expect(v.trip.to).toBe(FULL.dest);
     expect(v.trip.rows).toEqual([
       { key: 'date', label: 'Date of service', value: '15 Nov 2026', full: false },
-      { key: 'travelType', label: 'Travel type', value: 'Organ Transfer', full: false },
+      { key: 'travelType', label: 'Travel type', value: 'Patient Transfer', full: false },
     ]);
   });
   test('Medical: urgency chip, condition, care level, mobility, and only the equipment that is on', () => {
@@ -205,7 +205,7 @@ describe('every service shows every field its form collects', () => {
     oxygenLpm: (v) => (!!v.medical.equipment && v.medical.equipment.items.includes('Oxygen (4 LPM)')) || v.medical.details.some((r) => r.key === 'oxygen' && r.value === 'Oxygen (4 LPM)'),
     equipVentilator: () => true, // false in FULL (see below: checked with a draft that has it on)
     airlineMode: (v) => v.medical.travel === 'Stretcher', // Travel type is in the Medical details (it was on the Trip)
-    travelType: (v) => v.trip.rows.some((r) => r.key === 'travelType' && r.value === 'Organ Transfer'),
+    travelType: (v) => v.trip.rows.some((r) => r.key === 'travelType' && r.value === 'Patient Transfer'),
     criticalLevel: (v) => v.medical.criticalLevel === 'ECMO',
     oxygenRequired: (v) => v.medical.oxygen === 'Yes, 4 LPM',
     oxygenFlowLpm: (v) => v.medical.oxygen === 'Yes, 4 LPM',

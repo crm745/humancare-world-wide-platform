@@ -153,6 +153,49 @@ describe('Step 1', () => {
     expect(page).toContain("t('field_deceased_name')");
     expect(page).not.toContain('Full name of the deceased"');
   });
+  test('the two places say "Location of the Deceased" and "Destination for the Deceased", with HMR-only keys (the shared keys are unchanged)', () => {
+    const page = read('components/request/MortalStep1.js');
+    expect(page).toContain("required label={t('field_mortal_location')} testID=\"origin-city\"");
+    expect(page).toContain("required label={t('field_mortal_destination')} testID=\"destination-city\"");
+    expect(page).not.toMatch(/t\('field_location'\)|t\('field_destination'\)/);
+    // the fields themselves are the same: same values, same city lookup, same errors
+    expect(page).toContain('value={draft.location} city={draft.originCity}');
+    expect(page).toContain('value={draft.dest} city={draft.destCity}');
+    expect(page).toContain('error={locationError(places.location, draft.location)}');
+    expect(page).toContain('error={locationError(places.dest, draft.dest)}');
+    expect(t('field_mortal_location')).toBe('Location of the Deceased');
+    expect(t('field_mortal_destination')).toBe('Destination for the Deceased');
+    const expected = {
+      HI: ['दिवंगत का स्थान', 'दिवंगत का गंतव्य'],
+      AR: ['موقع المتوفى', 'وجهة المتوفى'],
+      DE: ['Aufenthaltsort der verstorbenen Person', 'Zielort für die verstorbene Person'],
+      JA: ['故人の所在地', '故人の搬送先'],
+      'ZH-CN': ['逝者所在地', '逝者目的地'],
+    };
+    for (const [lang, [location, destination]] of Object.entries(expected)) {
+      expect([tIn(lang)('field_mortal_location'), tIn(lang)('field_mortal_destination')]).toEqual([location, destination]);
+    }
+    // the shared labels still say what they said, in every language
+    expect([t('field_location'), t('field_destination')]).toEqual(['Current location', 'Destination']);
+    expect([tIn('HI')('field_location'), tIn('AR')('field_location'), tIn('DE')('field_location'), tIn('JA')('field_location'), tIn('ZH-CN')('field_location')])
+      .toEqual(['वर्तमान स्थान', 'الموقع الحالي', 'Aktueller Standort', '現在地', '当前所在地']);
+    expect([tIn('HI')('field_destination'), tIn('AR')('field_destination'), tIn('DE')('field_destination'), tIn('JA')('field_destination'), tIn('ZH-CN')('field_destination')])
+      .toEqual(['गंतव्य', 'الوجهة', 'Zielort', '目的地', '目的地']);
+  });
+  test('no other service shows the HMR labels: Air Ambulance, Private Charter, Ground and the rest keep theirs', () => {
+    const users = [];
+    const walk = (dir) => {
+      for (const name of fs.readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (fs.statSync(full).isDirectory()) { if (name !== '__tests__') walk(full); } else if (name.endsWith('.js') && /field_mortal_(location|destination)/.test(fs.readFileSync(full, 'utf8'))) users.push(path.relative(path.join(__dirname, '../..'), full).replace(/\\/g, '/'));
+      }
+    };
+    walk(path.join(__dirname, '../..'));
+    expect(users).toEqual(['components/request/MortalStep1.js']);
+    const shared = read('app/request/step1.js'); // Air Ambulance, Private Charter, Ground Ambulance and the other standard forms
+    expect(shared).toContain("required label={t(charter ? 'field_origin_city' : 'field_location')}");
+    expect(shared).toContain("required label={t(charter ? 'field_destination_city' : 'field_destination')}");
+  });
 });
 
 describe('Step 2', () => {

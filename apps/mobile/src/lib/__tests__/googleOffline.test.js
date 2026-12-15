@@ -156,7 +156,7 @@ describe('the connection drops during the flow, or a provider or server never an
     const hook = read('lib/useSocialAuth.js');
     expect(hook).toContain("toast(isOfflineError(err) ? t('net_google_offline') : err.code === TIMEOUT_CODE ? t('net_social_timeout') : errorText(err, t));");
     expect(hook).toContain('if (isOffline) watch.abort();');
-    expect(hook).toContain('getIdToken: () => watch.run(google.signIn())');
+    expect(hook).toContain('getIdToken: () => watch.run(google.signIn({ onBlocked: showBlocked, onUnblocked: hideBlocked })),');
     expect(hook).not.toMatch(/Spinner|setBusy|loading/); // nothing here can spin for ever
     expect(offlineError('x').code).toBe(OFFLINE_CODE);
   });

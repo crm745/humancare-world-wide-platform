@@ -156,14 +156,15 @@ describe('layout: long translations wrap instead of being cut or running off the
   test('choose-login: the card text takes the room left of the icon and wraps', () => {
     expect(read('app/choose-login.js')).toContain('<View className="min-w-0 flex-1">');
   });
-  // The ticket banner (STATUS / UPDATED / PICKUP or DATE under a tear line) replaced the white two-cell strip: its labels and values have no line limit at all, so a longer translation wraps
-  // and is never cut; only the chip's service name and the request number stay on one line.
-  test('Tracking banner: the column labels and values wrap, never cut; only the chip and the request number are one line', () => {
-    const banner = read('components/tracking/TrackingBanner.js');
-    expect(banner).toContain('<Text style={[FACT_LABEL, { textAlign: start }]}>{f.label}</Text>');
-    expect(banner).toContain('<Text style={[FACT_VALUE, { textAlign: start }]}>{f.value}</Text>');
-    expect((banner.match(/numberOfLines/g) || []).length).toBe(2);
-    expect(banner).not.toMatch(/adjustsFontSizeToFit|ellipsizeMode/);
+  // The active ticket banner (components/tracking/TrackingTicketBanner.js; the old TrackingBanner.js was retired): STATUS / UPDATED under a tear line. No text on it has a
+  // line limit at all, so a longer translation of a column label or value wraps and is never cut; the request number never shrinks (it moves under the chip instead).
+  test('Tracking banner: the column labels and values wrap, never cut', () => {
+    const banner = read('components/tracking/TrackingTicketBanner.js');
+    expect(banner).toContain("<Text style={[LABEL, { textAlign: start }]}>{t('lbl_status')}</Text>");
+    expect(banner).toContain("<Text style={[LABEL, { textAlign: start }]}>{t('tb_col_updated')}</Text>");
+    expect(banner).toContain('<Text style={[VALUE, { flexShrink: 1, textAlign: start }]}>{v.status.label}</Text>');
+    expect(banner).toContain('<Text style={[VALUE, { textAlign: start }]}>{v.updated}</Text>');
+    expect(banner).not.toMatch(/numberOfLines|adjustsFontSizeToFit|ellipsizeMode/);
   });
   test('Tracking banner: on a 320 px phone each column is about 78 px wide, so every word of a column label fits on its line (no word broken in two)', () => {
     // 11.5 px bold capitals with 0.06em spacing take about 8.2 px a letter in the Latin script: 9 letters is about 74 px
