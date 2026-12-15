@@ -23,6 +23,7 @@ const { markHomecareApprovedIfReady } = require('./homecare-approval');
 const {
   MOBILITY, URGENCY, EQUIPMENT, isTransportKey, PRIVATE_CHARTER_KEY, PRIVATE_CHARTER_SERVICE_TYPE,
   isCommercialAirKey, isGroundKey, usesCriticalLevelPage, oxygenLpmProblem, commercialAirCareLevelProblem,
+  GROUND_TRAVEL_TYPES, groundCareLevelProblem,
 } = require('../../common/constants/request.constants');
 const { validatePrivateCharterRequest, isObject } = require('./private-charter.validation');
 const { parseClientRequestId } = require('./client-request-id');
@@ -34,9 +35,10 @@ const { resolveCityRefs, getVerifiedCity } = require('../geo/geo.service');
 const { isTeleStructuredRequest, isStructuredTeleRow, validateTeleRequest } = require('./tele-consultation.validation');
 const { toPatientRequest, toPatientRequests } = require('./request-response');
 const { isMortalKey, isMortalRequestKey, OLD_MORTAL_KEYS, validateMortalRequest } = require('./mortal-remains.validation');
-const { isMortalDealKey } = require('../bitrix/bitrix-config');
+const { isMortalDealKey, isGroundDealKey } = require('../bitrix/bitrix-config');
 const { afterMortalScanClean } = require('../bitrix/hmr-document-auto-share');
 const { afterHomecareUpload } = require('../bitrix/hhc-document-auto-share');
+const { afterGroundScanClean } = require('../bitrix/ga-document-auto-share');
 const { isHomeKey, validateHomeRequest } = require('./home-healthcare.validation');
 const { isMvtStructuredRequest, cityRefOf, validateMvtRequest } = require('./medical-value-travel.validation');
 const { isMarineStructuredRequest, cityRefOf: marineCityRefOf, validateMarineRequest } = require('./marine-medical-safety.validation');
@@ -76,7 +78,28 @@ function medicalFieldsError(body) {
   if (present(body.urgency) && !URGENCY.includes(body.urgency)) {
     return `Invalid urgency. Use one of: ${URGENCY.join(', ')}`;
   }
-  return groundIssueError(body) || criticalLevelCareError(body) || onBoardEquipmentError(body) || oxygenLpmError(body);
+  return (
+    groundTravelTypeError(body)
+    || groundIssueError(body)
+    || criticalLevelCareError(body)
+    || groundCareLevelError(body)
+    || onBoardEquipmentError(body)
+    || oxygenLpmError(body)
+  );
+}
+
+// Ground Ambulance: Travel type is mandatory (acls or bsls). Every other service on the generic path refuses travelType.
+function groundTravelTypeError(body) {
+  if (!isGroundKey(body.serviceKey)) {
+    return present(body.travelType) ? 'travelType is only accepted for Ground Ambulance requests' : null;
+  }
+  if (!present(body.travelType) || body.travelType === '') {
+    return 'travelType is required for Ground Ambulance requests (acls or bsls)';
+  }
+  if (typeof body.travelType !== 'string' || !GROUND_TRAVEL_TYPES.includes(body.travelType)) {
+    return `Invalid travelType. Use one of: ${GROUND_TRAVEL_TYPES.join(', ')}`;
+  }
+  return null;
 }
 
 // Ground Ambulance: the Present Medical Issue (the request's description) is mandatory. Enforced here whatever the app did; the text is stored as typed.
@@ -103,11 +126,17 @@ function onBoardEquipmentError(body) {
     : null;
 }
 
-// Commercial Air and Ground Ambulance have their own care levels (ICU, Ventilated, Tracheostomy, ECMO), checked on the server. Every other
-// service keeps its careLevel exactly as before; Private Charter never gets here (its own validator, above, is untouched).
+// Commercial Air has its own care levels (ICU, Ventilated, Tracheostomy, ECMO), checked on the server. Ground Ambulance has its own
+// care levels per travelType (checked in groundCareLevelError). Every other service keeps its careLevel exactly as before; Private Charter never gets here.
 function criticalLevelCareError(body) {
-  if (!usesCriticalLevelPage(body.serviceKey) || !present(body.careLevel)) return null;
+  if (!isCommercialAirKey(body.serviceKey) || !present(body.careLevel)) return null;
   return commercialAirCareLevelProblem(body.careLevel);
+}
+
+// Ground Ambulance care level: optional (omitted or empty accepted); ACLS allows ga_home, ga_ward, ga_tracheostomy, ga_ventilator; BSLS allows ga_home, ga_ward only.
+function groundCareLevelError(body) {
+  if (!isGroundKey(body.serviceKey) || !present(body.careLevel)) return null;
+  return groundCareLevelProblem(body.careLevel, body.travelType);
 }
 
 // Oxygen flow rate (LPM), Commercial Air and Ground Ambulance. Checked on the server whatever the app did: required when
@@ -506,6 +535,9 @@ async function uploadRequestDocument(req, res, next) {
       if (isMortalDealKey(request.serviceKey)) {
         // HMR clean scan + S3 storage succeeded: best-effort automatic sharing authorization (inert unless explicitly enabled).
         await afterMortalScanClean({ requestId: request.id, documentId: document.id }).catch(() => undefined);
+      }
+      if (isGroundDealKey(request.serviceKey)) {
+        await afterGroundScanClean({ requestId: request.id, documentId: document.id }).catch(() => undefined);
       }
       if (request.serviceKey === 'homecare') {
         // HHC is approved only after the selected report count is present as clean Case documents. A failed scan never reaches this point.

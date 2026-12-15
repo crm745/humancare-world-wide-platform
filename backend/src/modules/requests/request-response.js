@@ -8,7 +8,7 @@
 // The PDF summary (request-summary.pdf.js) and the other server-side code read the full row themselves; this is only
 // for what goes out in a response.
 
-const { criticalLevelList, PRIVATE_CHARTER_KEY, isCommercialAirKey, isMortalRequestKey } = require('../../common/constants/request.constants');
+const { criticalLevelList, PRIVATE_CHARTER_KEY, isCommercialAirKey, isGroundKey, isMortalRequestKey } = require('../../common/constants/request.constants');
 const { PROFILE_ACTUAL } = require('../bitrix/bitrix-profiles');
 const { toThousandths } = require('../payments/payment-money');
 
@@ -73,11 +73,11 @@ function addTracking(out, request, caseRecord, options) {
   if (flow === TRACKING_FLOW_FIVE_STAGE) out.trackingStage = fiveStageOf(request, options && options.newRequest ? null : caseRecord);
 }
 
-// Commercial Airlines only: has the patient accepted the quotation that is still current? A yes/no for the app's tracking, and nothing else about any
+// Commercial Airlines and Ground Ambulance: has the patient accepted the quotation that is still current? A yes/no for the app's tracking, and nothing else about any
 // quotation (no id, version, amount, status or file). It says nothing about the service having started or been paid. Absent for every other service, and
 // when the Case's quotations were not loaded (say nothing rather than guess).
 function addQuotationAccepted(out, request, caseRecord) {
-  if (!isCommercialAirKey(request.serviceKey) || caseRecord === undefined) return;
+  if ((!isCommercialAirKey(request.serviceKey) && !isGroundKey(request.serviceKey)) || caseRecord === undefined) return;
   if (isObject(caseRecord) && !Array.isArray(caseRecord.quotations)) return;
   out.quotationAccepted = isObject(caseRecord) && caseRecord.quotations.some((q) => isObject(q) && q.status === 'accepted' && q.supersededAt == null);
 }

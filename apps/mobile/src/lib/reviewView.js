@@ -9,12 +9,12 @@
 //   - every field the form collects for the service is here (see FORM_FIELDS below, which the tests check against the draft).
 import { hasValue } from './emptyValue';
 import {
-  baseServiceName, charterTravelLabel, countryLabel, criticalLevelLabel, oxygenLabel, extOf, formatDateOnly, genderLabel, isMortalKey, isTransportRequest, mobilityLabel, phoneLabel, relationLabel,
+  baseServiceName, charterTravelLabel, countryLabel, criticalLevelLabel, groundTravelLabel, oxygenLabel, extOf, formatDateOnly, genderLabel, isMortalKey, isTransportRequest, mobilityLabel, phoneLabel, relationLabel,
   textOf, transferTypeKey, travelTypeKey, urgencyView,
 } from './requestDetailsView';
 import { serviceKeyOf } from './myRequestsView';
 import { formatSize } from './documentHistoryView';
-import { asksEquipment, parseOxygenLpm } from './requestForm';
+import { asksEquipment, careLevelOptionsFor, GROUND_TRAVEL_TYPES, parseOxygenLpm } from './requestForm';
 import { isOrganTransfer } from './privateCharter';
 import { TELE_SCOPE_LABEL_KEYS, TELE_SERVICE_KEY, TELE_TYPE_LABEL_KEYS, isHouseCall } from './teleConsultation';
 import { MORTAL_MODE_LABEL_KEYS, MORTAL_SCOPE_LABEL_KEYS } from './mortalRemains';
@@ -40,6 +40,7 @@ export const FORM_FIELDS = {
   // Private Charter (revised form) asks these in place of care level, mobility, equipment and urgency.
   privatecharter: { travelType: 'trip', criticalLevel: 'medical', oxygenRequired: 'medical', oxygenFlowLpm: 'medical' },
   commercialair: { airlineMode: 'medical', oxygenLpm: 'medical' },
+  ground: { travelType: 'trip', oxygenLpm: 'medical' },
   // Mortal Remains: the deceased's details, and the Transfer Scope and Transport Mode (two separate choices), are patient details.
   mortal: { transferScope: 'patient', transportMode: 'patient', relation: 'patient', deathPlace: 'patient', deathDate: 'patient' },
   // Teleconsultation: Scope, Type and the Current Address are patient details; the allergies and the House Call's visit date (`date`) are medical.
@@ -218,6 +219,9 @@ export function reviewView(draft, service, t) {
     field('country', t('field_country'), countryLabel(d.country)),
   ]);
 
+  const commercial = /^commercialair(_|$)/.test(service.key);
+  const ground = /^ground(_|$)/.test(service.key);
+
   // Teleconsultation has no trip (no destination): its address is in the patient section.
   // Medical Value Travel shows its two cities (its date is a medical detail, and it has no transfer type).
   const trip = tele || home || corporate ? { from: '', to: '', rows: [] } : mvt || marine ? { from: textOf(d.location), to: textOf(d.dest), rows: [] } : {
@@ -226,14 +230,12 @@ export function reviewView(draft, service, t) {
     to: textOf(d.dest),
     rows: compact([
       field('date', t(mortal ? 'rd_date_transfer' : 'rd_date_service'), formatDateOnly(d.date)),
-      field('travelType', t('field_travel_type'), charter ? charterTravelLabel(d.travelType, t) : ''),
+      field('travelType', t('field_travel_type'), charter ? charterTravelLabel(d.travelType, t) : (ground && GROUND_TRAVEL_TYPES.includes(d.travelType)) ? groundTravelLabel(d.travelType, t) : ''),
       mortal ? null : field('transfer', t('field_mortal_transfer'), transfer ? t(transfer) : ''), // (Mortal Remains' scope is in the patient section)
     ]),
   };
 
   // Commercial Air: Oxygen carries its flow rate ("Oxygen (4 LPM)"); every other service shows plain Oxygen.
-  const commercial = /^commercialair(_|$)/.test(service.key);
-  const ground = /^ground(_|$)/.test(service.key);
   const lpm = (commercial || ground) && d.equipOxygen === true ? parseOxygenLpm(d.oxygenLpm) : null;
   // Required on board per service (Commercial Air: no Ventilator; Ground: Oxygen only), and no Patient mobility for either.
   const base = commercial ? 'commercialair' : ground ? 'ground' : service.key;
@@ -243,7 +245,7 @@ export function reviewView(draft, service, t) {
     conditionLabel: marine ? marineText(t, 'marine_history') : mvt ? mvtText(t, 'mvt_history') : tele || ground ? t('field_present_issue') : home ? t('req_medical_history') : t(mortal ? 'req_details' : charter ? 'req_medical_history' : 'req_condition'),
     // Home Healthcare's Medical History is shown exactly as typed (whitespace-only counts as not entered).
     condition: corporate ? '' : home || mvt || marine ? (typeof d.desc === 'string' && d.desc.trim() !== '' ? d.desc : '') : textOf(d.desc),
-    care: transport ? (Array.isArray(d.care) ? d.care.filter(hasValue).map((key) => t(key)) : []) : [],
+    care: transport ? (Array.isArray(d.care) ? d.care.filter((key) => hasValue(key) && (!ground || careLevelOptionsFor('ground', null, d.travelType).includes(key))).map((key) => t(key)) : []) : [],
     travel: travel ? t(travel) : '',
     mobility: transport && !commercial && !ground ? mobilityLabel(d.mobility, t) : '',
     // Only the items that are on: none on means the whole row is left out.
@@ -301,8 +303,8 @@ export function fieldsFor(serviceKey) {
     delete out.equipVentilator;
   }
   if (base === 'ground') {
-    // Ground Ambulance: critical levels and Oxygen with its flow rate; no Patient mobility, Cardiac monitor or Ventilator
-    Object.assign(out, { oxygenLpm: FORM_FIELDS.commercialair.oxygenLpm });
+    // Ground Ambulance: Travel type, GA care levels and Oxygen with its flow rate; no Patient mobility, Cardiac monitor or Ventilator
+    Object.assign(out, FORM_FIELDS.ground);
     delete out.mobility;
     delete out.equipCardiac;
     delete out.equipVentilator;

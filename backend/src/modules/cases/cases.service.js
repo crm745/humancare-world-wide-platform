@@ -5,7 +5,8 @@ const { SAFE_DOCUMENT_SELECT } = require('../documents/document-response');
 const { ADMIN_STAGE_SOURCE, ADMIN_STAGE_ACTOR, caseDeps, failureCode, notifyPatient } = require('./case-stage-notice');
 const { createLead } = require('../bitrix/bitrix.service');
 const { leadInputFromCase } = require('../bitrix/bitrix-lead');
-const { isBitrixSyncEnabled } = require('../bitrix/bitrix-config');
+const { isBitrixSyncEnabled, isGroundDealKey } = require('../bitrix/bitrix-config');
+const { hasConfirmedPayment } = require('../payments/payment-settlement');
 const { requireCaseNumbering, caseReference } = require('../../common/safety/case-reference');
 
 const VALID_CASE_STATUSES = ['submitted', 'scheduled', 'in_progress', 'completed', 'cancelled'];
@@ -164,13 +165,24 @@ async function applyStageChange(caseId, stage, note, deps) {
   const caseRecord = await getCaseById(caseId);
   // Read apart from CASE_INCLUDE, which is what clients receive. A request's service never changes.
   const owner = caseRecord.serviceRequest ? await prisma.case.findUnique({ where: { id: caseRecord.id }, select: { serviceRequest: { select: { serviceKey: true } } } }) : null;
-  const commercial = isCommercialAirKey(owner && owner.serviceRequest && owner.serviceRequest.serviceKey);
+  const serviceKey = owner && owner.serviceRequest && owner.serviceRequest.serviceKey;
+  const commercial = isCommercialAirKey(serviceKey);
+  const ground = isGroundDealKey(serviceKey);
 
   // 1. The stage change: one transaction, thrown on any failure.
   const { updated, stageEvent } = await prisma.$transaction(async (tx) => {
     // A Commercial Case: completing it needs full settlement, and one under Deal review is Superadmin only (both under the Case lock). Every other
     // service, and a corporate Case (no service request), is not affected.
     if (commercial) await require('../bitrix/deal-review').assertStageChangeAllowed(tx, { caseId: caseRecord.id, stage, actor: deps && deps.actor });
+    if (ground && (stage === 'in_progress' || stage === 'completed')) {
+      await tx.$queryRaw`SELECT id FROM cases WHERE id = ${caseRecord.id} FOR UPDATE`;
+      if (!(await hasConfirmedPayment(tx, caseRecord.id))) {
+        const err = new Error('Payment must be settled before moving a Ground Ambulance Case to In progress or Completed.');
+        err.statusCode = 409;
+        err.publicCode = 'payment_not_settled';
+        throw err;
+      }
+    }
     const updatedCase = await tx.case.update({ where: { id: caseRecord.id }, data: { status: stage } });
     // The persisted stage event is the stable reference for the patient's notification.
     // A Case of a patient's service request is marked as an admin stage change: the explicit eligibility marker of the recovery job

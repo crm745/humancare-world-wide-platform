@@ -15,10 +15,11 @@
 // ServiceRequest that is in the review workflow (reviewStatus not NULL, so the historical NULL requests are
 // never enqueued) and that has no Bitrix Lead. Corporate Cases (serviceRequestId NULL) are always refused.
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
-const { stampProfile, activeProfileName, PROFILE_ACTUAL, PROFILE_HMR, PROFILE_HHC } = require('./bitrix-profiles');
+const { stampProfile, activeProfileName, PROFILE_ACTUAL, PROFILE_HMR, PROFILE_HHC, PROFILE_GA } = require('./bitrix-profiles');
 const { isCommercialDealKey } = require('./bitrix-config');
 const { mortalDealEligibilityProblem } = require('./hmr-deal');
 const { homecareDealEligibilityProblem } = require('./hhc-deal');
+const { groundDealEligibilityProblem } = require('./ga-deal');
 
 // The link's profile stamp: the profile configured now, or nothing (a link with no stamp reads as the test pipeline, never the actual one).
 const profileStamp = (env) => { const name = activeProfileName(env); return name ? { profile: name } : {}; };
@@ -170,6 +171,26 @@ async function ensureHomecareDealCreation(tx, caseRecord, request) {
   return { link, event, linkCreated, eventCreated };
 }
 
+// Ground Ambulance (Category 18): enqueued in the request-creation transaction when GA Deal is active.
+async function enqueueGroundDealCreation(tx, caseRecord, request) {
+  const problem = groundDealEligibilityProblem(caseRecord, request);
+  if (problem) throw new Error(`Bitrix Deal creation not recorded: ${problem}.`);
+  const link = await tx.bitrixDealLink.create({ data: { caseId: caseRecord.id, syncStatus: 'pending', profile: PROFILE_GA } });
+  const event = await tx.integrationOutbox.create({
+    data: {
+      eventType: DEAL_CREATE_EVENT,
+      entityType: DEAL_ENTITY_TYPE,
+      entityId: String(caseRecord.id),
+      caseId: caseRecord.id,
+      idempotencyKey: dealCreateIdempotencyKey(caseRecord.id),
+      payload: { caseId: caseRecord.id, serviceRequestId: request.id, profile: PROFILE_GA },
+      status: 'pending',
+      nextAttemptAt: new Date(),
+    },
+  });
+  return { link, event };
+}
+
 // Idempotent version used by the Admin approval, inside the approval's transaction. It writes only what is MISSING:
 // the Deal link (unique per Case) and the "bitrix.deal.create" event (unique key per Case). A Case that already has
 // its link and event (an older one, or a repeated call) gets nothing new, and a Case whose link already holds a Deal
@@ -203,4 +224,4 @@ async function ensureDealCreation(tx, caseRecord, request, env = process.env) {
   return { link, event, linkCreated, eventCreated };
 }
 
-module.exports = { enqueueDealCreation, enqueueCommercialDealCreation, ensureMortalDealCreation, ensureHomecareDealCreation, ensureDealCreation, assertDealCreationAllowed, assertDealEligible, dealCreateIdempotencyKey, dealRecoveryIdempotencyKey, DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE };
+module.exports = { enqueueDealCreation, enqueueCommercialDealCreation, ensureMortalDealCreation, ensureHomecareDealCreation, enqueueGroundDealCreation, ensureDealCreation, assertDealCreationAllowed, assertDealEligible, dealCreateIdempotencyKey, dealRecoveryIdempotencyKey, DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE };

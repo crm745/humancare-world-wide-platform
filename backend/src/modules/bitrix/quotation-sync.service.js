@@ -24,7 +24,7 @@
 const os = require('os');
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY } = require('./bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY } = require('./bitrix-config');
 const { quotationCaseProblem, quotationServiceKeys } = require('../quotations/quotation-eligibility');
 const { serviceCapabilityStatus } = require('./deal-services');
 const { serviceValueProblem } = require('./deal-document-safeguards');
@@ -33,7 +33,7 @@ const { hmrTestMarkerProblem } = require('../../common/safety/hmr-test-case-allo
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { gatewayForPass } = require('./queue/dispatcher');
 const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
-const { resolveProfile, activeProfileName, HMR_PROFILE, HOMECARE_PROFILE } = require('./bitrix-profiles');
+const { resolveProfile, activeProfileName, HMR_PROFILE, HOMECARE_PROFILE, GA_PROFILE } = require('./bitrix-profiles');
 const { linkProfileProblem, dealProblem, isClosedStage } = require('./bitrix-profile-runtime');
 const bitrixDealApi = require('./bitrix-deal.api');
 const defaultStore = require('./quotation-sync.store');
@@ -63,11 +63,11 @@ class ConcurrentChangeError extends Error {
 // HMR (mortal) and HHC (homecare) are synchronized exactly like Commercial in everything that matters here: no review step, no Private Charter identity binding and no "replaced under the
 // same file id" hold (so the unpublished-version rules are the plain ones), the accepted-quotation / invoice protection applies, and the downloaded file's checksum is
 // named in the audit trail. Private Charter is the only service that is not "direct".
-const isDirectQuotationKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey);
+const isDirectQuotationKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey);
 
 // Services with a Bitrix24 pipeline of their own run in a lane of their own, on a FIXED profile. Every other service is in the 'default' lane.
-const FIXED_LANE_PROFILES = Object.freeze({ hmr: HMR_PROFILE, hhc: HOMECARE_PROFILE });
-const laneOf = (serviceKey) => (isMortalDealKey(serviceKey) ? 'hmr' : isHomecareDealKey(serviceKey) ? 'hhc' : 'default');
+const FIXED_LANE_PROFILES = Object.freeze({ hmr: HMR_PROFILE, hhc: HOMECARE_PROFILE, ga: GA_PROFILE });
+const laneOf = (serviceKey) => (isMortalDealKey(serviceKey) ? 'hmr' : isHomecareDealKey(serviceKey) ? 'hhc' : isGroundDealKey(serviceKey) ? 'ga' : 'default');
 
 const makeWorkerId = () => `${os.hostname()}:${process.pid}:${crypto.randomBytes(4).toString('hex')}`.slice(0, 64);
 
@@ -328,7 +328,7 @@ async function processQuotationEvent(ctx, claim, lane = 'default') {
   }
   if (isClosedStage(profile, deal.STAGE_ID) || isClosedHomecareDeal(profile, deal)) return complete(ctx, claim, 'deal_closed', 'deal_closed');
 
-  const signature = readQuotationSignature(deal, quotationFields);
+  const signature = readQuotationSignature(deal, quotationFields, profile);
   if (signature.fileId === 'invalid') return retryLater(ctx, claim, 'file_field_unreadable', caseRecord);
   const head = await ctx.prisma.caseQuotation.findFirst({ where: { caseId: caseRecord.id }, orderBy: { versionNumber: 'desc' } });
 
@@ -342,7 +342,13 @@ async function processQuotationEvent(ctx, claim, lane = 'default') {
 
   // Only now the file itself: the one extra read that carries the download link, then the download.
   // HMR and HHC: this read is separate from the identity read above, so it also asserts the Deal's own category (16 or 22) in its answer; a missing category is a refusal.
-  const fileRead = await ctx.api.getDealFileField(claim.dealId, quotationFields.FILE, fixedLane ? { ...access, expectedCategoryId: profile.categoryId } : access);
+  const fileRead = await ctx.api.getDealFileField(
+    claim.dealId,
+    quotationFields.FILE,
+    fixedLane
+      ? { ...access, expectedCategoryId: profile.categoryId, ...(profile.quotationFileMultiple && { allowMultiple: true, fileId: signature.fileId }) }
+      : access,
+  );
   if (fileRead.status === 'not_found') return failDefinitively(ctx, claim, 'deal_not_found', caseRecord);
   if (fileRead.status !== 'ok') return retryLater(ctx, claim, 'bitrix_file_read_failed', caseRecord);
   if (!fileRead.file || fileRead.file.id !== signature.fileId) return retryLater(ctx, claim, 'file_changed_during_read', caseRecord);
@@ -407,10 +413,12 @@ async function runQuotationSync(overrides = {}) {
   const ids = [];
   const fixedLaneIds = new Map(); // event id -> lane, for events found by the HMR or HHC finder: processed in that lane only
   for (const serviceKey of services) {
-    if (serviceKey === MORTAL_SERVICE_KEY || serviceKey === HOMECARE_SERVICE_KEY) {
+    if (serviceKey === MORTAL_SERVICE_KEY || serviceKey === HOMECARE_SERVICE_KEY || serviceKey === GROUND_SERVICE_KEY) {
       const found = serviceKey === MORTAL_SERVICE_KEY
         ? await ctx.store.findHmrCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env), ctx.env)
-        : await ctx.store.findHomecareCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env));
+        : serviceKey === HOMECARE_SERVICE_KEY
+          ? await ctx.store.findHomecareCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env))
+          : await ctx.store.findGroundCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env));
       for (const id of found) fixedLaneIds.set(id, laneOf(serviceKey));
       ids.push(...found);
       continue;

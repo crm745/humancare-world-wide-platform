@@ -9,9 +9,10 @@ const { serviceValueProblem } = require('../bitrix/deal-document-safeguards');
 const { privateCharterReadProblem } = require('../bitrix/private-charter-identity');
 const { quotationFieldsForProfile, readQuotationSignature, sameAsHead, NO_FILE, enqueueQuotationContentCheck, isClosedHomecareDeal } = require('../bitrix/quotation-outbox');
 const { isQuotationSyncActive } = require('../bitrix/bitrix-config');
-const { resolveProfile, PROFILE_ACTUAL, HMR_PROFILE, HMR_QUOTED_STAGE_ID, HOMECARE_PROFILE, HOMECARE_QUOTED_STAGE_ID } = require('../bitrix/bitrix-profiles');
-const { isMortalDealKey, HOMECARE_SERVICE_KEY } = require('../bitrix/bitrix-config');
+const { resolveProfile, PROFILE_ACTUAL, HMR_PROFILE, HMR_QUOTED_STAGE_ID, HOMECARE_PROFILE, HOMECARE_QUOTED_STAGE_ID, GA_PROFILE, GA_QUOTED_STAGE_ID } = require('../bitrix/bitrix-profiles');
+const { isMortalDealKey, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY } = require('../bitrix/bitrix-config');
 const { homecareDealEligibilityProblem } = require('../bitrix/hhc-deal');
+const { groundDealEligibilityProblem } = require('../bitrix/ga-deal');
 const bitrixDealApi = require('../bitrix/bitrix-deal.api');
 const { REQUIRED_STAGE_ID } = require('./quotation-auto-publish.config');
 
@@ -42,7 +43,7 @@ async function checkDeal({ prisma, api, env }, profile, q, { caseRecord, service
     if (identity) return { problem: identity };
   }
   if (read.deal.STAGE_ID !== requiredStage) return { problem: 'stage_not_quoted' };
-  const signature = readQuotationSignature(read.deal, fields);
+  const signature = readQuotationSignature(read.deal, fields, profile);
   if (signature.fileId === NO_FILE || signature.fileId === 'invalid' || !sameAsHead(signature, q)) return { problem: 'bitrix_content_differs' };
   return { facts: { serviceKey, bitrixDealId: q.bitrixDealId, bitrixStageId: read.deal.STAGE_ID, dealSyncStatus: link.syncStatus ?? null, scanStatus: q.scanStatus } };
 }
@@ -191,7 +192,7 @@ async function readPrivateCharterDeal({ prisma, api, env }, profile, fields, q) 
   if (read.status !== 'ok') return { problem: 'bitrix_unavailable' };
   const problem = (await privateCharterProblem({ prisma, env }, profile, q, read.deal)) || privateCharterStageProblem(profile, read.deal.STAGE_ID);
   if (problem) return { problem };
-  const signature = readQuotationSignature(read.deal, fields);
+  const signature = readQuotationSignature(read.deal, fields, profile);
   if (signature.fileId === NO_FILE || signature.fileId === 'invalid' || !sameAsHead(signature, q)) return { problem: 'bitrix_content_differs' };
   return { fileId: signature.fileId };
 }
@@ -226,6 +227,33 @@ async function checkForAutomation(ctx, profile, q, found) {
   return problem ? { problem } : checkDeal(ctx, profile, q, found);
 }
 
+async function checkGroundDealNow({ prisma, api, env }, q, caseRecord) {
+  const request = caseRecord && caseRecord.serviceRequest;
+  if (!caseRecord || !request || request.serviceKey !== GROUND_SERVICE_KEY) return { problem: 'deal_identity_mismatch' };
+  const eligibility = groundDealEligibilityProblem(caseRecord, request, { allowClosed: true });
+  if (eligibility) return { problem: eligibility };
+  if (!Number.isInteger(request.userId) || request.userId < 1) return { problem: 'patient_missing' };
+  if (!caseRecord.referenceNumber || caseRecord.referenceNumber !== request.referenceNumber) return { problem: 'reference_mismatch' };
+  const fields = quotationFieldsForProfile(GA_PROFILE);
+  if (!fields) return { problem: 'bitrix_unavailable' };
+  const ctx = { prisma, api: api || bitrixDealApi, env };
+  const found = { caseRecord, serviceKey: GROUND_SERVICE_KEY, commercial: true, requiredStage: GA_QUOTED_STAGE_ID };
+  try {
+    const first = await checkDeal(ctx, GA_PROFILE, q, found);
+    if (first.problem) return first;
+    const field = await ctx.api.getDealFileField(q.bitrixDealId, fields.FILE, {
+      env, serviceKey: GROUND_SERVICE_KEY, capability: 'quotation', expectedCategoryId: GA_PROFILE.categoryId, allowMultiple: true, fileId: q.bitrixFileId,
+    });
+    if (field.status !== 'ok') return { problem: 'bitrix_file_unverified' };
+    if (!field.file || field.file.id !== q.bitrixFileId) return { problem: 'bitrix_content_differs' };
+    const download = await ctx.api.downloadBitrixFile(field.file, { env, serviceKey: GROUND_SERVICE_KEY, capability: 'quotation' });
+    if (download.sha256 !== q.sha256) return { problem: 'bitrix_file_changed' };
+    return await checkDeal(ctx, GA_PROFILE, q, found);
+  } catch {
+    return { problem: 'bitrix_unavailable' };
+  }
+}
+
 // A PERSON's publication of a Private Charter quotation: the Deal's identity and stage, the file, amount and currency, and the bytes of the live file against
 // this version's checksum. The Deal is read again AFTER the download, so a change made while the file was being fetched is seen too.
 async function checkPrivateCharterDealNow({ prisma, api, env }, q) {
@@ -245,4 +273,4 @@ async function checkPrivateCharterDealNow({ prisma, api, env }, q) {
   }
 }
 
-module.exports = { checkDeal, checkForAutomation, checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow, checkHomecareDealOpen };
+module.exports = { checkDeal, checkForAutomation, checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow, checkHomecareDealOpen, checkGroundDealNow };

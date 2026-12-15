@@ -16,10 +16,10 @@ export const DEFAULT_LANGUAGE = 'EN';
 export const LANGUAGE_REGISTRY = {
   EN: { name: 'English', nativeName: 'English', locale: 'en-GB', direction: 'ltr', fontFamily: 'inter', supported: true },
   HI: { name: 'Hindi', nativeName: 'हिंदी', locale: 'hi-IN', direction: 'ltr', fontFamily: 'inter', supported: true },
-  MR: { name: 'Marathi', nativeName: 'मराठी', locale: 'mr-IN', direction: 'ltr', fontFamily: 'inter', supported: true },
-  GU: { name: 'Gujarati', nativeName: 'ગુજરાતી', locale: 'gu-IN', direction: 'ltr', fontFamily: 'inter', supported: true },
-  TE: { name: 'Telugu', nativeName: 'తెలుగు', locale: 'te-IN', direction: 'ltr', fontFamily: 'inter', supported: true },
   AR: { name: 'Arabic', nativeName: 'العربية', locale: 'ar', direction: 'rtl', fontFamily: 'inter', supported: true },
+  DE: { name: 'German', nativeName: 'Deutsch', locale: 'de-DE', direction: 'ltr', fontFamily: 'inter', supported: true },
+  JA: { name: 'Japanese', nativeName: '日本語', locale: 'ja-JP', direction: 'ltr', fontFamily: 'inter', supported: true },
+  'ZH-CN': { name: 'Chinese (Simplified)', nativeName: '简体中文', locale: 'zh-CN', direction: 'ltr', fontFamily: 'inter', supported: true },
 };
 
 const has = (code) => typeof code === 'string' && Object.prototype.hasOwnProperty.call(LANGUAGE_REGISTRY, code);

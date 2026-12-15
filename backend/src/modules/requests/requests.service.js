@@ -4,8 +4,8 @@ const { prisma } = require('../../db/prisma');
 const { createLead, sendMedicalReportToBitrix } = require('../bitrix/bitrix.service');
 const { leadInputFromRequest, commentWithReports } = require('../bitrix/bitrix-lead');
 const { isScanClean } = require('../documents/document-scan');
-const { isBitrixSyncEnabled, isPrivateCharterDealRequested, isCommercialDealKey, isMortalDealKey } = require('../bitrix/bitrix-config');
-const { enqueueCommercialDealCreation, ensureMortalDealCreation } = require('../bitrix/deal-outbox');
+const { isBitrixSyncEnabled, isPrivateCharterDealRequested, isCommercialDealKey, isMortalDealKey, isGroundDealKey } = require('../bitrix/bitrix-config');
+const { enqueueCommercialDealCreation, ensureMortalDealCreation, enqueueGroundDealCreation } = require('../bitrix/deal-outbox');
 const { dealServiceStatus } = require('../bitrix/deal-services');
 const { URGENCY_TO_CASE, PRIVATE_CHARTER_KEY, isCommercialAirKey, isMortalRequestKey, isGroundKey, usesCriticalLevelPage, criticalLevelColumn } = require('../../common/constants/request.constants');
 const { isRequestReviewEnabled, PATIENT_DOCUMENT_SELECT } = require('../request-review/request-review.config');
@@ -80,6 +80,7 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
   // Human Mortal Remains uses the Deal workflow ONLY while its Deal service is active (its own switch, the master switch, a verified Required Service option). Decided once,
   // here, so the Deal records written below and the Lead decision after the commit always agree: an active HMR request never also gets a Lead.
   const mortalDeal = isMortalDealKey(serviceKey) && dealServiceStatus(serviceKey).active;
+  const groundDeal = isGroundDealKey(serviceKey) && dealServiceStatus(serviceKey).active;
   let request;
   try {
     request = await prisma.$transaction(async (tx) => {
@@ -187,6 +188,7 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
       });
       if (isCommercialDealKey(request.serviceKey)) await enqueueCommercialDealCreation(tx, newCase, request);
       if (mortalDeal) await ensureMortalDealCreation(tx, newCase, request);
+      if (groundDeal) await enqueueGroundDealCreation(tx, newCase, request);
       if (serviceKey === 'homecare') await markHomecareApprovedIfReady(tx, request, newCase);
       return request;
     });
@@ -203,6 +205,8 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
   if (isCommercialDealKey(serviceKey)) return request;
   // Human Mortal Remains with an active Deal service: the Deal workflow (recorded above), never a Lead.
   if (mortalDeal) return request;
+  // Ground Ambulance with an active Deal service: the Deal workflow (recorded above), never a Lead.
+  if (groundDeal) return request;
   // HHC never creates a new Lead. Its Deal is queued only after its own automatic-approval gate opens.
   if (serviceKey === 'homecare') return request;
   // Bitrix24 is best-effort: a CRM hiccup must never fail the patient's submission,

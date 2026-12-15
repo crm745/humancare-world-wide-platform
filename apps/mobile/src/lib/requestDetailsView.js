@@ -158,8 +158,10 @@ export const mobilityLabel = (value, t) => {
 
 // Private Charter (revised form): the answers read in the app's language. A value we do not know is shown as stored; nothing is invented.
 const TRAVEL_TYPE_KEYS = ['patient_transfer', 'organ_transfer'];
+const GROUND_TRAVEL_TYPE_KEYS = ['acls', 'bsls'];
 const CRITICAL_LEVEL_KEYS = ['icu', 'ventilated', 'tracheostomy', 'ecmo'];
 export const charterTravelLabel = (value, t) => { const v = textOf(value); return TRAVEL_TYPE_KEYS.includes(v) ? t(`travel_${v}`) : v; };
+export const groundTravelLabel = (value, t) => { const v = textOf(value); return GROUND_TRAVEL_TYPE_KEYS.includes(v) ? t(`rd_travel_${v}`) : v; };
 // Critical Level is a multi-select: a list of keys (the server sends a list; one stored before the multi-select is a list of one), or keys joined with commas.
 // Each known key is translated, in the order of the form; a value we do not know is shown as stored.
 export const criticalLevelLabel = (value, t) => {
@@ -170,7 +172,7 @@ export const criticalLevelLabel = (value, t) => {
 };
 // "No", "Yes, 4 LPM" ("Yes" without a rate); '' when the question was not asked (older requests).
 export function oxygenLabel(required, lpm, t) {
-  if (required === true) return Number.isInteger(Number(lpm)) && Number(lpm) > 0 ? `${t('req_yes')}, ${Number(lpm)} LPM` : t('req_yes');
+  if (required === true) return Number.isFinite(Number(lpm)) && Number(lpm) > 0 ? `${t('req_yes')}, ${Number(lpm)} LPM` : t('req_yes');
   return required === false ? t('req_no') : '';
 }
 
@@ -370,7 +372,7 @@ export function detailsView(request, t) {
       to: textOf(request.destination),
       rows: compact([
         field('date', t(mortal ? 'rd_date_transfer' : 'rd_date_service'), formatDateOnly(request.preferredDate)),
-        field('travelType', t('field_travel_type'), charterTravelLabel(request.travelType, t)),
+        field('travelType', t('field_travel_type'), baseKeyOf(request) === 'ground' ? groundTravelLabel(request.travelType, t) : charterTravelLabel(request.travelType, t)),
         field('travel', t('field_airline_mode'), travel ? t(travel) : ''),
         newMortal ? null : field('transfer', t('field_mortal_transfer'), transfer ? t(transfer) : ''),
       ]),

@@ -2,7 +2,7 @@ import SERVICES from '../data/services.json';
 import { formatDate } from './dateFormat';
 import { isNewHomeRequest } from './homeHealthcare';
 import { isNewCorporateRequest } from './corporateMedical';
-import { isCommercialAirRequest } from './requestTracking';
+import { isCommercialAirRequest, isGroundRequest } from './requestTracking';
 
 // Backend uses 'in_progress'; the UI (Pill, filters, i18n keys) uses 'progress'.
 const STATUS_TO_UI = { submitted: 'submitted', in_progress: 'progress', completed: 'completed', cancelled: 'cancelled' };
@@ -54,7 +54,7 @@ export function toListItem(request) {
     trackingFlow: request.trackingFlow === 'five_stage' ? 'five_stage' : null,
     trackingStage: typeof request.trackingStage === 'string' ? request.trackingStage : null,
     // Commercial Airlines only: whether the patient accepted the current quotation (its progress, lib/requestTracking.js). Every other service's item is exactly as before.
-    ...(isCommercialAirRequest(request) ? { quotationAccepted: request.quotationAccepted === true } : {}),
+    ...(isCommercialAirRequest(request) || isGroundRequest(request) ? { quotationAccepted: request.quotationAccepted === true } : {}),
     // Mortal Remains only: the card names the deceased person (the request's patient name) and carries verified HMR tracking summary. Every other service's item is exactly as before.
     ...(isMortalRequest(request) ? {
       patientName: request.patientName || '',
@@ -76,7 +76,7 @@ export function toListItem(request) {
 // label, a typed note or an odd comma is never reworded. Same rule as the backend's
 // care-level.js (PDF and Bitrix). `t` is the app's translate function.
 // Plus Commercial Air's own four (ICU, Ventilated, Tracheostomy, ECMO).
-const CARE_LEVEL_KEYS = ['care_icu', 'care_stable', 'care_ambulatory', 'care_na', 'crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo'];
+const CARE_LEVEL_KEYS = ['care_icu', 'care_stable', 'care_ambulatory', 'care_na', 'crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo', 'ga_home', 'ga_ward', 'ga_tracheostomy', 'ga_ventilator'];
 
 export function careLevelText(value, t) {
   if (typeof value !== 'string' || value === '') return value;

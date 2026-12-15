@@ -121,11 +121,28 @@ function mortalDocumentAutoShareAdminId(env = process.env) {
   return typeof raw === 'string' && /^[1-9]\d{0,9}$/.test(raw) ? Number(raw) : null;
 }
 
+// Ground Ambulance (Category 18) Deal integration. Its OWN switches, OFF unless explicitly "true".
+const GROUND_SERVICE_KEY = 'ground';
+const GROUND_DEAL_FLAG = 'BITRIX_GROUND_AMBULANCE_DEAL_ENABLED';
+const GROUND_QUOTATION_FLAG = 'BITRIX_GROUND_AMBULANCE_QUOTATION_ENABLED';
+const GROUND_STAGE_SYNC_FLAG = 'BITRIX_GROUND_AMBULANCE_STAGE_SYNC_ENABLED';
+const GROUND_DOCUMENT_AUTO_SHARE_FLAG = 'BITRIX_GROUND_AMBULANCE_DOCUMENT_AUTO_SHARE_ENABLED';
+const GROUND_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE = 'BITRIX_GROUND_AMBULANCE_DOCUMENT_AUTO_SHARE_ADMIN_ID';
+const isGroundDealKey = (serviceKey) => serviceKey === GROUND_SERVICE_KEY;
+const isGroundDealRequested = (env = process.env) => env[GROUND_DEAL_FLAG] === 'true';
+const isGroundDealEnabled = (env = process.env) => isGroundDealRequested(env) && isBitrixSyncEnabled(env);
+const isGroundDocumentAutoShareRequested = (env = process.env) => env[GROUND_DOCUMENT_AUTO_SHARE_FLAG] === 'true';
+const isGroundDocumentAutoShareEnabled = (env = process.env) => isGroundDocumentAutoShareRequested(env) && isGroundDealEnabled(env);
+function groundDocumentAutoShareAdminId(env = process.env) {
+  const raw = env[GROUND_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE];
+  return typeof raw === 'string' && /^[1-9]\d{0,9}$/.test(raw) ? Number(raw) : null;
+}
+
 // "on" only for exactly "true"; absent, empty or exactly "false" is "off"; anything else is "invalid" (off, and worth an alert).
 // A request kind with a Commercial Deal: no Lead is made for it, and its Deal records are written when it is saved, whatever its switch says.
 const isCommercialDealKey = (serviceKey) => typeof serviceKey === 'string' && Object.prototype.hasOwnProperty.call(COMMERCIAL_DEAL_FLAGS, serviceKey);
-// A request kind whose shared documents are CASE documents ("documents" rows, sourceCaseDocumentId): Commercial, HMR and HHC. None is a Private Charter request.
-const isCaseDocumentDealKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey);
+// A request kind whose shared documents are CASE documents ("documents" rows, sourceCaseDocumentId): Commercial, HMR, HHC and GA. None is a Private Charter request.
+const isCaseDocumentDealKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey);
 
 function dealFlagState(name, env = process.env) {
   const value = env[name];
@@ -254,6 +271,8 @@ module.exports = {
   MORTAL_SERVICE_KEY, MORTAL_DEAL_FLAG, MORTAL_REQUIRED_SERVICE_VARIABLE, MORTAL_DOCUMENT_AUTO_SHARE_FLAG, MORTAL_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE, MORTAL_QUOTATION_FLAG, MORTAL_STAGE_SYNC_FLAG,
   isMortalDealKey, isMortalDealRequested, isMortalDealEnabled, isMortalDocumentAutoShareRequested, isMortalDocumentAutoShareEnabled,
   HOMECARE_SERVICE_KEY, HOMECARE_DEAL_FLAG, HOMECARE_QUOTATION_FLAG, HOMECARE_STAGE_SYNC_FLAG, isHomecareDealKey, isHomecareDealRequested, isHomecareDealEnabled,
+  GROUND_SERVICE_KEY, GROUND_DEAL_FLAG, GROUND_QUOTATION_FLAG, GROUND_STAGE_SYNC_FLAG, GROUND_DOCUMENT_AUTO_SHARE_FLAG, GROUND_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE,
+  isGroundDealKey, isGroundDealRequested, isGroundDealEnabled, isGroundDocumentAutoShareRequested, isGroundDocumentAutoShareEnabled, groundDocumentAutoShareAdminId,
   mortalRequiredServiceOption, mortalDocumentAutoShareAdminId, isCaseDocumentDealKey,
   HOMECARE_DOCUMENT_AUTO_SHARE_FLAG, HOMECARE_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE, isHomecareDocumentAutoShareRequested, homecareDocumentAutoShareAdminId,
   HOMECARE_DOCUMENT_AUTO_SHARE_FROM_VARIABLE, homecareDocumentAutoShareFrom, HOMECARE_DOCUMENT_HOLD_HOURS_VARIABLE, homecareDocumentHoldMs,

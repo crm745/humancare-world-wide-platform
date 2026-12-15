@@ -14,7 +14,7 @@ import { runSubmission } from '../../lib/requestUploads';
 import { fieldsFor } from '../../lib/additionalUploads';
 import { secureUuid } from '../../lib/secureRandom';
 import { uploadJournal } from '../../lib/uploadJournalDevice';
-import { asksEquipment, asksPatientMobility, needsOxygenRate, parseOxygenLpm, usesCriticalLevels } from '../../lib/requestForm';
+import { asksEquipment, asksPatientMobility, groundCareLevelPayload, isGroundService, needsOxygenRate, parseOxygenLpm, usesCriticalLevels } from '../../lib/requestForm';
 import {
   buildPrivateCharterPayload, fieldErrorsFromError, firstErrorLocation, isPrivateCharter, mobilityList, needsDocument, singleChoice, toCityChoice, unplacedMessages,
 } from '../../lib/privateCharter';
@@ -145,8 +145,13 @@ export default function RequestReview() {
         destination: d.dest,
         country: d.country || undefined,
         preferredDate: d.date || undefined,
-        // Commercial Air and Ground send their care levels as keys ("crit_icu,crit_ecmo"); every other service sends the labels, as always.
-        careLevel: transport && d.care.length ? (usesCriticalLevels(d.service) ? d.care.join(',') : d.care.map(t).join(', ')) : undefined,
+        ...(isGroundService(d.service) ? { travelType: d.travelType || undefined } : {}),
+        // Commercial Air and Ground send their care levels as keys; every other service sends the labels, as always.
+        careLevel: transport
+          ? (isGroundService(d.service)
+            ? groundCareLevelPayload(d.care, d.travelType)
+            : d.care.length ? (usesCriticalLevels(d.service) ? d.care.join(',') : d.care.map(t).join(', ')) : undefined)
+          : undefined,
         description: d.desc || undefined, // "Condition & diagnosis" (or the Mortal Remains details)
         // Only patient transport has these; the server refuses them for any other service.
         ...(transport ? {

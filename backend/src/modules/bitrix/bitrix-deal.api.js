@@ -369,8 +369,18 @@ async function getDealFileField(dealId, fieldName, options) {
   // Bitrix returns an empty field as an explicit null. A key that is not in the answer at all is not "empty": it may be a wrong
   // field name or a permission problem, so it is not read as "no file".
   if (!Object.prototype.hasOwnProperty.call(item, fieldName)) return { status: 'uncertain', reason: 'field_not_in_answer' };
-  const value = item[fieldName];
-  if (value === null || value === false || value === '' || (Array.isArray(value) && value.length === 0)) return { status: 'ok', file: null };
+  const rawValue = item[fieldName];
+  if (rawValue === null || rawValue === false || rawValue === '' || (Array.isArray(rawValue) && rawValue.length === 0)) return { status: 'ok', file: null };
+  let value = rawValue;
+  if (Array.isArray(rawValue)) {
+    if (!(options && options.allowMultiple === true)) return { status: 'uncertain', reason: 'unexpected_file_shape' };
+    if (options.fileId != null) {
+      value = rawValue.find((entry) => entry && exactDealId(entry.id) === String(options.fileId)) || null;
+      if (!value) return { status: 'ok', file: null };
+    } else {
+      value = rawValue[rawValue.length - 1];
+    }
+  }
   if (typeof value !== 'object' || Array.isArray(value)) return { status: 'uncertain', reason: 'unexpected_file_shape' };
   const id = exactDealId(value.id);
   if (id === null || typeof value.urlMachine !== 'string' || value.urlMachine === '') return { status: 'uncertain', reason: 'unexpected_file_shape' };

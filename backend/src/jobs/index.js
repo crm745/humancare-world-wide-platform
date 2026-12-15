@@ -21,5 +21,6 @@ const hmrQuotationAutoPublishJob = require('./hmr-quotation-auto-publish.job');
 const hmrStageSyncJob = require('./hmr-stage-sync.job');
 const hhcQuotationDetectJob = require('./hhc-quotation-detect.job');
 const hhcStageSyncJob = require('./hhc-stage-sync.job');
+const gaStageSyncJob = require('./ga-stage-sync.job');
 
-module.exports = { jobs: [bitrixRetryJob, bitrixDealJob, bitrixDealInboxJob, bitrixDealReconcileJob, bitrixDealDocumentJob, bitrixQuotationJob, scanCaseQuotationsJob, invoiceFromQuotationJob, securityLogPurgeJob, scanRequestDocumentsJob, adminAuditPurgeJob, paymentOrderRecoveryJob, razorpayWebhookInboxJob, quotationAutoPublishJob, hmrQuotationDetectJob, hmrQuotationAutoPublishJob, hmrStageSyncJob, hhcQuotationDetectJob, hhcStageSyncJob] };
+module.exports = { jobs: [bitrixRetryJob, bitrixDealJob, bitrixDealInboxJob, bitrixDealReconcileJob, bitrixDealDocumentJob, bitrixQuotationJob, scanCaseQuotationsJob, invoiceFromQuotationJob, securityLogPurgeJob, scanRequestDocumentsJob, adminAuditPurgeJob, paymentOrderRecoveryJob, razorpayWebhookInboxJob, quotationAutoPublishJob, hmrQuotationDetectJob, hmrQuotationAutoPublishJob, hmrStageSyncJob, hhcQuotationDetectJob, hhcStageSyncJob, gaStageSyncJob] };

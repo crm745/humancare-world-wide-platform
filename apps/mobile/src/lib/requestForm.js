@@ -15,11 +15,26 @@ export const needsCareLevel = (serviceKey) => CARE_LEVEL_SERVICES.includes(servi
 // never as the labels). Every other service keeps the original four (components/ui.js CARE_LEVELS). The two sets are never mixed: the backend
 // refuses anything else for these two, so swapping the service into or out of them starts the care level again (see draftForService).
 export const COMMERCIAL_AIR_CARE_LEVELS = ['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo'];
+export const GROUND_TRAVEL_TYPES = ['acls', 'bsls'];
+export const GROUND_CARE_LEVELS = ['ga_home', 'ga_ward', 'ga_tracheostomy', 'ga_ventilator'];
+export const GROUND_BSLS_CARE_LEVELS = ['ga_home', 'ga_ward'];
 export const isGroundService = (serviceKey) => serviceKey === 'ground';
-// Ground Ambulance's medical page is Commercial Air's without Travel type: critical levels, Oxygen only on board (with its flow rate), no Patient mobility.
-// Keyed on 'ground' alone: Private Charter and the older 'air' key keep the original page.
 export const usesCriticalLevels = (serviceKey) => serviceKey === 'commercialair' || isGroundService(serviceKey);
-export const careLevelOptionsFor = (serviceKey, originalOptions) => (usesCriticalLevels(serviceKey) ? COMMERCIAL_AIR_CARE_LEVELS : originalOptions);
+export const careLevelOptionsFor = (serviceKey, originalOptions, travelType) => {
+  if (isGroundService(serviceKey)) return travelType === 'bsls' ? GROUND_BSLS_CARE_LEVELS : GROUND_CARE_LEVELS;
+  return serviceKey === 'commercialair' ? COMMERCIAL_AIR_CARE_LEVELS : originalOptions;
+};
+export const needsGroundTravelType = isGroundService;
+export function groundTravelTypePatch(draft, travelType) {
+  const allowed = travelType === 'bsls' ? GROUND_BSLS_CARE_LEVELS : GROUND_CARE_LEVELS;
+  const care = Array.isArray(draft && draft.care) ? draft.care.filter((key) => allowed.includes(key)) : [];
+  return { travelType, care };
+}
+export function groundCareLevelPayload(care, travelType) {
+  const allowed = careLevelOptionsFor('ground', null, travelType);
+  const selected = (Array.isArray(care) ? care : []).filter((key) => allowed.includes(key));
+  return selected.length ? selected.join(',') : undefined;
+}
 
 // Commercial Air and Ground Ambulance: choosing Oxygen under "Required on board" asks for the oxygen flow rate in litres per minute (LPM). It is
 // mandatory while Oxygen is on, cleared when Oxygen goes off, and sent only for those two (the backend refuses it for any other
@@ -77,8 +92,8 @@ const CHARTER_ONLY_FIELDS = { travelType: '', criticalLevel: [], oxygenRequired:
 // answers and clears only what belonged to the old service alone.
 export function draftForService(previous, service, initial) {
   if (!previous.changingService) return { ...initial, service };
-  // The critical levels (Commercial Air, Ground) are a different set from every other service's: none of the old answers fits the other set.
-  const careSetChanges = usesCriticalLevels(previous.service) !== usesCriticalLevels(service);
+  // Commercial Air (crit_*) and Ground (ga_*) each have their own care-level key set: swapping into or out of either clears care.
+  const careSetChanges = (isGroundService(previous.service) !== isGroundService(service)) || (isCommercialAirService(previous.service) !== isCommercialAirService(service));
   return {
     ...previous,
     ...SERVICE_ONLY_FIELDS,

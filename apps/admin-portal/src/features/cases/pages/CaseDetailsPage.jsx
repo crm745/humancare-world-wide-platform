@@ -11,13 +11,13 @@ import { usePageTitle } from '@/hooks/usePageTitle';
 import { DetailSection, Field, FieldList } from '../../requests/components/DetailSection';
 import { documentActions } from '../../requests/documentActions.mjs';
 import { RevokeShareDialog } from '../../requests/components/ShareDialogs';
-import { formatDateTime } from '../../requests/format';
+import { formatCalendarDay, formatDateTime } from '../../requests/format';
 import { capitalise, careLevelLabel, cityLabels, criticalLevelLabel, formatBytes, oxygenLabel, travelTypeLabel } from '../../requests/requestDetails.mjs';
 import { useDocumentActions } from '../../requests/useDocumentActions';
 import { saveBlob } from '../../requests/saveBlob';
 import { useRequestDetails } from '../../requests/useRequestDetails';
 import { downloadCaseDocument } from '../api';
-import { caseSource, caseStatusLabel, caseStatusTone, caseUrgencyLabel, commercialOxygenLabel, commercialSource, documentView, homecareSource, linkedRequest, mortalSource, reviewRequestId, sortStageEvents, sourceDocumentFor, validCaseId } from '../caseView.mjs';
+import { caseSource, caseStatusLabel, caseStatusTone, caseUrgencyLabel, commercialOxygenLabel, commercialSource, documentView, groundSource, homecareSource, linkedRequest, mortalSource, reviewRequestId, sortStageEvents, sourceDocumentFor, validCaseId } from '../caseView.mjs';
 import QuotationSection from '../../quotations/components/QuotationSection';
 import { useCaseDetails } from '../useCaseDetails';
 import { useMortalShares } from '../useMortalShares';
@@ -42,13 +42,14 @@ export default function CaseDetailsPage() {
   const commercial = commercialSource(caseRecord);
   const mortal = mortalSource(caseRecord);
   const homecare = homecareSource(caseRecord);
+  const ground = groundSource(caseRecord);
   // The source request carries the scan and review state of each document; without it nothing is offered.
   const source = useRequestDetails(reviewRequestId(caseRecord));
   const docs = useDocumentActions(request?.id ?? null, { onChanged: source.reload });
   const [caseDownload, setCaseDownload] = useState({ id: null, error: null });
   const caseDownloading = useRef(false);
-  // Human Mortal Remains only (requestId null for every other Case: nothing is fetched). Always called, so the hook order never changes.
-  const shares = useMortalShares(mortal ? mortal.requestId : null, { onChanged: reload });
+  // Human Mortal Remains and Ground Ambulance share status (requestId null for every other Case: nothing is fetched). Always called, so hook order never changes.
+  const shares = useMortalShares(mortal ? mortal.requestId : ground ? ground.requestId : null, { onChanged: reload });
   // Home Healthcare only, the same way.
   const hhc = useHomecareShares(homecare ? homecare.requestId : null, { onChanged: reload });
 
@@ -102,9 +103,9 @@ export default function CaseDetailsPage() {
   const c = caseRecord;
   const events = sortStageEvents(c.stageEvents);
   const documents = (c.documents ?? []).map(documentView);
-  // For a Commercial Case nothing is ever taken from the request API.
-  const sourceRequest = commercial ?? mortal ?? homecare ?? source.request;
-  const caseDocuments = Boolean(commercial || mortal || homecare); // Case documents, never taken from the request review API
+  // For a Commercial or Ground Ambulance Case nothing is ever taken from the request review API.
+  const sourceRequest = commercial ?? mortal ?? homecare ?? ground ?? source.request;
+  const caseDocuments = Boolean(commercial || mortal || homecare || ground); // Case documents, never taken from the request review API
   const hhcViews = homecare
     ? Object.fromEntries(documents.map((d) => [d.id, homecareDocumentSharing(d, hhc.shares[d.id], { note: hhc.notes[d.id], sharing: hhc.sharing, loaded: hhc.loaded })]))
     : {};
@@ -151,7 +152,7 @@ export default function CaseDetailsPage() {
 
       {docs.notice && <Alert tone={docs.notice.tone}>{docs.notice.text}</Alert>}
       {caseDownload.error && <Alert tone="error">{caseDownload.error}</Alert>}
-      {mortal && shares.notice && <Alert tone={shares.notice.tone}>{shares.notice.text}</Alert>}
+      {(mortal || ground) && shares.notice && <Alert tone={shares.notice.tone}>{shares.notice.text}</Alert>}
       {mortal && shares.error && <Alert tone="warning">The Bitrix sharing status could not be loaded, so sharing cannot be changed right now. {shares.error}</Alert>}
 
       {homecare && hhc.notice && <Alert tone={hhc.notice.tone}>{hhc.notice.text}</Alert>}
@@ -174,13 +175,14 @@ export default function CaseDetailsPage() {
               <Field label={cityLabels(sourceRequest?.serviceKey).origin} value={c.origin} />
               <Field label={cityLabels(sourceRequest?.serviceKey).destination} value={c.destination} />
               <Field label="Country" value={c.country} optional />
-              <Field label="Care level" value={careLevelLabel(c.careLevel)} optional />
-              {/* Private Charter (revised form): read from the source request; absent on older requests and other services. */}
+              <Field label="Care level" value={careLevelLabel(ground ? ground.careLevel : c.careLevel)} optional />
+              {/* Private Charter and Ground Ambulance: read from the source request; absent on older requests and other services. */}
               <Field label="Travel type" value={travelTypeLabel(sourceRequest?.travelType)} optional />
               <Field label="Critical level" value={criticalLevelLabel(sourceRequest?.criticalLevel)} optional />
-              <Field label="Oxygen required" value={commercial ? commercialOxygenLabel(commercial) : source.request ? oxygenLabel(source.request) : null} optional />
+              <Field label="Oxygen required" value={commercial ? commercialOxygenLabel(commercial) : ground ? commercialOxygenLabel(ground) : source.request ? oxygenLabel(source.request) : null} optional />
+              <Field label="Preferred date" value={ground?.preferredDate ? formatCalendarDay(ground.preferredDate) : null} optional />
               <Field label="Policy reference" value={c.policyReference} optional />
-              <Field label="Description" value={c.description} wide optional />
+              <Field label={ground ? 'Present medical issue' : 'Description'} value={ground ? ground.description : c.description} wide optional />
               <Field label="Additional information" value={c.additionalInfo} wide optional />
               <Field label="Special requirements" value={c.specialRequirements} wide optional />
             </FieldList>
@@ -193,7 +195,11 @@ export default function CaseDetailsPage() {
               <ul className="space-y-3" aria-label="Case documents">
                 {documents.map((d) => {
                   const original = sourceDocumentFor(d, requestDocuments);
-                  const sharing = mortal ? mortalDocumentSharing(d, shares.shares[d.id], { sharesLoaded: shares.loaded }) : null;
+                  const sharing = mortal
+                    ? mortalDocumentSharing(d, shares.shares[d.id], { sharesLoaded: shares.loaded })
+                    : ground && shares.shares[d.id]
+                      ? { ...mortalDocumentSharing(d, shares.shares[d.id], { sharesLoaded: shares.loaded }), visible: true, canAuthorize: false }
+                      : null;
                   const canDownload = caseDocuments ? d.downloadable === true : original ? documentActions(original, source.request).download : false;
                   const downloading = caseDocuments ? caseDownload.id === d.id : docs.downloadingId === original?.id;
                   const busy = caseDocuments ? caseDownload.id != null : docs.downloadingId != null;
@@ -318,9 +324,22 @@ export default function CaseDetailsPage() {
               <p className="text-sm text-slate-500">This Case was not opened from a patient request.</p>
             )}
           </DetailSection>
+
+          {ground?.bitrixDealLink && (
+            <DetailSection title="Bitrix Deal">
+              <FieldList>
+                <Field label="Deal ID" value={ground.bitrixDealLink.bitrixDealId || 'Pending'} />
+                <Field label="Category" value={ground.bitrixDealLink.categoryId != null ? String(ground.bitrixDealLink.categoryId) : '18'} />
+                <Field label="Sync status" value={capitalise(ground.bitrixDealLink.syncStatus)} />
+                <Field label="Bitrix stage" value={ground.bitrixDealLink.stageId} optional />
+                <Field label="Last synced" value={ground.bitrixDealLink.lastSyncedAt ? formatDateTime(ground.bitrixDealLink.lastSyncedAt) : null} optional />
+                <Field label="Last error" value={ground.bitrixDealLink.lastError} wide optional />
+              </FieldList>
+            </DetailSection>
+          )}
         </div>
       </div>
-      {mortal && shares.revoke && (
+      {(mortal || ground) && shares.revoke && (
         <RevokeShareDialog
           key={shares.revoke.share.id}
           doc={{ originalName: shares.revoke.doc.name }}
