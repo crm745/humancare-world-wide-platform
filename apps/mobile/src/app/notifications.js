@@ -23,6 +23,7 @@ import { useSkeletonGate } from '../components/skeleton/hooks';
 import { RowsSkeleton } from '../components/skeleton/screens';
 import { useResource } from '../lib/useResource';
 import { COLORS } from '../theme/colors';
+import { TYPE } from '../theme/typography';
 
 // One icon and colour per kind. A kind this list does not know (an older or a newer one) shows as `system`.
 const KIND = {
@@ -147,10 +148,10 @@ export default function Notifications() {
               <View className="flex-1">
                 {/* The title wraps; the time ("منذ 12 دقيقة", "1 घंटा पहले") stays on one line beside it. */}
                 <View className="flex-row justify-between gap-2">
-                  <Text className="font-inter-bold text-[14px]" style={{ flexShrink: 1 }}>{n.title}</Text>
-                  <Text className="text-[11.5px] text-faint" style={{ flexShrink: 0 }}>{timeAgo(n.createdAt, t)}</Text>
+                  <Text style={{ ...TYPE.itemTitle, flexShrink: 1 }}>{n.title}</Text>
+                  <Text className="text-faint" style={{ ...TYPE.caption, flexShrink: 0 }}>{timeAgo(n.createdAt, t)}</Text>
                 </View>
-                {n.body ? <Text className="mt-1 text-[13px] text-muted">{n.body}</Text> : null}
+                {n.body ? <Text className="mt-1 text-muted" style={TYPE.bodySmall}>{n.body}</Text> : null}
               </View>
               <View className="items-center">
                 {!read ? <View accessible accessibilityLabel={t('notif_unread')} className="h-2 w-2 rounded-full" style={{ backgroundColor: P.brand }} /> : null}
@@ -159,7 +160,7 @@ export default function Notifications() {
           );
         })}
         {items.length === 0 && (
-          <View className="items-center px-5 py-[50px]"><Text className="text-[12.5px] text-faint">{t('notif_empty')}</Text></View>
+          <View className="items-center px-5 py-[50px]" style={TYPE.bodySmall}><Text className="text-faint">{t('notif_empty')}</Text></View>
         )}
         {items.length > 0 ? <CachedNote /> : null}
         </Reveal> : null}

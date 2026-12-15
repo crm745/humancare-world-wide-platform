@@ -8,6 +8,7 @@ import { apiPost } from '../lib/api';
 import { codeStepFrom, setAuthStep } from '../lib/authFlow';
 import { Body, Screen, TopBar } from '../components/layout';
 import { Button, Card, Text } from '../components/ui';
+import { TYPE } from '../theme/typography';
 
 // Delete account (Profile → Delete account), PATIENT accounts only (a corporate account is sent back to Profile; the server refuses it too).
 // Step 1 of 2. It explains, in plain words, what happens (permanent; sign-in removed; some request, case and document records may be kept where the law or
@@ -56,15 +57,15 @@ export default function DeleteAccount() {
               <TriangleAlert size={22} color="#C53030" strokeWidth={2} />
               <Text accessibilityRole="header" className="flex-1 font-inter-black text-[16px] text-danger-dark">{t('del_warning_title')}</Text>
             </View>
-            <Text className="mt-2.5 text-[14px] leading-[21px] text-ink">{t('del_warning_body')}</Text>
+            <Text className="mt-2.5 text-ink" style={TYPE.body}>{t('del_warning_body')}</Text>
           </Card>
 
           <Card className="p-[18px]">
             <View style={{ gap: 12 }}>
               {BULLETS.map((key) => (
                 <View key={key} style={{ flexDirection: 'row', gap: 10 }}>
-                  <Text className="text-[14px] leading-[21px] text-muted">{'•'}</Text>
-                  <Text className="flex-1 text-[13.5px] leading-[21px] text-muted">{t(key)}</Text>
+                  <Text className="text-muted" style={TYPE.bodySmall}>{'•'}</Text>
+                  <Text className="flex-1 text-muted" style={TYPE.bodySmall}>{t(key)}</Text>
                 </View>
               ))}
             </View>
@@ -73,12 +74,12 @@ export default function DeleteAccount() {
           {blocked ? (
             <Card className="p-[18px]" style={{ borderColor: '#F5D9A6', backgroundColor: '#FFFAF0' }}>
               <Text accessibilityRole="header" className="font-inter-black text-[15px] text-navy">{t('del_blocked_title')}</Text>
-              <Text className="mt-2 text-[13.5px] leading-[21px] text-muted">{t('del_blocked_body', { n: blocked })}</Text>
+              <Text className="mt-2 text-muted" style={TYPE.bodySmall}>{t('del_blocked_body', { n: blocked })}</Text>
               <Button title={t('del_contact_support')} variant="outline" className="mt-3.5" onPress={() => router.push('/help-support')} />
             </Card>
           ) : null}
 
-          {error ? <Text className="text-[12px] text-danger">{error}</Text> : null}
+          {error ? <Text className="text-danger" style={TYPE.caption}>{error}</Text> : null}
 
           <Pressable
             onPress={() => setUnderstood((value) => !value)} accessibilityRole="checkbox" accessibilityState={{ checked: understood }} accessibilityLabel={t('del_confirm_check')}

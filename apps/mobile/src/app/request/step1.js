@@ -34,6 +34,7 @@ import { MarineStep1 } from '../../components/request/MarineStep1';
 import { isMarineService } from '../../lib/marineMedicalSafety';
 import { CorporateStep1 } from '../../components/request/CorporateStep1';
 import { isCorporateService } from '../../lib/corporateMedical';
+import { TYPE } from '../../theme/typography';
 
 // What the Mortal Remains answers READ in the app's language. Only the shown text: the value stored and sent stays the English one ("Father",
 // "domestic"), so nothing the backend compares changes.
@@ -148,7 +149,7 @@ function DateField({ label, required, value, onChange, error, past }) {
 }
 
 function SectionHeading({ children, first }) {
-  return <Text className={`font-inter-black text-[17px] text-navy ${first ? '' : 'mt-3'}`}>{children}</Text>;
+  return <Text accessibilityRole="header" className={first ? '' : 'mt-3'} style={{ ...TYPE.sectionTitle, color: '#0D2340' }}>{children}</Text>;
 }
 
 // Step 1 of 3: the patient and the trip. For Mortal Remains the same page asks about the

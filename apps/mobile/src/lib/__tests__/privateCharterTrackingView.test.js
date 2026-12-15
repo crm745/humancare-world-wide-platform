@@ -390,7 +390,10 @@ describe('translations', () => {
       });
       timelineRows(m).forEach((row) => {
         expect(MODEL_TEXT_KEYS).toContain(row.titleKey);
-        expect(MODEL_TEXT_KEYS).toContain(row.subKey);
+        // In Progress / Completed read the Air Ambulance wording (lib/tracking/stageDescriptions.js); every other row the model's own line
+        const airLine = ['trk_svc_air_progress_sub', 'trk_svc_air_completed_sub'].includes(row.subKey);
+        expect(airLine || MODEL_TEXT_KEYS.includes(row.subKey)).toBe(true);
+        if (airLine) LANGS.forEach((l) => expect(I18N[l]).toHaveProperty(row.subKey));
       });
     });
   });

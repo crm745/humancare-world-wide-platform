@@ -16,6 +16,7 @@ import { ChoiceChips, FieldError, FieldHeader } from './fields';
 import { MultilineInput, TextAreaCard } from './MultilineInput';
 import { Field, FieldLabel, Input, Text } from '../ui';
 import { Select } from '../widgets';
+import { TYPE } from '../../theme/typography';
 
 // Step 1 of 3 for Teleconsultation ("Tele Consultation & House Call"): Consultation Type, then (for a House Call only) Scope, then the patient and the
 // Current Address. An Online Consultation has no Scope. No origin, destination or Date of Service (a House Call's date is asked on the next page), and
@@ -37,7 +38,7 @@ export function TeleStep1() {
       step={1} firstError={firstError} onInvalid={() => setAttempted(true)} onNext={() => router.push('/request/step2')}
       nextKey="req_next_medical"
     >
-      <Text className="font-inter-black text-[17px] text-navy">{t('step1_heading')}</Text>
+      <Text accessibilityRole="header" style={{ ...TYPE.sectionTitle, color: '#0D2340' }}>{t('step1_heading')}</Text>
 
       <Anchor id="type">
         <FieldHeader title={t('field_consult_type')} required />

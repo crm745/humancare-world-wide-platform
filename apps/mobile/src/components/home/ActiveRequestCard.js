@@ -7,6 +7,7 @@ import { PressBox } from '../PressBox';
 import { HighlightFill } from '../skeleton/HighlightFill';
 import { activeCardView } from '../../lib/activeRequests';
 import { COLORS } from '../../theme/colors';
+import { TYPE } from '../../theme/typography';
 
 // One ACTIVE request, as a card: the service icon, the service name (once) with "<variant> · REQ-1067", the status pill, the route (when the request has one), the progress of its own
 // workflow ("Step 4 of 5 · <stage>", only when its steps are known). The card opens THAT request's details; "Track Request" opens THAT request's tracking. Used on Home and in My Requests. Never combines requests.
@@ -19,12 +20,12 @@ const FONT = { 400: 'Inter_400Regular', 600: 'Inter_600SemiBold', 700: 'Inter_70
 const SIZES = {
   full: {
     pad: 16, radius: 18, gap: 14, shadow: { shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 4 }, elevation: 2 }, tile: 44, tileRadius: 12, tileGap: 12,
-    name: [16, 21], sub: [13, 18], pill: { py: 4, px: 10, radius: 12, size: 12.5, line: 16, max: '44%' }, route: [14, 19], dot: 7, hollow: 7, seg: 6, segGap: 5, bar: 8, step: [13, 18],
+    name: [TYPE.cardTitle.fontSize, TYPE.cardTitle.lineHeight], sub: [TYPE.meta.fontSize, TYPE.meta.lineHeight], pill: { py: 4, px: 10, radius: 12, size: TYPE.badge.fontSize, line: TYPE.badge.lineHeight, max: '44%' }, route: [14, 19], dot: 7, hollow: 7, seg: 6, segGap: 5, bar: 8, step: [TYPE.meta.fontSize, TYPE.meta.lineHeight],
     track: { minHeight: 46, radius: 12, size: 15, arrow: 18 },
   },
   compact: {
     pad: 14, radius: 16, gap: 10, shadow: { shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 1 }, tile: 40, tileRadius: 11, tileGap: 12,
-    name: [15, 20], sub: [12.5, 17], pill: { py: 3, px: 9, radius: 11, size: 12, line: 16, max: '42%' }, route: [13.5, 18], dot: 6, hollow: 7, seg: 5, segGap: 4, bar: 6, step: [12.5, 17],
+    name: [TYPE.cardTitle.fontSize, TYPE.cardTitle.lineHeight], sub: [TYPE.meta.fontSize, TYPE.meta.lineHeight], pill: { py: 3, px: 9, radius: 11, size: TYPE.badge.fontSize, line: TYPE.badge.lineHeight, max: '42%' }, route: [13.5, 18], dot: 6, hollow: 7, seg: 5, segGap: 4, bar: 6, step: [TYPE.meta.fontSize, TYPE.meta.lineHeight],
     track: { minHeight: 36, radius: 10, size: 14, arrow: 15 },
     inline: true, // the step line and the Track Request button share ONE row under the bar (as on the Tracking card), instead of the button under the step line
   },
@@ -149,7 +150,7 @@ export function ActiveRequestsSection({ section, onOpen, onTrack, onViewAll }) {
   return (
     <View style={{ marginBottom: 18, gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <Text accessibilityRole="header" style={{ flexShrink: 1, fontFamily: FONT[800], fontSize: 18, lineHeight: 24, color: NAVY }}>{t('home_recent_active_request')}</Text>
+        <Text accessibilityRole="header" style={{ flexShrink: 1, ...TYPE.sectionTitle, color: NAVY }}>{t('home_recent_active_request')}</Text>
         {viewAll ? (
           <PressBox
             testID="home-view-all-active"

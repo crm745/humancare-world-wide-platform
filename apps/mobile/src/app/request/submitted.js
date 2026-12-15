@@ -27,6 +27,7 @@ import { pluralText } from '../../lib/plural';
 import { COLORS } from '../../theme/colors';
 import { useOpenLink } from '../../lib/useOpenLink';
 import { serviceDisplayName } from '../../lib/serviceText';
+import { TYPE } from '../../theme/typography';
 
 const STEPS = [
   ['next_step_call', PhoneCall],
@@ -100,7 +101,7 @@ export default function RequestSubmitted() {
             <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: '#E0F5F4', alignItems: 'center', justifyContent: 'center' }}>
               <Check size={30} color="#0B6564" strokeWidth={2.6} />
             </View>
-            <Text accessibilityRole="header" style={{ marginTop: 16, textAlign: 'center', fontFamily: 'Inter_800ExtraBold', fontSize: 22, lineHeight: 28, color: '#0D2340' }}>{t('sub_received_title')}</Text>
+            <Text accessibilityRole="header" style={{ marginTop: 16, textAlign: 'center', ...TYPE.title, color: '#0D2340' }}>{t('sub_received_title')}</Text>
             <Text style={{ marginTop: 4, textAlign: 'center', fontSize: 15, lineHeight: 22, color: '#5B6B84' }}>{t('sub_request_ref', { id })}</Text>
           </View>
           <View style={{ marginTop: 20, gap: 14 }}>
@@ -139,7 +140,7 @@ export default function RequestSubmitted() {
           ) : <SubmittedMark />}
 
           <View style={{ alignItems: 'center' }}>
-            <Text accessibilityRole="header" style={{ textAlign: 'center', fontFamily: FONT[800], fontSize: 24, lineHeight: 30, color: '#0D2340' }}>
+            <Text accessibilityRole="header" style={{ textAlign: 'center', ...TYPE.display, color: '#0D2340' }}>
               {isDraft ? t('sub_draft_title') : incomplete ? t('sub_docs_missing_title') : t('sub_title_submitted')}
             </Text>
             <Text accessibilityRole={incomplete ? 'alert' : undefined} style={{ marginTop: 6, maxWidth: 320, textAlign: 'center', fontFamily: FONT[400], fontSize: 15, lineHeight: 22, color: '#5B6B84' }}>{bodyText}</Text>

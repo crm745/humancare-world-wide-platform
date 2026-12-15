@@ -7,6 +7,7 @@ import { COLORS } from '../theme/colors';
 import { AnimatedPressBox } from './AnimatedPressBox';
 import { useFormInput } from './keyboard/formFocus';
 import { INPUT_RESET_PROPS, INPUT_RESET_STYLE, focusBorder, useFocusState } from './inputChrome';
+import { TYPE } from '../theme/typography';
 
 const HAS_COLOR = /(^|\s)text-(navy|ink|slate|muted|faint|white|primary|success|danger|warning|cancel|scheduled)/;
 const HAS_FONT = /(^|\s)font-inter/;
@@ -33,11 +34,11 @@ export function Heading({ className = '', ...props }) {
 }
 
 const BUTTON = {
-  primary: { box: 'bg-primary', text: 'text-white text-[15px]', spinner: '#fff' },
-  outline: { box: 'bg-white border-[1.5px] border-primary', text: 'text-primary text-[14.5px]', spinner: COLORS.primary },
-  ghost: { box: 'bg-transparent border-[1.5px] border-field', text: 'text-slate text-[14px]', spinner: '#45526B' },
-  danger: { box: 'bg-white border-[1.5px] border-danger-line', text: 'text-danger text-[14.5px]', spinner: '#D64545' },
-  sos: { box: 'bg-danger', text: 'text-white text-[14px]', spinner: '#fff' },
+  primary: { box: 'bg-primary', text: 'text-white', spinner: '#fff' },
+  outline: { box: 'bg-white border-[1.5px] border-primary', text: 'text-primary', spinner: COLORS.primary },
+  ghost: { box: 'bg-transparent border-[1.5px] border-field', text: 'text-slate', spinner: '#45526B' },
+  danger: { box: 'bg-white border-[1.5px] border-danger-line', text: 'text-danger', spinner: '#D64545' },
+  sos: { box: 'bg-danger', text: 'text-white', spinner: '#fff' },
 };
 
 // `dimmed` reproduces the prototype's 45%-opacity "not ready yet" buttons, which stay
@@ -71,7 +72,7 @@ export function Button({ title, onPress, variant = 'primary', dimmed, disabled, 
     >
       {loading ? <Spinner size={large ? 19 : 16} color={v.spinner} /> : icon}
       {/* shrink + text-center: a label that needs two lines wraps inside the padding and stays centred */}
-      <Text className={`shrink text-center font-inter-bold ${v.text} ${large ? 'text-[16.5px]' : ''} ${textClassName}`}>{title}</Text>
+      <Text className={`shrink text-center ${v.text} ${textClassName}`} style={large ? TYPE.buttonLarge : TYPE.button}>{title}</Text>
     </AnimatedPressBox>
   );
 }
@@ -95,7 +96,7 @@ export function Pill({ status }) {
   const [bg, fg] = PILL[status].split(' ');
   return (
     <View className={`rounded-full px-2.5 py-1 ${bg}`}>
-      <Text className={`font-inter-black text-[11.5px] uppercase tracking-wide ${fg}`}>{t('status_' + status)}</Text>
+      <Text className={`uppercase tracking-wide ${fg}`} style={TYPE.badge}>{t('status_' + status)}</Text>
     </View>
   );
 }
@@ -149,12 +150,12 @@ export function InfoRow({ label, value, valueNode, onPress, last, className = ''
 }
 
 export function SectionLabel({ children, className = '' }) {
-  return <Text className={`font-inter-black text-[12.5px] text-primary uppercase tracking-wider mb-2.5 ${className}`}>{children}</Text>;
+  return <Text className={`text-primary mb-2.5 ${className}`} style={TYPE.overline}>{children}</Text>;
 }
 
 export function FieldLabel({ children, large, required, className = '' }) {
   return (
-    <Text className={`font-inter-bold ${large ? 'text-[14px]' : 'text-[12.5px]'} text-slate mb-1.5 ${className}`}>
+    <Text className={`text-slate mb-1.5 ${className}`} style={large ? TYPE.inputLabelLarge : TYPE.inputLabel}>
       {children}{required ? <Text className="text-danger"> *</Text> : null}
     </Text>
   );
@@ -182,8 +183,9 @@ function FieldInput({ large, multiline, bare, className = '', returnKeyType, onS
       placeholderTextColor="#97A4B8"
       multiline={multiline}
       textAlignVertical={multiline ? 'top' : 'center'}
-      className={cx(`min-w-0 font-inter text-ink ${bare ? '' : `bg-input border-[1.5px] ${focusBorder(focused)} rounded-[10px]`} ${large ? 'text-[16.5px] px-3 py-3.5' : 'text-[15px] px-3 py-3'} ${multiline ? 'min-h-[84px]' : ''}`, className)}
-      style={[INPUT_RESET_STYLE, style]}
+      className={cx(`min-w-0 text-ink ${bare ? '' : `bg-input border-[1.5px] ${focusBorder(focused)} rounded-[10px]`} ${large ? 'px-3 py-3.5' : 'px-3 py-3'} ${multiline ? 'min-h-[84px]' : ''}`, className)}
+      // the typed text: family and size from the tokens (no line height: a single-line field centres its text itself)
+      style={[INPUT_RESET_STYLE, { fontFamily: (large ? TYPE.inputLarge : TYPE.input).fontFamily, fontSize: (large ? TYPE.inputLarge : TYPE.input).fontSize }, style]}
       {...rest}
     />
   );

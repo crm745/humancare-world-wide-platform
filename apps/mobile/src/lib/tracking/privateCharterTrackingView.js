@@ -5,6 +5,7 @@
 // Nothing is invented: a time is shown only when the model carries one, and there is no ETA, distance,
 // aircraft or coordinator anywhere.
 import { MILESTONE_STATE } from './privateCharterTracking';
+import { stageOfStep, stageTextKey } from './stageDescriptions';
 import { COLORS as BRAND } from '../../theme/colors';
 import { placeDisplay } from '../cityNames';
 
@@ -73,7 +74,8 @@ export function timelineRows(model) {
       key: m.key,
       titleKey: cancelled ? 'tcp_cancelled_label' : m.titleKey,
       stepTitleKey: m.titleKey,
-      subKey: cancelled ? 'tcp_cancelled_sub' : m.subKey,
+      // Private Charter is the Air Ambulance service: its In Progress / Completed rows read the Air Ambulance wording (lib/tracking/stageDescriptions.js).
+      subKey: cancelled ? 'tcp_cancelled_sub' : stageOfStep(m.key) ? stageTextKey('air', stageOfStep(m.key)) : m.subKey,
       dot: DOT[m.state],
       time: pending ? '' : formatTime(cancelled ? model?.cancellation?.cancelledAt : m.occurredAt),
       showPendingLabel: pending,

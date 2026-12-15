@@ -22,6 +22,7 @@ import { isValidEmail, isValidMobileNumber } from '../lib/validators';
 import { LOGO } from '../data/images';
 import { AppleMark } from '../components/SocialMarks';
 import { NeedsInternet } from '../components/network/NeedsInternet';
+import { TYPE } from '../theme/typography';
 
 const LOGO_W = 150;
 const LOGO_RATIO = 2440 / 1405;
@@ -50,7 +51,7 @@ function ModeToggle({ mode, onChange, t }) {
 }
 
 export default function Login() {
-  const { t, toast, setSession, setProfile } = useApp();
+  const { t, toast, setSession, setProfile, isRTL } = useApp();
   // Phone and email used to share one field that guessed which you meant — split into
   // two explicit modes instead, so there's no ambiguity and the country code always
   // has a home next to the number.
@@ -116,7 +117,7 @@ export default function Login() {
           style={{ width: LOGO_W, height: LOGO_W / LOGO_RATIO, alignSelf: 'center', marginBottom: 14 }}
         />
         <Heading className="text-center text-[29.5px]">{t('login_title')}</Heading>
-        <Text className="mb-6 mt-2.5 text-center text-[16.5px] text-muted">{t('login_sub_back')}</Text>
+        <Text className="mb-6 mt-2.5 text-center text-muted" style={TYPE.lead}>{t('login_sub_back')}</Text>
         <ModeToggle mode={mode} onChange={switchTo} t={t} />
 
         {mode === 'phone' ? (
@@ -125,13 +126,13 @@ export default function Login() {
             <CountryCodeField value={cc} onChange={setCc} open={codesOpen} onOpenChange={setCodesOpen} title={t('field_mobile_number')} anchorRef={codeAnchor}>
               <Input large className="flex-1" placeholder={t('field_mobile_number')} value={phone} onChangeText={setPhone} keyboardType="phone-pad" onFocus={() => setCodesOpen(false)} onPressIn={() => setCodesOpen(false)} />
             </CountryCodeField>
-            {phone && !valid ? <Text className="mt-1 text-[12px] text-danger">{t('err_number_for_country')}</Text> : null}
+            {phone && !valid ? <Text className="mt-1 text-danger" style={TYPE.caption}>{t('err_number_for_country')}</Text> : null}
           </>
         ) : (
           <>
             <FieldLabel large required>{t('field_email_address')}</FieldLabel>
             <Input large placeholder={t('field_email_address')} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" />
-            {email && !valid ? <Text className="mt-1 text-[12px] text-danger">{t('change_err_email')}</Text> : null}
+            {email && !valid ? <Text className="mt-1 text-danger" style={TYPE.caption}>{t('change_err_email')}</Text> : null}
           </>
         )}
 
@@ -144,7 +145,7 @@ export default function Login() {
           </Text>
         </View>
 
-        {formError ? <Text className="mt-4 text-center text-[13.5px] text-danger">{formError}</Text> : null}
+        {formError ? <Text className="mt-4 text-center text-danger" style={TYPE.bodySmall}>{formError}</Text> : null}
         <Button large title={t('login_btn')} disabled={!ready} loading={busy} needsNetwork onPress={submit} className={formError ? 'mt-4' : 'mt-[30px]'} />
         <NeedsInternet />
         <Text className="my-[22px] text-center text-[14px] text-faint">{t('login_or')}</Text>
@@ -173,7 +174,7 @@ export default function Login() {
             <Text className="font-inter-bold text-[14px] text-ink">{t('continue_with_apple')}</Text>
           </View>
         </View>
-        <Text className="mt-6 text-center text-[15px] text-muted">
+        <Text className="mt-6 text-center text-muted" style={TYPE.body}>
           {t('login_signup_q')}{' '}
           <Text className="font-inter-bold text-primary" onPress={() => router.push('/register')}>{t('cta_signup')}</Text>
         </Text>
@@ -184,10 +185,14 @@ export default function Login() {
           className="mt-5 flex-row items-center gap-3 rounded-2xl border-[1.5px] border-navy bg-white p-3.5 opacity-40"
         >
           <View className="h-11 w-11 items-center justify-center rounded-full bg-primary-soft"><Building2 size={22} color="#0D2340" /></View>
-          <Text className="flex-1 font-inter-bold text-[14.5px] text-navy">{t('login_partner_q')}</Text>
-          <View className="flex-row items-center gap-1">
-            <Text className="font-inter-bold text-[14px] text-navy">{t('login_partner_cta')}</Text>
-            <ArrowRight size={16} color="#0D2340" />
+          {/* The question and the button text share a row while they fit; when they do not (a long German word at 360 or 390), the button text
+              moves under the question, at the end of the row, instead of running past the card. */}
+          <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Text className="font-inter-bold text-[14.5px] text-navy" style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0 }}>{t('login_partner_q')}</Text>
+            <View className="flex-row items-center gap-1" style={isRTL ? { marginRight: 'auto' } : { marginLeft: 'auto' }}>
+              <Text className="font-inter-bold text-[14px] text-navy">{t('login_partner_cta')}</Text>
+              <ArrowRight size={16} color="#0D2340" />
+            </View>
           </View>
         </View>
       </Body>

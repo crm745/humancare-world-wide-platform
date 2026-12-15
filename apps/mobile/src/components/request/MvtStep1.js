@@ -16,6 +16,7 @@ import CityField from './CityField';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { Field, FieldLabel, Input, Text } from '../ui';
 import { Select } from '../widgets';
+import { TYPE } from '../../theme/typography';
 
 // Step 1 of 3 for Medical Value Travel: the Treatment Scope (Domestic or International), the patient, the Country, the contact number and the Current and
 // Destination Cities (suggestions from the verified list, or typed by hand when a city is not listed). The treatment itself (date, specialty, Medical
@@ -51,7 +52,7 @@ export function MvtStep1() {
       step={1} firstError={firstError} onInvalid={() => setAttempted(true)} onNext={() => router.push('/request/step2')}
       nextKey="req_next_medical"
     >
-      <Text className="font-inter-black text-[17px] text-navy">{t('step1_heading')}</Text>
+      <Text accessibilityRole="header" style={{ ...TYPE.sectionTitle, color: '#0D2340' }}>{t('step1_heading')}</Text>
 
       <Anchor id="scope">
         <FieldLabel required>{mvtText(t, 'mvt_scope')}</FieldLabel>

@@ -7,6 +7,7 @@ import { SERVICE_TILES } from '../../data/mock';
 import { formatDate } from '../../lib/dateFormat';
 import { COLORS, NOTICE } from '../../theme/colors';
 import { Button, Text } from '../ui';
+import { TYPE } from '../../theme/typography';
 
 // On Home: an unfinished request saved (encrypted) on this phone (lib/draftStore.js). Resume restores the saved answers and the step the person was on; Discard deletes the draft and
 // its key. Neither sends anything: Resume only fills the form, and the person still goes through the steps and Submit. A draft that expired or could not be read is deleted
@@ -52,8 +53,8 @@ export function DraftCard({ serviceTitle, savedAt, busy = false, onResume, onDis
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text accessibilityRole="header" style={{ fontFamily: FONT[800], fontSize: 12, lineHeight: 16, letterSpacing: 1, textTransform: 'uppercase', color: NOTICE.warning.text }}>{t('draft_card_title')}</Text>
-          {serviceTitle ? <Text style={{ marginTop: 2, fontFamily: FONT[800], fontSize: 16, lineHeight: 22, color: '#0D2340' }}>{serviceTitle}</Text> : null}
-          <Text style={{ marginTop: 2, fontFamily: FONT[400], fontSize: 13.5, lineHeight: 19, color: '#5B6B84' }}>{t('draft_card_meta', { date: formatDate(savedAt) })}</Text>
+          {serviceTitle ? <Text style={{ marginTop: 2, ...TYPE.cardTitle, color: '#0D2340' }}>{serviceTitle}</Text> : null}
+          <Text style={{ marginTop: 2, ...TYPE.bodySmall, color: '#5B6B84' }}>{t('draft_card_meta', { date: formatDate(savedAt) })}</Text>
         </View>
       </View>
       <View style={{ marginTop: 14, flexDirection: 'row', gap: 12 }}>

@@ -20,6 +20,7 @@ import { useNetworkRefresh } from '../lib/useNetworkRefresh';
 import { AppRefreshControl } from '../components/AppRefreshControl';
 import { FormSkeleton } from '../components/skeleton/screens';
 import { COLORS } from '../theme/colors';
+import { TYPE } from '../theme/typography';
 
 // Personal details (Profile → Personal details): the patient's own account, from GET /auth/me, in four sections:
 // Personal Information (editable: name, gender, nationality, through PATCH /auth/me), Contact Information (email and
@@ -29,7 +30,7 @@ import { COLORS } from '../theme/colors';
 function StatusChip({ ok, t }) {
   return (
     <View className={`rounded-full px-2.5 py-1 ${ok ? 'bg-success-soft' : 'bg-warning-soft'}`}>
-      <Text className={`font-inter-black text-[11.5px] uppercase tracking-wide ${ok ? 'text-success' : 'text-warning'}`}>{t(ok ? 'pd_verified' : 'pd_pending')}</Text>
+      <Text className={` uppercase tracking-wide ${ok ? 'text-success' : 'text-warning'}`} style={TYPE.badge}>{t(ok ? 'pd_verified' : 'pd_pending')}</Text>
     </View>
   );
 }
@@ -39,7 +40,7 @@ function SectionCard({ Icon, title, action, children }) {
     <Card className="mb-5 p-[18px]">
       <View className="mb-1.5 flex-row items-center gap-2.5">
         <View className="h-8 w-8 items-center justify-center rounded-[10px] bg-primary-soft"><Icon size={16} color={COLORS.primary} /></View>
-        <Text accessibilityRole="header" className="flex-1 font-inter-black text-[14.5px] text-navy">{title}</Text>
+        <Text accessibilityRole="header" className="flex-1 text-navy" style={TYPE.groupTitle}>{title}</Text>
         {action}
       </View>
       {children}
@@ -56,7 +57,7 @@ function ContactRow({ label, value, onChange, last, t }) {
         <Text className="text-[12.5px] text-faint">{label}</Text>
         <Text className="mt-0.5 font-inter-bold text-[14px] text-ink" selectable>{value || '—'}</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${t(value ? 'cta_change' : 'cta_add')} ${label}`} onPress={onChange} className="min-h-[44px] justify-center pl-3">
+      <Pressable accessibilityRole="button" accessibilityLabel={`${t(value ? 'cta_change' : 'cta_add')} ${label}`} onPress={onChange} className="min-h-[44px] min-w-[44px] items-end justify-center pl-3">
         <Text className="font-inter-bold text-[13.5px] text-primary">{t(value ? 'cta_change' : 'cta_add')}</Text>
       </Pressable>
     </View>
@@ -158,7 +159,7 @@ export default function PersonalDetails() {
     return (
       <Screen>
         <TopBar title={t('prof_personal')} />
-        <View className="items-center px-5 py-[50px]"><Text className="text-center text-[13px] text-faint">{t('prof_soon')}</Text></View>
+        <View className="items-center px-5 py-[50px]" style={TYPE.bodySmall}><Text className="text-center text-faint">{t('prof_soon')}</Text></View>
       </Screen>
     );
   }
@@ -180,8 +181,8 @@ export default function PersonalDetails() {
                 <Text className="font-inter-black text-[24px] text-primary-dark">{initialsOf(view.name)}</Text>
               </View>
               <View className="flex-1">
-                <Text className="font-inter-black text-[21px] leading-[26px] text-navy">{view.name}</Text>
-                <Text className="mt-1 text-[13.5px] text-muted">{t('pd_account_label')}</Text>
+                <Text className="text-navy" style={TYPE.title}>{view.name}</Text>
+                <Text className="mt-1 text-muted" style={TYPE.bodySmall}>{t('pd_account_label')}</Text>
               </View>
             </View>
 
@@ -189,7 +190,7 @@ export default function PersonalDetails() {
             <SectionCard
               Icon={User} title={t('pd_section_personal')}
               action={!editing ? (
-                <Pressable accessibilityRole="button" accessibilityLabel={t('pd_edit')} onPress={startEdit} className="min-h-[44px] justify-center pl-3">
+                <Pressable accessibilityRole="button" accessibilityLabel={t('pd_edit')} onPress={startEdit} className="min-h-[44px] min-w-[44px] items-end justify-center pl-3">
                   <Text className="font-inter-bold text-[13.5px] text-primary">{t('pd_edit')}</Text>
                 </Pressable>
               ) : null}
@@ -200,7 +201,7 @@ export default function PersonalDetails() {
                     key={row.key} last={i === rows.length - 1} label={t(row.labelKey)}
                     value={row.valueKey ? t(row.valueKey) : row.nationality ? (displayNameOf(row.nationality) || row.nationality) : row.value}
                   />
-                )) : <Text className="py-2 text-[13px] text-faint">{t('pd_nothing_yet')}</Text>
+                )) : <Text className="py-2 text-faint" style={TYPE.bodySmall}>{t('pd_nothing_yet')}</Text>
               ) : (
                 <View className="mt-1.5 gap-4">
                   {view.usesParts ? (
@@ -228,7 +229,7 @@ export default function PersonalDetails() {
                       <ChevronDown size={16} color="#97A4B8" />
                     </Pressable>
                   </View>
-                  {saveError ? <Text className="text-[12.5px] text-danger">{saveError}</Text> : null}
+                  {saveError ? <Text className="text-danger" style={TYPE.hint}>{saveError}</Text> : null}
                   <View className="flex-row gap-2.5">
                     <Button variant="ghost" title={t('pd_cancel')} onPress={cancel} disabled={saving} className="flex-1" />
                     <Button title={t('btn_save_changes')} onPress={save} loading={saving} needsNetwork className="flex-1" />
@@ -246,7 +247,7 @@ export default function PersonalDetails() {
             {/* C. Verification Information */}
             <SectionCard Icon={ShieldCheck} title={t('pd_section_verify')}>
               <InfoRow label={t('pd_email_verification')} valueNode={<StatusChip ok={view.emailVerified} t={t} />} />
-              {!view.emailVerified ? <Text className="pb-2 text-[12.5px] leading-[18px] text-muted">{t('pd_email_pending_note')}</Text> : null}
+              {!view.emailVerified ? <Text className="pb-2 text-muted" style={TYPE.hint}>{t('pd_email_pending_note')}</Text> : null}
               <InfoRow last label={t('pd_account_verification')} valueNode={<StatusChip ok={view.accountVerified} t={t} />} />
             </SectionCard>
 

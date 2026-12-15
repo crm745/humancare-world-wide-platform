@@ -192,7 +192,7 @@ export function ReportTiles({ files, onChange, title, maxFiles = MAX_REPORT_FILE
             <FileText size={20} color={COLORS.primary} />
             <View>
               <Text className="font-inter-bold text-[11.5px] text-navy" numberOfLines={2}>{file.name}</Text>
-              <Text className="mt-0.5 text-[10.5px] text-muted">{formatFileSize(file.size)}</Text>
+              <Text className="mt-0.5 text-[12px] text-muted">{formatFileSize(file.size)}</Text>
             </View>
             <Pressable
               onPress={() => remove(file.uri)} accessibilityRole="button" accessibilityLabel={`${t('req_file_remove')} ${file.name}`}

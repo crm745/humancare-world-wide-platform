@@ -146,7 +146,7 @@ describe('without Intl.PluralRules (not guaranteed on Hermes)', () => {
 describe('Notifications: the time stays on one line next to a long title', () => {
   test('the title shrinks and wraps, the time does not shrink', () => {
     const screen = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'app', 'notifications.js'), 'utf8');
-    expect(screen).toContain('<Text className="font-inter-bold text-[14px]" style={{ flexShrink: 1 }}>{n.title}</Text>');
-    expect(screen).toContain('<Text className="text-[11.5px] text-faint" style={{ flexShrink: 0 }}>{timeAgo(n.createdAt, t)}</Text>');
+    expect(screen).toContain('<Text style={{ ...TYPE.itemTitle, flexShrink: 1 }}>{n.title}</Text>');
+    expect(screen).toContain('<Text className="text-faint" style={{ ...TYPE.caption, flexShrink: 0 }}>{timeAgo(n.createdAt, t)}</Text>');
   });
 });

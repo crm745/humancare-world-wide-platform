@@ -35,6 +35,8 @@ import { PressBox } from '../components/PressBox';
 import { ConnectionBanner } from '../components/network/ConnectionBanner';
 import { useOpenLink } from '../lib/useOpenLink';
 import { GoogleReviewInvite } from '../components/review/GoogleReviewInvite';
+import { TYPE } from '../theme/typography';
+import { EMERGENCY_TEL } from '../data/mock';
 
 // Request Details, drawn to the design. Everything on it is worked out in lib/requestDetailsView.js; this file only
 // draws it. Every value wraps (nothing is cut off) except a file name, which is one line with an ellipsis.
@@ -78,15 +80,15 @@ function Summary({ view, t, onDownload, onContact, offline = false }) {
           <ServiceIcon serviceKey={h.serviceKey} size={24} color={C.navy} fill={C.navy} fillOpacity={0.12} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          {h.reference ? <Text style={{ fontFamily: FONT[600], fontSize: 13, lineHeight: 18, color: C.muted }}>{h.reference}</Text> : null}
+          {h.reference ? <Text style={{ ...TYPE.meta, fontFamily: FONT[600], color: C.muted }}>{h.reference}</Text> : null}
           <Text accessibilityRole="header" style={[{ fontFamily: FONT[800], fontSize: 19, lineHeight: 25, color: C.navy }, WRAP]}>{h.name}</Text>
         </View>
       </View>
       <View style={{ marginTop: 12, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
         <View style={{ paddingVertical: 5, paddingHorizontal: 10, borderRadius: 999, backgroundColor: h.badge.bg }}>
-          <Text style={{ fontFamily: FONT[800], fontSize: 11.5, lineHeight: 14, textTransform: 'uppercase', color: h.badge.fg }}>{h.badge.label}</Text>
+          <Text style={{ ...TYPE.badge, textTransform: 'uppercase', color: h.badge.fg }}>{h.badge.label}</Text>
         </View>
-        {h.requested ? <Text style={{ flexShrink: 1, fontFamily: FONT[400], fontSize: 13, lineHeight: 18, color: C.muted }}>{t('rd_requested', { date: h.requested })}</Text> : null}
+        {h.requested ? <Text style={{ ...TYPE.meta, flexShrink: 1, color: C.muted }}>{t('rd_requested', { date: h.requested })}</Text> : null}
       </View>
       <View style={{ marginTop: 16, flexDirection: 'row', gap: 8 }}>
         <Action Icon={Download} label={t('rd_download')} onPress={onDownload} disabled={offline} hint={t('net_offline_text')} />
@@ -102,10 +104,10 @@ function StatusCard({ view, request, t }) {
     return (
       <Card big>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-          <Text accessibilityRole="header" style={{ flex: 1, minWidth: 0, fontFamily: FONT[800], fontSize: 16, lineHeight: 22, color: C.navy }}>{t('rd_live_tracking')}</Text>
+          <Text accessibilityRole="header" style={{ ...TYPE.cardTitle, flex: 1, minWidth: 0, color: C.navy }}>{t('rd_live_tracking')}</Text>
           <View style={{ flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 5, paddingHorizontal: 10, borderRadius: 999, backgroundColor: COLORS.primarySoft }}>
             <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: C.blue }} />
-            <Text style={{ fontFamily: FONT[800], fontSize: 12, lineHeight: 16, color: C.blueText }}>{t('rd_case_active')}</Text>
+            <Text style={{ ...TYPE.badge, color: C.blueText }}>{t('rd_case_active')}</Text>
           </View>
         </View>
         <View style={{ marginTop: 12, flexDirection: 'row', gap: 4 }}>
@@ -114,11 +116,11 @@ function StatusCard({ view, request, t }) {
           ))}
         </View>
         <View style={{ marginTop: 10, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 8, rowGap: 2 }}>
-          <Text style={{ flexShrink: 1, fontSize: 13.5, lineHeight: 19 }}>
+          <Text style={{ ...TYPE.bodySmall, flexShrink: 1 }}>
             <Text style={{ fontFamily: FONT[700], color: C.ink }}>{t('mr_step_of', { n: s.step, total: s.total })}</Text>
             <Text style={{ fontFamily: FONT[500], color: C.muted }}>{` · ${t(s.stageKey)}`}</Text>
           </Text>
-          {s.updated ? <Text style={{ flexShrink: 1, fontFamily: FONT[400], fontSize: 12.5, lineHeight: 17, color: C.muted }}>{t('rd_updated', { when: s.updated })}</Text> : null}
+          {s.updated ? <Text style={{ ...TYPE.meta, flexShrink: 1, color: C.muted }}>{t('rd_updated', { when: s.updated })}</Text> : null}
         </View>
       </Card>
     );
@@ -193,7 +195,7 @@ export default function RequestDetails() {
       <Body contentClassName="" bottomEdge={view.showTrackingBar ? barHeight : 0} refreshControl={<AppRefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
         <Reveal animate={gate.wasShown} style={{ paddingTop: 16, paddingHorizontal: 16, paddingBottom: 0, gap: 14 }}>
           <PendingUploadsNoticeView state={pendingUploads} />
-          <Summary view={view} t={t} onDownload={downloadSummary} offline={isOffline} onContact={() => open('tel:+919699999065')} />
+          <Summary view={view} t={t} onDownload={downloadSummary} offline={isOffline} onContact={() => open(`tel:${EMERGENCY_TEL}`)} />
           <StatusCard view={view} request={request} t={t} />
 
           {view.patient.fields.length ? (
@@ -217,7 +219,7 @@ export default function RequestDetails() {
               <Section title={t('rd_documents_n', { n: docs.length })}>
                 <Card padding={0} style={{ overflow: 'hidden' }}>
                   {docs.length === 0 ? (
-                    <Text style={{ padding: 16, fontFamily: FONT[400], fontSize: 13.5, lineHeight: 19, color: C.muted }}>{t('rd_no_documents')}</Text>
+                    <Text style={{ ...TYPE.bodySmall, padding: 16, color: C.muted }}>{t('rd_no_documents')}</Text>
                   ) : docs.map((doc, i) => (
                     <DocumentRow
                       key={doc.id} doc={doc} first={i === 0} t={t} offline={isOffline}

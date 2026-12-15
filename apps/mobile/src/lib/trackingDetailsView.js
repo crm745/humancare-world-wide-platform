@@ -11,6 +11,7 @@
 import { MILESTONE_STATE, buildPrivateCharterTracking } from './tracking/privateCharterTracking';
 import { changesMessage, showOpenRequest } from './tracking/privateCharterTrackingView';
 import { isPrivateCharterTracking } from './tracking/serviceFamily';
+import { stageDescriptionKey, stageOfStep } from './tracking/stageDescriptions';
 import { formatDayMonth, formatTime } from './dateFormat';
 import { placeDisplay } from './cityNames';
 import { trackingView } from './requestTracking';
@@ -45,14 +46,15 @@ export function latestUpdateAt(request) {
 }
 
 // The steps of a Private Charter request: the model's milestones that apply, in its order.
-function charterSteps(model, t) {
+function charterSteps(model, t, request) {
   // A request in the five-stage journey lists its five stages; every other request lists the milestones.
   return (Array.isArray(model.actualStages) ? model.actualStages : model.milestones).filter((m) => m && m.state !== MILESTONE_STATE.NOT_APPLICABLE).map((m) => {
     const stop = m.state === MILESTONE_STATE.CANCELLED;
     return {
       key: m.key,
       title: t(stop ? 'tcp_cancelled_label' : m.titleKey),
-      description: t(stop ? 'tcp_cancelled_sub' : m.subKey),
+      // In Progress / Completed: the Air Ambulance wording (lib/tracking/stageDescriptions.js); every other step its own line.
+      description: t(stop ? 'tcp_cancelled_sub' : stageDescriptionKey(request, stageOfStep(m.key), m.subKey)),
       time: m.state === MILESTONE_STATE.PENDING ? '' : whenText(stop ? model.cancellation.cancelledAt : m.occurredAt),
       state: m.state === MILESTONE_STATE.COMPLETED ? 'done' : m.state === MILESTONE_STATE.ACTIVE ? 'current' : 'pending',
       stopped: stop,
@@ -72,7 +74,8 @@ function genericSteps(request, t) {
     return {
       key: s.key,
       title: t(stop ? 'trk_chip_cancelled' : s.title),
-      description: t(stop ? 'trk_cancelled_sub' : s.sub),
+      // In Progress / Completed: the service's own wording (lib/tracking/stageDescriptions.js); every other step, and a service without one, the generic line.
+      description: t(stop ? 'trk_cancelled_sub' : stageDescriptionKey(request, stageOfStep(s.key), s.sub)),
       time: s.state === 'todo' ? '' : whenText(at),
       state: s.state === 'done' ? 'done' : s.state === 'now' ? 'current' : 'pending',
       stopped: stop,
@@ -97,7 +100,7 @@ export function buildTrackingDetails(request, t) {
   if (!request) return null;
   const charter = isPrivateCharterTracking(request);
   const model = charter ? buildPrivateCharterTracking(request) : null;
-  const steps = charter ? charterSteps(model, t) : genericSteps(request, t);
+  const steps = charter ? charterSteps(model, t, request) : genericSteps(request, t);
   const cancelled = charter ? model.cancellation.isCancelled : request.status === 'cancelled';
   // A new-format Teleconsultation has no route (its origin is an address, and it has no destination): the route is not drawn.
   // (a new-format Home Healthcare request has a home address, not a route, either; nor does a new-format Corporate Medical Solutions request: its origin is the Office Address)

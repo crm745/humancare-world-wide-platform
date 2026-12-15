@@ -4,6 +4,7 @@ import { C, Card, FONT, WRAP } from './DetailsParts';
 import { ServiceIcon } from '../home/ServiceIcon';
 import { PressBox } from '../PressBox';
 import { COLORS } from '../../theme/colors';
+import { TYPE } from '../../theme/typography';
 
 // The pieces of the New Request review step that Request Details does not have: the service card, and a section heading with an Edit pill.
 
@@ -50,7 +51,7 @@ export function ServiceCard({ serviceKey, name, label, changeLabel, changeAccess
         </View>
         <View style={{ flex: 1, minWidth: 140 }}>
           <Text style={{ fontFamily: FONT[600], fontSize: 12.5, lineHeight: 16, color: C.muted }}>{label}</Text>
-          <Text accessibilityRole="header" style={[{ fontFamily: FONT[800], fontSize: 17, lineHeight: 23, color: C.navy }, WRAP]}>{name}</Text>
+          <Text accessibilityRole="header" style={[{ ...TYPE.sectionTitle, color: C.navy }, WRAP]}>{name}</Text>
         </View>
         <EditPill label={changeLabel} accessibilityLabel={changeAccessibilityLabel} onPress={onChange} />
       </View>

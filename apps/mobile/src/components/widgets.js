@@ -12,6 +12,7 @@ import { FieldLabel, Input, Text } from './ui';
 import { INPUT_RESET_PROPS, INPUT_RESET_STYLE, focusBorder, useFocusState } from './inputChrome';
 import { COLORS, primaryAlpha } from '../theme/colors';
 import { FormFocusProvider, KEYBOARD_DISMISS_MODE, KeyboardModalView, MODAL_EDGE_PROPS, useKeyboard, useListMaxHeight } from './keyboard';
+import { TYPE } from '../theme/typography';
 
 // Bottom sheet with a dimmed backdrop (filter, language and select sheets).
 // `fit`: a form that should not scroll (the filters): the content gets all the room the screen has left under the sheet's own header
@@ -44,7 +45,7 @@ function useSheetAnimation(visible) {
 
 export function Sheet({ visible, onClose, title, children, fit }) {
   const insets = useSafeAreaInsets();
-  const { isRTL } = useApp();
+  const { t, isRTL } = useApp();
   const { height: windowHeight } = useWindowDimensions();
   const { height: keyboardHeight } = useKeyboard(visible);
   const { mounted, progress } = useSheetAnimation(visible);
@@ -68,8 +69,8 @@ export function Sheet({ visible, onClose, title, children, fit }) {
           {/* The grab handle: it marks this as a bottom sheet (the X and a tap outside close it). */}
           <View className="mb-3 h-1 w-10 self-center rounded-full bg-line" />
           <View className="mb-[18px] flex-row items-center justify-between">
-            <Text className="font-inter-black text-[16px] text-navy">{title}</Text>
-            <IconButton onPress={onClose} className="h-[30px] w-[30px]"><X size={16} color="#45526B" /></IconButton>
+            <Text accessibilityRole="header" style={{ ...TYPE.sectionTitle, color: '#0D2340' }}>{title}</Text>
+            <IconButton onPress={onClose} label={t('country_picker_close')} className="h-[30px] w-[30px]"><X size={16} color="#45526B" /></IconButton>
           </View>
           {/* Short lists (Gender, filters) just render at their natural height; long ones
               (country codes) now scroll within the sheet instead of overflowing off-screen.
@@ -95,7 +96,7 @@ export function Sheet({ visible, onClose, title, children, fit }) {
 // flat list of choices, so it shouldn't take over the screen the way a bottom sheet
 // does, however many options there are.
 function Dropdown({ visible, onClose, title, header, children }) {
-  const { isRTL } = useApp();
+  const { t, isRTL } = useApp();
   // The list gets what is left above the keyboard (the search box is in `header`), at most half the screen.
   const listMax = useListMaxHeight({ reserved: 190, min: 100, max: Dimensions.get('window').height * 0.5 });
   return (
@@ -104,8 +105,8 @@ function Dropdown({ visible, onClose, title, header, children }) {
       <Pressable onPress={onClose} className="flex-1 items-center justify-center bg-navy/45 p-6" style={{ direction: isRTL ? 'rtl' : 'ltr' }}>
         <Pressable className="w-full max-w-[320px] rounded-2xl bg-white p-4" onPress={(e) => e.stopPropagation()}>
           <View className="mb-2.5 flex-row items-center justify-between">
-            <Text className="font-inter-black text-[15px] text-navy">{title}</Text>
-            <IconButton onPress={onClose} className="h-[28px] w-[28px]"><X size={14} color="#45526B" /></IconButton>
+            <Text accessibilityRole="header" style={{ ...TYPE.sectionTitle, color: '#0D2340' }}>{title}</Text>
+            <IconButton onPress={onClose} label={t('country_picker_close')} className="h-[28px] w-[28px]"><X size={14} color="#45526B" /></IconButton>
           </View>
           {header}
           <ScrollView style={{ maxHeight: listMax }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">

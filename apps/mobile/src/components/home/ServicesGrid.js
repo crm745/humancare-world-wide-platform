@@ -5,6 +5,7 @@ import { useApp } from '../../state/AppContext';
 import { Text } from '../ui';
 import { ServiceIcon } from './ServiceIcon';
 import { gridFor } from '../../lib/homeLayout';
+import { TYPE } from '../../theme/typography';
 
 const NAVY = '#0D2340'; // the names and the icons (black, as the service icons everywhere else)
 const TILE = 58;
@@ -45,7 +46,7 @@ export function ServicesGrid({ services, onPressService, onViewAll }) {
   return (
     <View>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-        <Text className="font-inter-black" accessibilityRole="header" style={{ fontSize: 15.5, color: '#0D2340' }}>{t('ourServices')}</Text>
+        <Text accessibilityRole="header" style={{ ...TYPE.sectionTitle, color: NAVY }}>{t('ourServices')}</Text>
       </View>
       <View style={{ gap: rowGap, marginHorizontal: -bleed }}>
         {rows.map((row, r) => (

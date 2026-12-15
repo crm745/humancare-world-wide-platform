@@ -13,6 +13,7 @@ import { OtpInput, otpComplete } from './widgets';
 import { RecaptchaNotice } from './RecaptchaNotice';
 import { NeedsInternet } from './network/NeedsInternet';
 import { classifyOtpError, isTransientOtpKind } from '../lib/otpErrors';
+import { TYPE } from '../theme/typography';
 
 const RESEND_COOLDOWN_SECONDS = 30; // matches the backend's own cooldown
 
@@ -156,20 +157,20 @@ export function OtpScreen({ titleKey, identifier, contact, note, session, compac
         {editing ? (
           <View className={compact ? 'mb-6 mt-1.5' : 'mb-8 mt-3.5'}>
             <Input large value={editValue} onChangeText={setEditValue} autoCapitalize="none" placeholder={t('ph_phone_or_email')} />
-            <View className="mt-2.5 flex-row justify-end gap-4">
-              <Text className="font-inter-bold text-[13.5px] text-faint" onPress={() => setEditing(false)}>{t('sos_modal_cancel')}</Text>
-              <Text className="font-inter-bold text-[13.5px] text-primary" onPress={savingEdit || isOffline ? undefined : saveEdit}>{savingEdit ? t('otp_sending') : t('otp_save_resend')}</Text>
+            <View className="flex-row justify-end gap-4">
+              <Text accessibilityRole="button" className="px-1 py-2.5 font-inter-bold text-[13.5px] text-faint" onPress={() => setEditing(false)}>{t('sos_modal_cancel')}</Text>
+              <Text accessibilityRole="button" accessibilityState={{ disabled: Boolean(savingEdit || isOffline) }} className="px-1 py-2.5 font-inter-bold text-[13.5px] text-primary" onPress={savingEdit || isOffline ? undefined : saveEdit}>{savingEdit ? t('otp_sending') : t('otp_save_resend')}</Text>
             </View>
           </View>
         ) : (
-          <Text className={`${compact ? 'mb-6 mt-1.5 text-[14px]' : 'mb-8 mt-3.5 text-center text-[15.5px]'} text-muted`}>
+          <Text className={`${compact ? 'mb-6 mt-1.5 text-[14px]' : 'mb-8 mt-3.5 text-center'} text-muted`} style={compact ? undefined : TYPE.lead}>
             {t('otp_sent_to')} <Text className="font-inter-bold text-navy">{contact || currentId}</Text>
-            {onChangeIdentifier ? <Text className="font-inter-bold text-[11px] text-primary" onPress={startEdit}>{` ${t('pd_edit')}`}</Text> : null}
+            {onChangeIdentifier ? <Text accessibilityRole="link" className="font-inter-bold text-primary" onPress={startEdit}>{` ${t('pd_edit')}`}</Text> : null}
           </Text>
         )}
 
         <OtpInput value={code} onChange={changeCode} large={!compact} error={!!shownError && !isTransientOtpKind(errorKind)} />
-        {shownError ? <Text className={`mt-2.5 text-[13px] ${isTransientOtpKind(errorKind) ? 'text-muted' : 'text-danger'} ${compact ? '' : 'text-center'}`}>{shownError}</Text> : null}
+        {shownError ? <Text className={`mt-2.5 ${isTransientOtpKind(errorKind) ? 'text-muted' : 'text-danger'} ${compact ? '' : 'text-center'}`} style={TYPE.bodySmall}>{shownError}</Text> : null}
         <View className={`items-center ${compact ? 'mt-4' : 'mt-5'}`}>
           {secondsLeft > 0 ? (
             <Text className="text-[14.5px] text-faint">{t('otp_resend_in', { time: formatTime(secondsLeft) })}</Text>

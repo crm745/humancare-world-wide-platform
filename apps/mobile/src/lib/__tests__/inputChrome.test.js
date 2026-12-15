@@ -1,3 +1,4 @@
+/* global describe, test, expect, __dirname */
 // Text inputs show no styling of the platform's own: no browser focus outline (on the web it was drawn as a dark inner box inside the request
 // form's description cards, e.g. "Present medical issue"), no Android underline. Focus is shown by the field's (or its card's) border instead.
 const fs = require('fs');
@@ -71,7 +72,8 @@ describe('the shared Input', () => {
   });
   test('the border shows the focus; a bare input (inside its own container) has none', () => {
     expect(ui).toContain("${bare ? '' : `bg-input border-[1.5px] ${focusBorder(focused)} rounded-[10px]`}");
-    expect(ui).toContain('style={[INPUT_RESET_STYLE, style]}');
+    // the reset first, then the typed text's family and size from the tokens (theme/typography.js), then the caller's own style
+    expect(ui).toContain('style={[INPUT_RESET_STYLE, { fontFamily: (large ? TYPE.inputLarge : TYPE.input).fontFamily, fontSize: (large ? TYPE.inputLarge : TYPE.input).fontSize }, style]}');
   });
 });
 

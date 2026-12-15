@@ -20,6 +20,7 @@ import { ChoiceChips, FieldError, FieldHeader } from './fields';
 import { MortalDateField } from './MortalDateField';
 import { Field, FieldLabel, Input, Text } from '../ui';
 import { Select } from '../widgets';
+import { TYPE } from '../../theme/typography';
 
 // Step 1 of 3 for Mortal Remains Transportation: the two separate choices (Transfer Scope and Transport Mode, six combinations, neither
 // preselected), then the deceased person and the trip. Used by app/request/step1.js when the chosen service is "mortal"; every other service
@@ -68,7 +69,7 @@ export function MortalStep1() {
         <FieldError>{attempted && wrong.mode ? required : null}</FieldError>
       </Anchor>
 
-      <Text className="font-inter-black text-[17px] text-navy">{t('step1_heading_mortal')}</Text>
+      <Text accessibilityRole="header" style={{ ...TYPE.sectionTitle, color: '#0D2340' }}>{t('step1_heading_mortal')}</Text>
 
       <Anchor id="name">
         <Field

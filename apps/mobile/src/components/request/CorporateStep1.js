@@ -19,6 +19,7 @@ import { HomeDateField } from './HomeDateField';
 import { MultilineInput, TextAreaCard } from './MultilineInput';
 import { Field, FieldLabel, Input, Text } from '../ui';
 import { Select } from '../widgets';
+import { TYPE } from '../../theme/typography';
 
 // Step 1 of 3 for Corporate Medical Solutions: Company Name, No. of Employees, Name of Employee, Gender, Patient Contact, Programmes, Preferred Date, Office Address and Office
 // Country (all required). Used by app/request/step1.js when the chosen service is "corporate"; every other service keeps its own Step 1. The rules are in lib/corporateMedical.js
@@ -52,7 +53,7 @@ export function CorporateStep1() {
       step={1} firstError={firstError} onInvalid={() => setAttempted(true)} onNext={() => router.push('/request/step2')}
       nextKey="req_next_medical"
     >
-      <Text className="font-inter-black text-[17px] text-navy">{text('corp_heading')}</Text>
+      <Text accessibilityRole="header" style={{ ...TYPE.sectionTitle, color: '#0D2340' }}>{text('corp_heading')}</Text>
 
       <Anchor id="company">
         <Field

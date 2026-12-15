@@ -16,6 +16,7 @@ import CityField from './CityField';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { Field, FieldLabel, Input, Text } from '../ui';
 import { Select } from '../widgets';
+import { TYPE } from '../../theme/typography';
 
 // Step 1 of 3 for Marine Medical Safety: the Service Scope (Domestic or International), the patient, the Country, the contact number and the Origin and Destination
 // (a city or a port: suggestions from the verified list, or typed by hand when it is not listed). The medical details (date, Medical History, Critical Level, Oxygen,
@@ -38,7 +39,7 @@ export function MarineStep1() {
       step={1} firstError={firstError} onInvalid={() => setAttempted(true)} onNext={() => router.push('/request/step2')}
       nextKey="req_next_medical"
     >
-      <Text className="font-inter-black text-[17px] text-navy">{t('step1_heading')}</Text>
+      <Text accessibilityRole="header" style={{ ...TYPE.sectionTitle, color: '#0D2340' }}>{t('step1_heading')}</Text>
 
       <Anchor id="scope">
         <FieldLabel required>{marineText(t, 'marine_scope')}</FieldLabel>

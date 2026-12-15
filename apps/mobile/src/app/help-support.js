@@ -7,6 +7,7 @@ import { Body, Screen, TopBar } from '../components/layout';
 import { Card, InfoRow, Text } from '../components/ui';
 import { COLORS } from '../theme/colors';
 import { useOpenLink } from '../lib/useOpenLink';
+import { TYPE } from '../theme/typography';
 
 function ContactTile({ Icon, bg, color, label, onPress }) {
   return (
@@ -22,16 +23,16 @@ function Faq({ q, a, last }) {
   return (
     <Card className={`overflow-hidden p-0 ${last ? 'mb-4' : 'mb-3'}`}>
       <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" accessibilityState={{ expanded: open }} className="flex-row items-center justify-between gap-2 px-3.5 py-[15px]">
-        <Text className="flex-1 font-inter-bold text-[13.5px]">{q}</Text>
+        <Text className="flex-1" style={TYPE.itemTitle}>{q}</Text>
         <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}><ChevronDown size={16} color="#97A4B8" /></View>
       </Pressable>
-      {open && <Text className="px-3.5 pb-[15px] text-[13px] leading-[21px] text-muted">{a}</Text>}
+      {open && <Text className="px-3.5 pb-[15px] text-muted" style={TYPE.bodySmall}>{a}</Text>}
     </Card>
   );
 }
 
 function Heading({ children }) {
-  return <Text className="mb-3 font-inter-black text-[12.5px] uppercase text-muted">{children}</Text>;
+  return <Text className="mb-3 text-muted" style={TYPE.overline}>{children}</Text>;
 }
 
 export default function HelpSupport() {

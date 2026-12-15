@@ -17,6 +17,7 @@ import { HomeDateField } from './HomeDateField';
 import { MultilineInput, TextAreaCard } from './MultilineInput';
 import { Field, FieldLabel, Input, Text } from '../ui';
 import { Select } from '../widgets';
+import { TYPE } from '../../theme/typography';
 
 // Step 1 of 3 for Home Healthcare Services: the patient, the Complete Home Address (where the care is given: it replaces Current Location and
 // Destination) and the Service Date. Used by app/request/step1.js when the chosen service is "homecare"; every other service keeps its own Step 1.
@@ -39,7 +40,7 @@ export function HomeStep1() {
       step={1} firstError={firstError} onInvalid={() => setAttempted(true)} onNext={() => router.push('/request/step2')}
       nextKey="req_next_medical"
     >
-      <Text className="font-inter-black text-[17px] text-navy">{t('step1_heading')}</Text>
+      <Text accessibilityRole="header" style={{ ...TYPE.sectionTitle, color: '#0D2340' }}>{t('step1_heading')}</Text>
 
       <Anchor id="name">
         <Field

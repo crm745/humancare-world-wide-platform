@@ -32,6 +32,7 @@ import { useRefreshOnFocus } from '../../lib/useTabRefresh';
 import { onRequestsChanged } from '../../lib/requestsChanged';
 import { switchTab } from '../../lib/nav';
 import { ActiveRequestSkeleton } from '../../components/skeleton/screens';
+import { TYPE } from '../../theme/typography';
 
 const TAB_BAR = 64;
 const MAX_WIDTH = 720;
@@ -108,7 +109,7 @@ export default function Home() {
             <Pressable onPress={() => router.push('/corporate-new-case')} style={{ marginBottom: 18, borderRadius: 18, overflow: 'hidden' }}>
               <LinearGradient colors={[COLORS.primary, COLORS.primaryPressed]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
                 <View style={{ flex: 1 }}>
-                  <Text className="font-inter-black" style={{ fontSize: 16.5, color: '#FFFFFF' }}>{t('btn_initiate_new_case')}</Text>
+                  <Text style={{ ...TYPE.bannerTitle, color: '#FFFFFF' }}>{t('btn_initiate_new_case')}</Text>
                   <Text style={{ marginTop: 7, fontSize: 13.5, color: '#FFFFFF', opacity: 0.9 }}>{t('createReqSub')}</Text>
                 </View>
                 <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center' }}>

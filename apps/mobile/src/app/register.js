@@ -16,6 +16,7 @@ import { codeStepFrom, setAuthStep } from '../lib/authFlow';
 import { INITIAL_PHONE_STATE, dialOf, pickNationality, pickPhoneCountry } from '../lib/phoneCountry';
 import { isValidEmail, isValidMobileNumber, isValidNamePart, passwordProblemKey } from '../lib/validators';
 import { NeedsInternet } from '../components/network/NeedsInternet';
+import { TYPE } from '../theme/typography';
 
 const LOGO_W = 150;
 const LOGO_RATIO = 2440 / 1405;
@@ -88,7 +89,7 @@ export default function Register() {
           style={{ width: LOGO_W, height: LOGO_W / LOGO_RATIO, alignSelf: 'center', marginBottom: 14 }}
         />
         <Heading className="text-center text-[27.5px]">{t('register_title')}</Heading>
-        <Text className="mb-7 mt-2.5 text-center text-[16.5px] text-muted">{t('register_sub')}</Text>
+        <Text className="mb-7 mt-2.5 text-center text-muted" style={TYPE.lead}>{t('register_sub')}</Text>
         <View className="gap-[18px]">
           <View className="flex-row gap-2.5">
             <Field
@@ -123,7 +124,7 @@ export default function Register() {
         <SignupConsents value={agreed} onChange={setAgreed} />
         <Button large title={t('register_btn')} dimmed={!ready} loading={busy} needsNetwork onPress={submit} className="mt-[26px]" textClassName="tracking-wide" />
         <NeedsInternet />
-        <Text className="mt-6 text-center text-[15px] text-muted">
+        <Text className="mt-6 text-center text-muted" style={TYPE.body}>
           {t('register_login_q')} <Text className="font-inter-bold text-primary" onPress={() => router.push('/login')}>{t('cta_login')}</Text>
         </Text>
       </Body>

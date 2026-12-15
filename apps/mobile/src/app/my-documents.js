@@ -22,6 +22,7 @@ import { DocumentCard } from '../components/documents/DocumentCard';
 import { DownloadDone } from '../components/documents/DownloadDone';
 import { LoadFailure } from '../components/LoadFailure';
 import { CachedNote } from '../components/network/CachedNote';
+import { TYPE } from '../theme/typography';
 
 // My Documents: every document attached to the patient's cases, from GET /requests/me/documents (unchanged). Each card
 // shows the file name, its type and size, the case reference and when it was added to the case; tapping it opens the in-app preview
@@ -98,8 +99,8 @@ export default function MyDocuments() {
 
         {!loading && !failed && docs.length === 0 ? (
           <View className="items-center px-5 py-[50px]">
-            <Text className="text-center font-inter-bold text-[14px] text-navy">{t('docs_empty_title')}</Text>
-            <Text className="mt-1.5 text-center text-[12.5px] text-faint">{t('docs_empty_sub')}</Text>
+            <Text className="text-center text-navy" style={TYPE.itemTitle}>{t('docs_empty_title')}</Text>
+            <Text className="mt-1.5 text-center text-faint" style={TYPE.hint}>{t('docs_empty_sub')}</Text>
           </View>
         ) : null}
 
@@ -111,7 +112,7 @@ export default function MyDocuments() {
             </View>
             {shown.length === 0 ? (
               <View className="items-center px-5 py-10">
-                <Text className="text-center text-[13px] text-faint">{t('docs_no_match')}</Text>
+                <Text className="text-center text-faint" style={TYPE.bodySmall}>{t('docs_no_match')}</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel={t('docs_clear_search')} onPress={() => setQuery('')} className="mt-2 min-h-[44px] justify-center px-4">
                   <Text className="font-inter-bold text-[13px]" style={{ color: P.brand }}>{t('docs_clear_search')}</Text>
                 </Pressable>

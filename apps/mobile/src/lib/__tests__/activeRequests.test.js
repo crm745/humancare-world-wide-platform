@@ -198,7 +198,7 @@ describe('the screens', () => {
     expect(component).toContain('pad: 16, radius: 18, gap: 14');
     expect(component).toContain('shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 4 }');
     expect(component).toContain('tile: 44, tileRadius: 12');
-    expect(component).toContain('name: [16, 21]');
+    expect(component).toContain('name: [TYPE.cardTitle.fontSize, TYPE.cardTitle.lineHeight]'); // the app-wide card title (theme/typography.js)
     expect(component).toContain("max: '44%'");
     expect(component).toContain('track: { minHeight: 46, radius: 12, size: 15, arrow: 18 }');
     expect(component).toContain('Math.ceil((48 - S.track.minHeight) / 2)'); // 46 + 1 + 1 = 48 dp touch target (full)

@@ -170,8 +170,9 @@ describe('the compact variant of ActiveRequestCard (My Requests); Home keeps the
     const { SIZES } = { SIZES: card.slice(card.indexOf('const SIZES'), card.indexOf('function Route')) };
     expect(SIZES).toContain('pad: 14, radius: 16, gap: 10');
     expect(SIZES).toContain('tile: 40, tileRadius: 11');
-    expect(SIZES).toContain('name: [15, 20], sub: [12.5, 17]');
-    expect(SIZES).toContain("pill: { py: 3, px: 9, radius: 11, size: 12, line: 16, max: '42%' }");
+    // the card title, the line under it and the pill: the app-wide tokens (theme/typography.js), the same as the Home card's and the Tracking card's
+    expect(SIZES).toContain('name: [TYPE.cardTitle.fontSize, TYPE.cardTitle.lineHeight], sub: [TYPE.meta.fontSize, TYPE.meta.lineHeight]');
+    expect(SIZES).toContain("pill: { py: 3, px: 9, radius: 11, size: TYPE.badge.fontSize, line: TYPE.badge.lineHeight, max: '42%' }");
     expect(SIZES).toContain('route: [13.5, 18], dot: 6, hollow: 7, seg: 5, segGap: 4, bar: 6');
     expect(SIZES).toContain('track: { minHeight: 36, radius: 10, size: 14, arrow: 15 }');
     expect(SIZES).toContain('pad: 16, radius: 18, gap: 14');
@@ -202,9 +203,9 @@ describe('My Requests compact card and the Tracking card share their measurement
     expect(compact).toContain('tile: 40, tileRadius: 11');
     expect(tracking).toContain('size={40}');
     expect(tracking).toContain('radius={11}');
-    expect(compact).toContain('name: [15, 20], sub: [12.5, 17]');
-    expect(tracking).toContain('fontSize: 15, lineHeight: 20');
-    expect(tracking).toContain('fontSize: 12.5, lineHeight: 17');
+    expect(compact).toContain('name: [TYPE.cardTitle.fontSize, TYPE.cardTitle.lineHeight], sub: [TYPE.meta.fontSize, TYPE.meta.lineHeight]');
+    expect(tracking).toContain('...TYPE.cardTitle, color: NAVY');
+    expect(tracking).toContain('...TYPE.meta, color: MUTED');
     expect(compact).toContain('route: [13.5, 18]');
     expect(tracking).toContain('fontSize: 13.5, lineHeight: 18');
     expect(compact).toContain('seg: 5, segGap: 4');

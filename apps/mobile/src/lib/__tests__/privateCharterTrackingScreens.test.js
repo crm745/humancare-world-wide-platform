@@ -16,7 +16,7 @@ describe('request-tracking.js (patient)', () => {
     expect(requestTracking).toMatch(/const details = useMemo\(\(\) => buildTrackingDetails\(request, t\), \[request, t\]\);/);
     expect(adapter).toMatch(/const charter = isPrivateCharterTracking\(request\);/);
     expect(adapter).toMatch(/const model = charter \? buildPrivateCharterTracking\(request\) : null;/);
-    expect(adapter).toMatch(/const steps = charter \? charterSteps\(model, t\) : genericSteps\(request, t\);/);
+    expect(adapter).toMatch(/const steps = charter \? charterSteps\(model, t, request\) : genericSteps\(request, t\);/);
   });
 
   test('keeps the generic tracking for every other service, and draws whatever steps the model returns', () => {

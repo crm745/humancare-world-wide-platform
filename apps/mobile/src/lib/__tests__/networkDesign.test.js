@@ -164,7 +164,7 @@ describe('a screen that could not load', () => {
     expect(view).toMatch(/width: 84, height: 84, borderRadius: 42/);
     expect(view).toMatch(/size=\{38\}/);
     expect(view).toMatch(/width: 30, height: 30, borderRadius: 15/);
-    expect(view).toMatch(/fontSize: 22, lineHeight: 28/);
+    expect(view).toMatch(/\.\.\.TYPE\.title/); // 22/28/800, the app-wide page title (theme/typography.js)
     expect(view).toMatch(/maxWidth: 300/);
     expect(view).toMatch(/<RefreshCw size=\{19\}/);
     expect(view).not.toMatch(/variant="outline"/); // a filled button now

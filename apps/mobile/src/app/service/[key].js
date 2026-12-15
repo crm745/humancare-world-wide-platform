@@ -16,6 +16,7 @@ import { Button, Card, Heading, SectionLabel, Text } from '../../components/ui';
 import { useRetryOnRestore } from '../../lib/useRetryOnRestore';
 import { useNetworkRefresh } from '../../lib/useNetworkRefresh';
 import { AppRefreshControl } from '../../components/AppRefreshControl';
+import { TYPE } from '../../theme/typography';
 
 export default function ServiceDetail() {
   const insets = useSafeAreaInsets();
@@ -90,12 +91,12 @@ export default function ServiceDetail() {
           <Image source={IMAGES[local.img]} style={{ position: 'absolute', width: '100%', height: '100%' }} resizeMode="cover" />
         </View>
         <Heading className="text-[20.5px]">{title}</Heading>
-        <Text className="mt-2.5 text-[14px] leading-[22px] text-muted">{desc}</Text>
+        <Text className="mt-2.5 text-muted" style={TYPE.body}>{desc}</Text>
         <View className="mt-[18px] flex-row gap-2">
           {content.stats.map((st) => (
             <Card key={st.label} className="flex-1 items-center justify-center px-1.5 py-3">
               <Text className="font-inter-black text-[15px] text-primary">{st.value}</Text>
-              <Text className="mt-0.5 text-center text-[10px] text-faint">{st.label}</Text>
+              <Text className="mt-0.5 text-center text-[12px] leading-4 text-faint">{st.label}</Text>
             </Card>
           ))}
         </View>
@@ -105,7 +106,7 @@ export default function ServiceDetail() {
             {features.map((f) => (
               <View key={f} className="flex-row items-start gap-2">
                 <View className="mt-px"><Check size={15} color="#2FA84F" strokeWidth={2.4} /></View>
-                <Text className="flex-1 text-[13.5px]">{f}</Text>
+                <Text className="flex-1" style={TYPE.bodySmall}>{f}</Text>
               </View>
             ))}
           </View>
