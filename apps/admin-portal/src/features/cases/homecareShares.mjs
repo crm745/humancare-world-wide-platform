@@ -84,7 +84,7 @@ function shareState(share, sharing) {
   }
 }
 
-function noShareState(document, note, sharing) {
+function noShareState(document, note, sharing, service = 'homecare') {
   if (note?.state === 'refused') return view('refused', 'Refused: will not be shared', 'danger', REFUSED[note.reasonCode] ?? 'This report is refused for good and cannot be shared from here.', { attention: true, reasonCode: note.reasonCode });
   if (note?.state === 'duplicate') {
     return view('duplicate', 'Not sent: same content as another report', 'neutral', note.reasonCode === 'duplicate_of_revoked'
@@ -96,16 +96,19 @@ function noShareState(document, note, sharing) {
     return view('not_shared', 'Not shared', 'neutral', 'It was uploaded before automatic sharing was activated, so it is not shared.');
   }
   if (sharing?.active === false) return view('not_shared', 'Not shared', 'neutral', offReason(sharing.reason));
-  return view('not_shared', 'Not shared yet', 'neutral', 'A report with a clean virus scan is shared automatically once the request is approved and its Bitrix24 Deal is verified.');
+  const waitingText = service === 'ground'
+    ? 'A report with a clean virus scan is shared automatically once its Bitrix24 Deal is verified.'
+    : 'A report with a clean virus scan is shared automatically once the request is approved and its Bitrix24 Deal is verified.';
+  return view('not_shared', 'Not shared yet', 'neutral', waitingText);
 }
 
 /**
  * One document's sharing block. `share` is its newest share or undefined, `note` its `notShared` entry or undefined, `sharing` the server's { active, reason }.
  * Until the status is `loaded` nothing is offered and nothing is claimed (null). Documents that are not reports and have no history show no block.
  */
-export function homecareDocumentSharing(document, share, { note, sharing, loaded = false } = {}) {
+export function homecareDocumentSharing(document, share, { note, sharing, loaded = false, service = 'homecare' } = {}) {
   if (!share && !note && (!loaded || document?.type !== REPORT_TYPE)) return null;
-  if (!share) return noShareState(document, note, sharing);
+  if (!share) return noShareState(document, note, sharing, service);
   const shown = shareState(share, sharing);
   const error = typeof share.lastError === 'string' && share.lastError ? share.lastError : null;
   const tries = Number.isInteger(share.tryCount) ? share.tryCount : 1;
@@ -124,10 +127,15 @@ export function homecareDocumentSharing(document, share, { note, sharing, loaded
 }
 
 /** The server's answer as the page holds it: the newest share and the `notShared` entry of each Case document. */
-export function homecareStatusByDocument({ shares, homecare } = {}) {
+export function autoShareStatusByDocument(answer = {}, key = 'homecare') {
+  const meta = answer?.[key];
   const notes = {};
-  for (const note of Array.isArray(homecare?.notShared) ? homecare.notShared : []) {
+  for (const note of Array.isArray(meta?.notShared) ? meta.notShared : []) {
     if (note && Number.isInteger(note.sourceCaseDocumentId)) notes[note.sourceCaseDocumentId] = note;
   }
-  return { shares: latestSharesByCaseDocument(shares), notes, sharing: homecare?.sharing ?? null };
+  return { shares: latestSharesByCaseDocument(answer?.shares), notes, sharing: meta?.sharing ?? null };
+}
+
+export function homecareStatusByDocument({ shares, homecare } = {}) {
+  return autoShareStatusByDocument({ shares, homecare }, 'homecare');
 }

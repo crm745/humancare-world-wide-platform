@@ -48,3 +48,9 @@ export async function getHomecareShareStatus(requestId, { signal } = {}) {
   const { data } = await http.get(`/admin/requests/${encodeURIComponent(requestId)}/shares`, { signal });
   return { shares: Array.isArray(data.shares) ? data.shares : [], homecare: data.homecare ?? null };
 }
+
+/** GET /admin/requests/:id/shares for a Ground Ambulance request: { shares, ground: { sharing, notShared } }. Ids, codes and times only. */
+export async function getGroundShareStatus(requestId, { signal } = {}) {
+  const { data } = await http.get(`/admin/requests/${encodeURIComponent(requestId)}/shares`, { signal });
+  return { shares: Array.isArray(data.shares) ? data.shares : [], ground: data.ground ?? null };
+}

@@ -16,7 +16,7 @@ import { capitalise, careLevelLabel, cityLabels, criticalLevelLabel, formatBytes
 import { useDocumentActions } from '../../requests/useDocumentActions';
 import { saveBlob } from '../../requests/saveBlob';
 import { useRequestDetails } from '../../requests/useRequestDetails';
-import { downloadCaseDocument } from '../api';
+import { downloadCaseDocument, getGroundShareStatus } from '../api';
 import { caseSource, caseStatusLabel, caseStatusTone, caseUrgencyLabel, commercialOxygenLabel, commercialSource, documentView, groundSource, homecareSource, linkedRequest, mortalSource, reviewRequestId, sortStageEvents, sourceDocumentFor, validCaseId } from '../caseView.mjs';
 import QuotationSection from '../../quotations/components/QuotationSection';
 import { useCaseDetails } from '../useCaseDetails';
@@ -48,10 +48,11 @@ export default function CaseDetailsPage() {
   const docs = useDocumentActions(request?.id ?? null, { onChanged: source.reload });
   const [caseDownload, setCaseDownload] = useState({ id: null, error: null });
   const caseDownloading = useRef(false);
-  // Human Mortal Remains and Ground Ambulance share status (requestId null for every other Case: nothing is fetched). Always called, so hook order never changes.
-  const shares = useMortalShares(mortal ? mortal.requestId : ground ? ground.requestId : null, { onChanged: reload });
-  // Home Healthcare only, the same way.
+  // Human Mortal Remains share status (requestId null for every other Case: nothing is fetched). Always called, so hook order never changes.
+  const shares = useMortalShares(mortal ? mortal.requestId : null, { onChanged: reload });
+  // Home Healthcare and Ground Ambulance automatic sharing status.
   const hhc = useHomecareShares(homecare ? homecare.requestId : null, { onChanged: reload });
+  const ga = useHomecareShares(ground ? ground.requestId : null, { onChanged: reload, fetcher: getGroundShareStatus, statusKey: 'ground' });
 
   const downloadFromCase = async (d) => {
     if (caseDownloading.current) return;
@@ -110,6 +111,10 @@ export default function CaseDetailsPage() {
     ? Object.fromEntries(documents.map((d) => [d.id, homecareDocumentSharing(d, hhc.shares[d.id], { note: hhc.notes[d.id], sharing: hhc.sharing, loaded: hhc.loaded })]))
     : {};
   const hhcAttention = Object.values(hhcViews).filter((view) => view?.attention).length;
+  const gaViews = ground
+    ? Object.fromEntries(documents.map((d) => [d.id, homecareDocumentSharing(d, ga.shares[d.id], { note: ga.notes[d.id], sharing: ga.sharing, loaded: ga.loaded, service: 'ground' })]))
+    : {};
+  const gaAttention = Object.values(gaViews).filter((view) => view?.attention).length;
   const requestDocuments = caseDocuments ? [] : source.request?.requestDocuments ?? [];
   // A Commercial request has no review page to link to.
   const reference = request && (caseDocuments
@@ -152,7 +157,7 @@ export default function CaseDetailsPage() {
 
       {docs.notice && <Alert tone={docs.notice.tone}>{docs.notice.text}</Alert>}
       {caseDownload.error && <Alert tone="error">{caseDownload.error}</Alert>}
-      {(mortal || ground) && shares.notice && <Alert tone={shares.notice.tone}>{shares.notice.text}</Alert>}
+      {mortal && shares.notice && <Alert tone={shares.notice.tone}>{shares.notice.text}</Alert>}
       {mortal && shares.error && <Alert tone="warning">The Bitrix sharing status could not be loaded, so sharing cannot be changed right now. {shares.error}</Alert>}
 
       {homecare && hhc.notice && <Alert tone={hhc.notice.tone}>{hhc.notice.text}</Alert>}
@@ -160,6 +165,13 @@ export default function CaseDetailsPage() {
       {hhcAttention > 0 && (
         <Alert tone="error">
           {hhcAttention === 1 ? '1 report needs attention' : `${hhcAttention} reports need attention`} in Bitrix Deal sharing. See each report below.
+        </Alert>
+      )}
+      {ground && ga.notice && <Alert tone={ga.notice.tone}>{ga.notice.text}</Alert>}
+      {ground && ga.error && <Alert tone="warning">The Bitrix sharing status could not be loaded, so sharing cannot be changed right now. {ga.error}</Alert>}
+      {gaAttention > 0 && (
+        <Alert tone="error">
+          {gaAttention === 1 ? '1 report needs attention' : `${gaAttention} reports need attention`} in Bitrix Deal sharing. See each report below.
         </Alert>
       )}
 
@@ -197,9 +209,7 @@ export default function CaseDetailsPage() {
                   const original = sourceDocumentFor(d, requestDocuments);
                   const sharing = mortal
                     ? mortalDocumentSharing(d, shares.shares[d.id], { sharesLoaded: shares.loaded })
-                    : ground && shares.shares[d.id]
-                      ? { ...mortalDocumentSharing(d, shares.shares[d.id], { sharesLoaded: shares.loaded }), visible: true, canAuthorize: false }
-                      : null;
+                    : null;
                   const canDownload = caseDocuments ? d.downloadable === true : original ? documentActions(original, source.request).download : false;
                   const downloading = caseDocuments ? caseDownload.id === d.id : docs.downloadingId === original?.id;
                   const busy = caseDocuments ? caseDownload.id != null : docs.downloadingId != null;
@@ -222,6 +232,7 @@ export default function CaseDetailsPage() {
                         </Button>
                       )}
                       {hhcViews[d.id] && <HomecareSharing doc={d} view={hhcViews[d.id]} share={hhc.shares[d.id]} actions={hhc} />}
+                      {gaViews[d.id] && <HomecareSharing doc={d} view={gaViews[d.id]} share={ga.shares[d.id]} actions={ga} />}
                       {sharing?.visible && (
                         <div className="w-full border-t border-slate-100 pt-3" aria-label={`Bitrix sharing of ${d.name}`}>
                           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -274,6 +285,13 @@ export default function CaseDetailsPage() {
                 {hhc.loaded && hhc.sharing?.active === false && 'Automatic sharing is currently disabled. HHC medical reports are not being sent to Bitrix. '}
                 {hhc.loaded && hhc.sharing?.active === true && 'Home Healthcare reports are shared automatically. '}
                 Home Healthcare reports cannot be downloaded from the Admin Portal.
+              </p>
+            )}
+            {ground && documents.length > 0 && ga.loading && <p className="mt-3 text-xs text-slate-500">Loading the Bitrix sharing status…</p>}
+            {ground && documents.length > 0 && (
+              <p className="mt-3 text-xs text-slate-500">
+                {ga.loaded && ga.sharing?.active === false && 'Automatic sharing is currently disabled. Ground Ambulance medical reports are not being sent to Bitrix. '}
+                {ga.loaded && ga.sharing?.active === true && 'Ground Ambulance reports are shared automatically.'}
               </p>
             )}
             {documents.length > 0 && !request && <p className="mt-3 text-xs text-slate-500">Documents of Cases submitted by a corporate cannot be downloaded from the Admin Portal.</p>}
@@ -339,7 +357,7 @@ export default function CaseDetailsPage() {
           )}
         </div>
       </div>
-      {(mortal || ground) && shares.revoke && (
+      {mortal && shares.revoke && (
         <RevokeShareDialog
           key={shares.revoke.share.id}
           doc={{ originalName: shares.revoke.doc.name }}
@@ -368,6 +386,29 @@ export default function CaseDetailsPage() {
           confirmLabel="It is not there: retry"
           onConfirm={hhc.confirmRetry}
           onCancel={hhc.closeRetry}
+        >
+          <Alert tone="warning">The earlier upload could not be confirmed. Retry only if this report is not on the Deal, otherwise it may be attached twice.</Alert>
+        </ConfirmDialog>
+      )}
+      {ground && ga.revoke && (
+        <RevokeShareDialog
+          key={ga.revoke.share.id}
+          permanent
+          doc={{ originalName: ga.revoke.doc.name }}
+          busy={ga.revoke.busy}
+          error={ga.revoke.error}
+          onConfirm={ga.submitRevoke}
+          onCancel={ga.closeRevoke}
+        />
+      )}
+      {ground && ga.confirm && (
+        <ConfirmDialog
+          open
+          title="Have you checked the Deal in Bitrix24?"
+          description={ga.confirm.doc.name}
+          confirmLabel="It is not there: retry"
+          onConfirm={ga.confirmRetry}
+          onCancel={ga.closeRetry}
         >
           <Alert tone="warning">The earlier upload could not be confirmed. Retry only if this report is not on the Deal, otherwise it may be attached twice.</Alert>
         </ConfirmDialog>

@@ -6,13 +6,15 @@
 //   POST /admin/requests/:id/document-requests             { description, reason? } ask the patient for more documents after approval
 const { authorizeShare, revokeShare, retryShare, listShares } = require('./deal-document.service');
 const { homecareShareStatus } = require('./hhc-document-status');
+const { groundShareStatus } = require('./ga-document-status');
 const { openDocumentRequest } = require('../request-review/request-review.service');
 
 async function getShares(req, res, next) {
   try {
     const shares = await listShares(req.params.id);
     const homecare = await homecareShareStatus(req.params.id, shares); // null for every other service: the answer is then exactly { shares }
-    res.json({ shares, ...(homecare && { homecare }) });
+    const ground = await groundShareStatus(req.params.id, shares);
+    res.json({ shares, ...(homecare && { homecare }), ...(ground && { ground }) });
   } catch (err) {
     next(err);
   }

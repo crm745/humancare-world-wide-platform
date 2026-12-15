@@ -18,6 +18,7 @@ const { keyFromStoredReference } = require('../../storage/keys');
 const {
   isCaseDocumentDealKey, isMortalDealKey, isMortalDocumentAutoShareRequested, mortalDocumentAutoShareAdminId,
   isHomecareDealKey, isHomecareDocumentAutoShareRequested, homecareDocumentAutoShareAdminId, homecareDocumentAutoShareFrom,
+  isGroundDealKey,
 } = require('./bitrix-config');
 const { serviceCapabilityStatus } = require('./deal-services');
 const { adminProblem } = require('./deal-document-auto-share');
@@ -190,7 +191,7 @@ async function authorizeCaseDocument(tx, { request, caseRecord, link, documentId
   // uploads the content once: it ends the later share as duplicate_content_on_deal when the same content is already attached to the Deal.
   const duplicate = mortal ? null : await shareOfSameContent(tx, { link, sha256: document.sha256, auto });
   if (duplicate) {
-    if (homecare) await auditSkippedDuplicate(tx, { caseRecord, document, share: duplicate.share, adminId });
+    if (homecare || isGroundDealKey(request.serviceKey)) await auditSkippedDuplicate(tx, { caseRecord, document, share: duplicate.share, adminId });
     return duplicate;
   }
 

@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { retryShare, revokeShare } from '../requests/api';
 import { getHomecareShareStatus } from './api';
-import { homecareStatusByDocument } from './homecareShares.mjs';
+import { autoShareStatusByDocument } from './homecareShares.mjs';
 import { performShareAction, shareTexts } from './mortalShares.mjs';
 
 const EMPTY = { shares: {}, notes: {}, sharing: null };
 
 /**
- * Automatic Bitrix Deal sharing of a Home Healthcare Case's reports: read, Retry and Revoke only. `requestId` is null for any other Case: nothing is fetched.
+ * Automatic Bitrix Deal sharing of a Home Healthcare or Ground Ambulance Case's reports: read, Retry and Revoke only. `requestId` is null for any other Case: nothing is fetched.
  * While a load is running, or after it failed, `loaded` is false and nothing is offered. One action runs at a time.
  */
-export function useHomecareShares(requestId, { onChanged }) {
+export function useHomecareShares(requestId, { onChanged, fetcher = getHomecareShareStatus, statusKey = 'homecare' }) {
   const [reloadKey, setReloadKey] = useState(0);
   const [state, setState] = useState({ requestId: null, key: -1, data: EMPTY, error: null });
   const [notice, setNotice] = useState(null);
@@ -22,13 +22,13 @@ export function useHomecareShares(requestId, { onChanged }) {
   useEffect(() => {
     if (requestId == null) return undefined;
     const controller = new AbortController();
-    getHomecareShareStatus(requestId, { signal: controller.signal })
-      .then((answer) => { if (!controller.signal.aborted) setState({ requestId, key: reloadKey, data: homecareStatusByDocument(answer), error: null }); })
+    fetcher(requestId, { signal: controller.signal })
+      .then((answer) => { if (!controller.signal.aborted) setState({ requestId, key: reloadKey, data: autoShareStatusByDocument(answer, statusKey), error: null }); })
       .catch((err) => {
         if (!controller.signal.aborted) setState((s) => ({ requestId, key: reloadKey, data: s.requestId === requestId ? s.data : EMPTY, error: err.message || 'The sharing status could not be loaded.' }));
       });
     return () => controller.abort();
-  }, [requestId, reloadKey]);
+  }, [requestId, reloadKey, fetcher, statusKey]);
 
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
   const refresh = useCallback(() => { reload(); onChanged(); }, [reload, onChanged]);
