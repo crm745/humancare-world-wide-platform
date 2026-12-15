@@ -1,5 +1,6 @@
 /* global describe, test, expect, __dirname */
 const fs = require('fs');
+const { TYPE } = require('../../theme/typography');
 const path = require('path');
 
 const read = (rel) => fs.readFileSync(path.join(__dirname, rel), 'utf8');
@@ -19,14 +20,17 @@ describe('Request Details is drawn to the design (source checks)', () => {
     expect(screen).toContain('paddingTop: 16, paddingHorizontal: 16, paddingBottom: 0, gap: 14');
   });
   test('a section label is 12/16/800 uppercase, 0.08em, #5B6B84, 4 from the left, and a heading; a card is radius 18 / padding 16 (20 / 18 for the big ones)', () => {
-    expect(parts).toContain("paddingLeft: 4, fontFamily: FONT[800], fontSize: 12, lineHeight: 16, letterSpacing: 0.96, textTransform: 'uppercase', color: C.muted");
+    expect(parts).toContain('paddingLeft: 4, ...TYPE.overline, color: C.muted'); // the app-wide small capital label (theme/typography.js)
+    expect(TYPE.overline).toMatchObject({ fontFamily: 'Inter_800ExtraBold', fontSize: 12, lineHeight: 16, letterSpacing: 0.96, textTransform: 'uppercase' });
     expect(parts).toContain('accessibilityRole="header"');
     expect(parts).toContain("borderWidth: 1, borderColor: C.line, borderRadius: big ? 20 : 18, padding: padding === undefined ? (big ? 18 : 16) : padding");
     expect(parts).toContain('gap: 8');
   });
   test('a field is a 12.5/16/600 label over a 15/21/700 value with a 2 gap, and every value wraps', () => {
-    expect(parts).toContain('fontFamily: FONT[600], fontSize: 12.5, lineHeight: 16, color: C.muted');
-    expect(parts).toContain('fontFamily: FONT[700], fontSize: 15, lineHeight: 21, color: C.ink, flexShrink: 1');
+    expect(parts).toContain('...TYPE.label, color: C.muted');
+    expect(parts).toContain('...TYPE.value, color: C.ink, flexShrink: 1');
+    expect(TYPE.label).toMatchObject({ fontFamily: 'Inter_600SemiBold', fontSize: 12.5, lineHeight: 16 });
+    expect(TYPE.value).toMatchObject({ fontFamily: 'Inter_700Bold', fontSize: 15, lineHeight: 21 });
     expect(parts).toContain("overflowWrap: 'anywhere', wordBreak: 'break-word'");
     expect(parts).toContain('minWidth: 0, gap: 2');
   });
@@ -34,7 +38,7 @@ describe('Request Details is drawn to the design (source checks)', () => {
     expect(screen).toContain('width: 52, height: 52, borderRadius: 16');
     expect(screen).toContain('<ServiceIcon serviceKey={h.serviceKey} size={24} color={C.navy} fill={C.navy} fillOpacity={0.12} />');
     expect(screen).toContain('fontFamily: FONT[800], fontSize: 19, lineHeight: 25');
-    expect(screen).toContain("fontFamily: FONT[800], fontSize: 11.5, lineHeight: 14, textTransform: 'uppercase'");
+    expect(screen).toContain("...TYPE.badge, textTransform: 'uppercase'"); // the app-wide pill text (12/16/800, theme/typography.js)
     expect(screen).toContain('minHeight: 66, borderRadius: 14, backgroundColor: \'#F5F8FC\'');
     expect(screen).toContain('<Icon size={20} color={C.blueText} />');
     expect(screen).toContain("marginTop: 16, flexDirection: 'row', gap: 8");
@@ -43,7 +47,7 @@ describe('Request Details is drawn to the design (source checks)', () => {
   // actions share the row (each is flex: 1, so they fill it evenly); Document Preview keeps its own Share.
   test('two actions remain, the same as before: the summary PDF and a phone call; there is no Share action, handler or import', () => {
     expect(screen).toContain("downloadDocument(`/requests/me/${request.id}/summary`, `${request.referenceNumber}-summary.pdf`)");
-    expect(screen).toContain("open('tel:+919699999065')");
+    expect(screen).toContain("open(`tel:${EMERGENCY_TEL}`)"); // the shared emergency number (data/mock.js), not a copy of it
     expect(screen).toContain("toast(t('rd_downloading'))");
     expect(screen).not.toMatch(/Share\.share|Share2|rd_share|shareRequest|onShare/);
     expect((screen.match(/<Action Icon=/g) || [])).toHaveLength(2);
@@ -55,7 +59,7 @@ describe('Request Details is drawn to the design (source checks)', () => {
     expect(preview).toContain('Share2');
   });
   test('live tracking: a 16/22/800 title, the Case active chip, five 6-tall segments with a 4 gap, the step line and the update time', () => {
-    expect(screen).toContain('fontFamily: FONT[800], fontSize: 16, lineHeight: 22');
+    expect(screen).toContain('...TYPE.cardTitle, flex: 1, minWidth: 0, color: C.navy'); // the live-tracking card\'s title is a card title (15.5/21/800)
     expect(screen).toContain("width: 7, height: 7, borderRadius: 4, backgroundColor: C.blue");
     expect(screen).toContain('backgroundColor: COLORS.primarySoft');
     expect(screen).toContain("flexDirection: 'row', gap: 4");
@@ -66,8 +70,10 @@ describe('Request Details is drawn to the design (source checks)', () => {
   test('every other state is the 40x40 tile card, and exactly one status card is drawn', () => {
     const layout = parts.slice(parts.indexOf('export function StatusLayout'));
     expect(layout).toContain('width: 40, height: 40, borderRadius: 12');
-    expect(layout).toContain('fontFamily: FONT[800], fontSize: 15.5, lineHeight: 21');
-    expect(layout).toContain('fontFamily: FONT[400], fontSize: 13.5, lineHeight: 19');
+    expect(layout).toContain('...TYPE.cardTitle, color: C.navy');
+    expect(layout).toContain('...TYPE.bodySmall, color: C.muted');
+    expect(TYPE.cardTitle).toMatchObject({ fontFamily: 'Inter_800ExtraBold', fontSize: 15.5, lineHeight: 21 });
+    expect(TYPE.bodySmall).toMatchObject({ fontFamily: 'Inter_400Regular', fontSize: 13.5, lineHeight: 19 });
     expect(screen.match(/<StatusCard /g)).toHaveLength(1);
     expect(screen).toContain("if (s.kind === 'review') return <ReviewBanner request={request} />;");
     expect(screen).toContain('bg="#E0F5F4" fg="#0B6564" Icon={CircleCheck} title={t(\'rd_approved_title\')}');

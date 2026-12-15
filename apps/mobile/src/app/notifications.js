@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
-import { Bell, CircleCheck, CircleX, Clock, FileText, KeyRound, Loader, ShieldCheck, Trash, Undo2 } from 'lucide-react-native';
+import { Bell, CircleCheck, CircleX, Clock, FileText, KeyRound, Loader, ShieldCheck, Undo2 } from 'lucide-react-native';
 import { useApp } from '../state/AppContext';
 import { apiGet } from '../lib/api';
 import { goBack } from '../lib/nav';
 import { targetFromNotification } from '../lib/notificationLink';
-import { deleteNotification, fetchPreferences, markAllNotificationsRead, markNotificationRead, updatePreferences } from '../lib/notificationsApi';
-import { applyEdits, EMPTY_EDITS, hasUnread, unreadIds, withDeleted, withRead } from '../lib/notificationsView';
+import { fetchPreferences, markAllNotificationsRead, markNotificationRead, updatePreferences } from '../lib/notificationsApi';
+import { applyEdits, EMPTY_EDITS, hasUnread, unreadIds, withRead } from '../lib/notificationsView';
 import { setCached } from '../lib/screenCache';
 import { TRACKING_PALETTE as P } from '../lib/tracking/palette';
+import { relativeParts, relativeText } from '../lib/trackingBanner';
 import { Body, Screen, TopBar } from '../components/layout';
 import { Button, Card, Spacer, Text } from '../components/ui';
 import { SwitchRow } from '../components/request/fields';
@@ -22,6 +23,7 @@ import { useSkeletonGate } from '../components/skeleton/hooks';
 import { RowsSkeleton } from '../components/skeleton/screens';
 import { useResource } from '../lib/useResource';
 import { COLORS } from '../theme/colors';
+import { TYPE } from '../theme/typography';
 
 // One icon and colour per kind. A kind this list does not know (an older or a newer one) shows as `system`.
 const KIND = {
@@ -36,13 +38,9 @@ const KIND = {
   payment_refunded: { bg: 'bg-warning-soft', color: '#B4740D', Icon: Undo2 },
 };
 
-function timeAgo(iso) {
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const mins = Math.max(1, Math.round(diffMs / 60000));
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
+// When the notification came, in the person's language: the same words as the Tracking banner (lib/trackingBanner.js: "Just now", "5 min ago", "2 hr ago", "Yesterday", then the date).
+function timeAgo(iso, t) {
+  return relativeText(relativeParts(iso), t);
 }
 
 export default function Notifications() {
@@ -58,7 +56,7 @@ export default function Notifications() {
   });
   const gate = useSkeletonGate(loading);
 
-  // What the patient changed and the server confirmed (a read, a delete). Nothing is shown as done before the server says so.
+  // What the patient changed and the server confirmed (a read). Cards have no Delete action. Nothing is shown as done before the server says so.
   const [edits, setEdits] = useState(EMPTY_EDITS);
   const editsRef = useRef(edits);
   const dataRef = useRef(data);
@@ -91,23 +89,6 @@ export default function Notifications() {
   const readAll = () => {
     const ids = unreadIds(items);
     if (ids.length) perform('read-all', markAllNotificationsRead, (e) => withRead(e, ids, new Date().toISOString()));
-  };
-  const remove = (n) => perform(`delete:${n.id}`, () => deleteNotification(n.id), (e) => withDeleted(e, n.id));
-
-  // A delete cannot be undone from the app, so it is confirmed first. Cancel (or dismissing the dialog) makes no request; Delete runs
-  // `remove` above, which only takes the notification off the screen after the server has accepted the delete.
-  // (React Native's Alert.alert does nothing in the browser preview, so the web uses the browser's own confirm.)
-  const confirmRemove = (n) => {
-    const title = t('notif_delete_title');
-    const message = t('notif_delete_message');
-    if (Platform.OS === 'web') {
-      if (typeof globalThis.confirm === 'function' && globalThis.confirm(`${title}\n${message}`)) remove(n);
-      return;
-    }
-    Alert.alert(title, message, [
-      { text: t('notif_cancel'), style: 'cancel' },
-      { text: t('notif_delete_confirm'), style: 'destructive', onPress: () => remove(n) },
-    ]);
   };
 
   // A tap opens what the notification is about (the same mapping a push tap uses) and marks it read in the background.
@@ -165,29 +146,21 @@ export default function Notifications() {
               {highlight.includes(n.id) ? <HighlightFill radius={16} /> : null}
               <View className={`h-8 w-8 items-center justify-center rounded-[10px] ${bg}`}><Icon size={16} color={color} /></View>
               <View className="flex-1">
-                <View className="flex-row justify-between">
-                  <Text className="font-inter-bold text-[14px]">{n.title}</Text>
-                  <Text className="text-[11.5px] text-faint">{timeAgo(n.createdAt)}</Text>
+                {/* The title wraps; the time ("منذ 12 دقيقة", "1 घंटा पहले") stays on one line beside it. */}
+                <View className="flex-row justify-between gap-2">
+                  <Text style={{ ...TYPE.itemTitle, flexShrink: 1 }}>{n.title}</Text>
+                  <Text className="text-faint" style={{ ...TYPE.caption, flexShrink: 0 }}>{timeAgo(n.createdAt, t)}</Text>
                 </View>
-                {n.body ? <Text className="mt-1 text-[13px] text-muted">{n.body}</Text> : null}
+                {n.body ? <Text className="mt-1 text-muted" style={TYPE.bodySmall}>{n.body}</Text> : null}
               </View>
               <View className="items-center">
                 {!read ? <View accessible accessibilityLabel={t('notif_unread')} className="h-2 w-2 rounded-full" style={{ backgroundColor: P.brand }} /> : null}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t('notif_delete')}
-                  hitSlop={8}
-                  onPress={() => confirmRemove(n)}
-                  className="mt-1 h-7 w-7 items-center justify-center active:opacity-60"
-                >
-                  <Trash size={15} color="#8A97AB" />
-                </Pressable>
               </View>
             </Card>
           );
         })}
         {items.length === 0 && (
-          <View className="items-center px-5 py-[50px]"><Text className="text-[12.5px] text-faint">{t('notif_empty')}</Text></View>
+          <View className="items-center px-5 py-[50px]" style={TYPE.bodySmall}><Text className="text-faint">{t('notif_empty')}</Text></View>
         )}
         {items.length > 0 ? <CachedNote /> : null}
         </Reveal> : null}

@@ -224,6 +224,8 @@ export function reviewView(draft, service, t) {
   const asRequest = { serviceKey: service.key, serviceType: service.title };
   const mortal = isMortalKey(asRequest);
   const charter = asRequest.serviceKey === 'privatecharter';
+  // Private Charter Organ Transfer: no Critical Level or Oxygen (not asked, not sent), and its own labels for the details and the documents.
+  const organ = charter && d.travelType === 'organ_transfer';
   const transport = isTransportRequest(asRequest);
   const travel = travelTypeKey(asRequest);
   const transfer = transferTypeKey(asRequest);
@@ -270,7 +272,7 @@ export function reviewView(draft, service, t) {
   const items = transport ? EQUIPMENT.filter(([flag]) => d[flag] === true && asksEquipment(base, flag)).map(([flag, key]) => (flag === 'equipOxygen' && lpm !== null ? t('equip_oxygen_lpm', { n: lpm }) : t(key))) : [];
   const medical = {
     urgency: tele || home || mvt || marine || corporate ? null : urgencyView(d.urgency, t), // Teleconsultation, Home Healthcare and Medical Value Travel have no urgency
-    conditionLabel: marine ? marineText(t, 'marine_history') : mvt ? mvtText(t, 'mvt_history') : tele || ground ? t('field_present_issue') : home ? t('req_medical_history') : t(mortal ? 'req_details' : charter ? 'req_medical_history' : 'req_condition'),
+    conditionLabel: marine ? marineText(t, 'marine_history') : mvt ? mvtText(t, 'mvt_history') : tele || ground ? t('field_present_issue') : home ? t('req_medical_history') : t(mortal ? 'req_details' : organ ? 'req_organ_details' : charter ? 'req_medical_history' : 'req_condition'),
     // Home Healthcare's Medical History is shown exactly as typed (whitespace-only counts as not entered).
     condition: corporate ? '' : home || mvt || marine ? (typeof d.desc === 'string' && d.desc.trim() !== '' ? d.desc : '') : textOf(d.desc),
     care: transport ? (Array.isArray(d.care) ? d.care.filter(hasValue).map((key) => t(key)) : []) : [],
@@ -289,7 +291,7 @@ export function reviewView(draft, service, t) {
   };
 
   // Mortal Remains' one upload section holds the certificate and other supporting documents together: the app cannot tell which file is which.
-  const docType = t(mortal ? 'lbl_supporting_document' : 'lbl_medical_report');
+  const docType = t(mortal || organ ? 'lbl_supporting_document' : 'lbl_medical_report');
   const documents = (!tele && !corporate && Array.isArray(d.files) ? d.files : []).filter((f) => f && (hasValue(f.name) || hasValue(f.uri))).map((f) => {
     const name = textOf(f.name) || 'Document';
     const ext = extOf(name);

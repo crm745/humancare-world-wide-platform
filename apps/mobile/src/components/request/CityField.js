@@ -11,6 +11,7 @@ import { isManualCityName, toCityChoice } from '../../lib/privateCharter';
 import { suggestionsFor } from '../../lib/locationRules';
 import { cityErrorText, cityNoMatchText } from '../../lib/cityMessages';
 import { countryDisplay } from '../../lib/countryNames';
+import { placeDisplay } from '../../lib/cityNames';
 import { FieldLabel, Input, Text } from '../ui';
 import { Spinner } from '../Spinner';
 import { useListMaxHeight, useReveal } from '../keyboard';
@@ -28,7 +29,8 @@ import { COLORS } from '../../theme/colors';
 //   - `structured` (Private Charter): `city` holds the chosen city; typing again clears it (the form clears it in onChangeText) until another is
 //     chosen. A city is chosen by tapping a GeoNames suggestion, or, when GeoNames has no match, by tapping the explicit "Use “<text>”" option
 //     (`onManual`): the typed name is then kept as a manual city (no GeoNames id). Without `structured` (every other service) the text is the answer.
-//   - `localized` (Medical Value Travel, Marine Medical Safety; never with `structured`): the searching, empty and error messages are in the app's language.
+//   - `localized` (every form with a city field: app/request/step1.js with Private Charter, Mortal Remains, Medical Value Travel, Marine Medical Safety):
+//     the searching, empty and error messages are in the app's language. Only the words change: search, filtering and choosing are the same either way.
 //   - `searchCountry` (Private Charter's Origin / Destination City): an ISO code. The server then searches only that country (GET /geo/cities?country=XX), so the best matches OF that
 //     country are listed. Without it the search is worldwide, as for every other service. When it changes, the list on screen is dropped.
 //   - `needsCountryHint`: text shown instead of the placeholder while the field's country has not been chosen yet; the field cannot be typed into until then.
@@ -201,7 +203,7 @@ export default function CityField({ label, required, value = '', city = null, on
           {state === 'done' && listed.length === 0 ? (
             <Text className="px-3.5 py-3 text-[13px] leading-[19px] text-muted">
               {localized
-                ? cityNoMatchText(t, { restricted: !!inCountry, country: countryDisplay(countryIso, countryName) })
+                ? cityNoMatchText(t, { restricted: !!inCountry, country: countryDisplay(countryIso, countryName), structured })
                 : structured ? `No matching city${inCountry}. Check the spelling, or use what you typed.` : `No matching city${inCountry}. You can keep what you typed.`}
             </Text>
           ) : null}
@@ -225,10 +227,11 @@ export default function CityField({ label, required, value = '', city = null, on
                   <Pressable
                     key={result.geonameId}
                     onPressIn={() => { pressing.current = true; }} onPressOut={() => { pressing.current = false; }}
-                    onPress={() => pick(result)} accessibilityRole="button" accessibilityLabel={result.label}
+                    onPress={() => pick(result)} accessibilityRole="button" accessibilityLabel={placeDisplay(result.label, { countryCode: result.countryCode })}
                     className={`min-h-[44px] justify-center px-3.5 py-2.5 active:bg-soft ${i > 0 ? 'border-t border-divider' : ''} ${chosen === result.geonameId ? 'bg-primary-soft' : ''}`}
                   >
-                    <Text className="text-[14.5px] leading-5 text-ink" style={WRAP}>{result.label}</Text>
+                    {/* shown in the person's language ("मुंबई, महाराष्ट्र, भारत"); what is picked, and sent, is the result itself (its GeoNames id) */}
+                    <Text className="text-[14.5px] leading-5 text-ink" style={WRAP}>{placeDisplay(result.label, { countryCode: result.countryCode })}</Text>
                   </Pressable>
                 ))}
               </ScrollView>

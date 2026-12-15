@@ -5,6 +5,7 @@ import Svg, { Line } from 'react-native-svg';
 import { COLORS } from '../../theme/colors';
 import { useApp } from '../../state/AppContext';
 import { ConnectionBanner } from '../network/ConnectionBanner';
+import { TYPE } from '../../theme/typography';
 
 // The building blocks of the Request Details screen, drawn to the design: a section label above a white card, and a
 // label-over-value field whose value always wraps (nothing runs off the screen, however long).
@@ -27,7 +28,7 @@ export function Section({ title, children }) {
     <View style={{ gap: 8 }}>
       <Text
         accessibilityRole="header"
-        style={{ paddingLeft: 4, fontFamily: FONT[800], fontSize: 12, lineHeight: 16, letterSpacing: 0.96, textTransform: 'uppercase', color: C.muted }}
+        style={{ paddingLeft: 4, ...TYPE.overline, color: C.muted }}
       >
         {title}
       </Text>
@@ -49,8 +50,8 @@ export function Card({ children, big, padding, style }) {
 export function Field({ label, value, style }) {
   return (
     <View style={[{ minWidth: 0, gap: 2 }, style]}>
-      <AlignedText style={{ fontFamily: FONT[600], fontSize: 12.5, lineHeight: 16, color: C.muted }}>{label}</AlignedText>
-      <AlignedText style={[{ fontFamily: FONT[700], fontSize: 15, lineHeight: 21, color: C.ink, flexShrink: 1 }, WRAP]}>{value}</AlignedText>
+      <AlignedText style={{ ...TYPE.label, color: C.muted }}>{label}</AlignedText>
+      <AlignedText style={[{ ...TYPE.value, color: C.ink, flexShrink: 1 }, WRAP]}>{value}</AlignedText>
     </View>
   );
 }
@@ -78,8 +79,8 @@ export function StatusLayout({ bg, fg, Icon, title, text, children }) {
           <Icon size={20} color={fg} strokeWidth={2.2} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={[{ fontFamily: FONT[800], fontSize: 15.5, lineHeight: 21, color: C.navy }, WRAP]}>{title}</Text>
-          {text ? <Text style={[{ marginTop: 2, fontFamily: FONT[400], fontSize: 13.5, lineHeight: 19, color: C.muted }, WRAP]}>{text}</Text> : null}
+          <Text style={[{ ...TYPE.cardTitle, color: C.navy }, WRAP]}>{title}</Text>
+          {text ? <Text style={[{ marginTop: 2, ...TYPE.bodySmall, color: C.muted }, WRAP]}>{text}</Text> : null}
           {children}
         </View>
       </View>
@@ -98,6 +99,7 @@ export function ScreenHeader({ title, backLabel, isRTL, onBack }) {
       >
         <View style={isRTL ? { transform: [{ scaleX: -1 }] } : null}><ChevronLeft size={22} color={C.navy} strokeWidth={2.4} /></View>
       </Pressable>
+      {/* TYPE.headerTitle's values, written out: lib/__tests__/trackingScreen.test.js (protected) checks this exact text, and typography.test.js checks they stay equal. */}
       <Text accessibilityRole="header" numberOfLines={2} style={{ flex: 1, minWidth: 0, fontFamily: FONT[800], fontSize: 18, lineHeight: 24, color: C.navy }}>{title}</Text>
     </View>
     <ConnectionBanner />

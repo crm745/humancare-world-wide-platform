@@ -17,6 +17,7 @@ import { Sheet } from '../../components/widgets';
 import { COLORS } from '../../theme/colors';
 import { PressBox } from '../../components/PressBox';
 import { AppRefreshControl } from '../../components/AppRefreshControl';
+import { TYPE } from '../../theme/typography';
 
 const TAB_BAR = 64;
 const MAX_WIDTH = 720;
@@ -61,7 +62,7 @@ function Row({ Icon, label, onPress, first }) {
       <View style={{ width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#EEF3FB' }}>
         <Icon size={20} strokeWidth={1.8} color={COLORS.primary} />
       </View>
-      <Text className="font-inter-semibold" style={{ flex: 1, fontSize: 15.5, lineHeight: 21, color: '#17233D' }}>{label}</Text>
+      <Text style={{ ...TYPE.rowTitle, flex: 1, color: '#17233D' }}>{label}</Text>
       <View style={isRTL ? { transform: [{ scaleX: -1 }] } : null}>
         <ChevronRight size={18} strokeWidth={2} color="#8A97AB" />
       </View>
@@ -159,8 +160,8 @@ export default function Profile() {
               <Text className="font-inter-black" style={{ fontSize: 24, color: COLORS.primary }}>{initialsOf(profile.name || '')}</Text>
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text className="font-inter-black" style={{ fontSize: 21, lineHeight: 26, color: '#0D2340' }}>{profile.name}</Text>
-              <Text style={{ marginTop: 4, fontSize: 13.5, lineHeight: 19, color: '#5B6B84' }}>{place ? `${email} · ${place}` : email}</Text>
+              <Text style={{ ...TYPE.title, color: '#0D2340' }}>{profile.name}</Text>
+              <Text style={{ ...TYPE.bodySmall, marginTop: 4, color: '#5B6B84' }}>{place ? `${email} · ${place}` : email}</Text>
             </View>
           </View>
 
@@ -198,7 +199,7 @@ export default function Profile() {
             <Text className="font-inter-bold" style={{ fontSize: 15.5, color: '#C53030' }}>{t('prof_logout')}</Text>
           </PressBox>
 
-          <Text style={{ fontSize: 12, lineHeight: 16, color: '#5B6B84', textAlign: 'center' }}>{t('prof_footer').replace('{v}', version)}</Text>
+          <Text style={{ ...TYPE.caption, color: '#5B6B84', textAlign: 'center' }}>{t('prof_footer').replace('{v}', version)}</Text>
         </View>
       </ScrollView>
       </View>

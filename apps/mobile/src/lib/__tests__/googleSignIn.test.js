@@ -245,11 +245,13 @@ describe('THE BUG: the popup came back and ran the whole app (Getting Started) w
   test('the window opens the popup straight from the tap, and says so when the browser blocks it', () => {
     const web = read('lib/googleAuth.web.js');
     expect(web).toContain('// Not async before window.open: the popup has to be opened inside the tap.');
-    expect(web).toContain('The sign-in window was blocked. Allow pop-ups for this site and try again.');
+    expect(read('lib/googleWebFlow.js')).toContain("export const POPUP_BLOCKED_MESSAGE = 'The sign-in window was blocked. Allow pop-ups for this site and try again.';");
+    expect(web).toContain('const blockedError = () => new Error(POPUP_BLOCKED_MESSAGE);');
   });
   test('the answer is used once and does not stay in storage', () => {
     const web = read('lib/googleAuth.web.js');
-    expect(web).toContain('window.localStorage.removeItem(RESULT_KEY); // the answer is used once and does not stay in storage');
+    expect(web).toContain('// the answer is used once and does not stay in storage');
+    expect(web).toContain('if (!stored || stored.state === state) window.localStorage.removeItem(RESULT_KEY);');
     expect(web).toContain('window.localStorage.removeItem(PENDING_KEY);');
   });
   test('the phone has nothing to hand over (it uses the native picker)', () => {

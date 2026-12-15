@@ -3,16 +3,18 @@ import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useApp } from '../state/AppContext';
 import { errorText } from '../lib/errorText';
-import { navReplace } from '../lib/nav';
+import { navReplace, safeResetOrigin } from '../lib/nav';
 import { apiPost } from '../lib/api';
 import { BackButton, Body, Screen } from '../components/layout';
 import { Button, Heading, Spacer, Text } from '../components/ui';
 import { OtpInput, PasswordField, otpComplete } from '../components/widgets';
 import { NeedsInternet } from '../components/network/NeedsInternet';
+import { TYPE } from '../theme/typography';
 
 export default function ResetPassword() {
   const { t, toast } = useApp();
-  const { identifier, origin = '/login' } = useLocalSearchParams();
+  const { identifier, origin: requestedOrigin } = useLocalSearchParams();
+  const origin = safeResetOrigin(requestedOrigin); // from the address, so never used as it arrives
   const [code, setCode] = useState('');
   const [pwd1, setPwd1] = useState('');
   const [pwd2, setPwd2] = useState('');
@@ -40,7 +42,7 @@ export default function ResetPassword() {
       <Body contentClassName="p-[26px]">
         <BackButton className="mb-10" />
         <Heading className="text-center text-[27.5px]">{t('reset_pwd_title')}</Heading>
-        <Text className="mb-8 mt-3.5 text-center text-[15.5px] text-muted">
+        <Text className="mb-8 mt-3.5 text-center text-muted" style={TYPE.lead}>
           {t('otp_sent_to')} <Text className="font-inter-bold text-navy">{identifier}</Text>
         </Text>
         <OtpInput large value={code} onChange={setCode} />

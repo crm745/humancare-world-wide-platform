@@ -9,7 +9,7 @@ import {
   DECEASED_RELATIONS, MORTAL_TRANSFERS,
   isMortal,
 } from '../../data/mock';
-import { displayNameOf, countryDisplay } from '../../lib/countryNames';
+import { countryDisplay } from '../../lib/countryNames';
 import { apiGet } from '../../lib/api';
 import { resolveCharterCities } from '../../lib/citySearch';
 import { useNetwork } from '../../state/NetworkContext';
@@ -18,7 +18,7 @@ import { isGroundService, pickRequestCountry, pickRequestPhoneCountry } from '..
 import { patientRelationshipProblem } from '../../lib/patientRelationship';
 import { isValidAge, isValidDateString, isValidMobileNumber, isValidName } from '../../lib/validators';
 import { isPrivateCharter, isPrivateCharterAge, originCityResetPatch, firstAnchorOnStep, toCityChoice, toManualCity, travelTypePatch, TRAVEL_TYPES } from '../../lib/privateCharter';
-import { CountryPicker } from '../../components/NationalityPhone';
+import { CountryPicker, PhoneCodeButton } from '../../components/NationalityPhone';
 import CityField from '../../components/request/CityField';
 import CharterTripFields from '../../components/request/CharterTripFields';
 import { Anchor, RequestFrame } from '../../components/request/RequestFrame';
@@ -39,6 +39,7 @@ import { MarineStep1 } from '../../components/request/MarineStep1';
 import { isMarineService } from '../../lib/marineMedicalSafety';
 import { CorporateStep1 } from '../../components/request/CorporateStep1';
 import { isCorporateService } from '../../lib/corporateMedical';
+import { TYPE } from '../../theme/typography';
 
 // What the Mortal Remains answers READ in the app's language. Only the shown text: the value stored and sent stays the English one ("Father",
 // "domestic"), so nothing the backend compares changes.
@@ -143,7 +144,7 @@ function DateField({ label, required, value, onChange, error, past }) {
             onChange={(_event, selected) => selected && onChange(dateObjToString(selected))}
           />
           <Pressable onPress={() => setOpen(false)} className="mt-4 items-center rounded-xl bg-primary py-3.5">
-            <Text className="font-inter-bold text-[15px] text-white">Done</Text>
+            <Text className="font-inter-bold text-[15px] text-white">{t('lbl_done')}</Text>
           </Pressable>
         </Sheet>
       )}
@@ -152,7 +153,7 @@ function DateField({ label, required, value, onChange, error, past }) {
 }
 
 function SectionHeading({ children, first }) {
-  return <Text className={`font-inter-black text-[17px] text-navy ${first ? '' : 'mt-3'}`}>{children}</Text>;
+  return <Text accessibilityRole="header" className={first ? '' : 'mt-3'} style={{ ...TYPE.sectionTitle, color: '#0D2340' }}>{children}</Text>;
 }
 
 // Step 1 of 3: the patient and the trip. For Mortal Remains the same page asks about the
@@ -238,7 +239,7 @@ function GenericStep1() {
           />
           <View className="flex-1">
             <FieldLabel required>{t('field_gender')}</FieldLabel>
-            <Select value={draft.gender} options={['Male', 'Female', 'Other']} onChange={(gender) => updateDraft({ gender })} title={t('field_gender')} labels={genderLabels(t)} keepSize placeholder={t('gender_placeholder')} />
+            <Select value={draft.gender} options={['Male', 'Female', 'Other']} onChange={(gender) => updateDraft({ gender })} title={t('field_gender')} labels={genderLabels(t)} keepSize placeholder={t('gender_placeholder')} wrap />
             {attempted && !draft.gender ? <Text className="mt-1 text-[12px] text-danger">{t('req_required')}</Text> : serverError('patientGender') ? <Text className="mt-1 text-[12px] text-danger">{serverError('patientGender')}</Text> : null}
           </View>
         </View>
@@ -291,7 +292,7 @@ function GenericStep1() {
       {!charter && (<>
       <Anchor id="location">
         <CityField
-          required label={t(charter ? 'field_origin_city' : 'field_location')} testID="origin-city" structured={charter} t={t} placeholderKey={ground ? 'ph_city' : undefined}
+          required label={t(charter ? 'field_origin_city' : 'field_location')} testID="origin-city" structured={charter} localized t={t} placeholderKey={ground ? 'ph_city' : undefined}
           onManual={(text) => updateDraft({ originCity: toManualCity(text, draft.countryIso), location: toManualCity(text, draft.countryIso).label })}
           value={draft.location} city={draft.originCity}
           countryIso={draft.countryIso} countryName={draft.country} restrictToCountry
@@ -304,7 +305,7 @@ function GenericStep1() {
       {ground && <DestinationCountryField attempted={attempted} serverError={serverError('destinationCountry')} />}
       <Anchor id="dest">
         <CityField
-          required label={t(charter ? 'field_destination_city' : ground ? 'field_destination_location' : 'field_destination')} testID="destination-city" structured={charter} t={t} placeholderKey={ground ? 'ph_city' : undefined}
+          required label={t(charter ? 'field_destination_city' : ground ? 'field_destination_location' : 'field_destination')} testID="destination-city" structured={charter} localized t={t} placeholderKey={ground ? 'ph_city' : undefined}
           onManual={(text) => updateDraft({ destCity: toManualCity(text, null), dest: toManualCity(text, null).label })}
           value={draft.dest} city={draft.destCity}
           onChangeText={(dest) => updateDraft({ dest, destCity: null })}
@@ -316,14 +317,7 @@ function GenericStep1() {
       <Anchor id="phone">
         <FieldLabel required>{t('field_contact_number')}</FieldLabel>
         <View className="flex-row gap-2">
-          <Pressable
-            onPress={() => setPicking('phone')} accessibilityRole="button"
-            accessibilityLabel={`${t('phone_country_code_label')}, ${displayNameOf(draft.phoneCountry)} ${draft.cc}`}
-            className="min-h-[48px] min-w-[96px] flex-row items-center justify-center gap-1 rounded-[10px] border-[1.5px] border-field bg-input px-3 active:opacity-80"
-          >
-            <Text className="text-[13px]">{draft.phoneCountry} {draft.cc}</Text>
-            <ChevronDown size={16} color="#97A4B8" />
-          </Pressable>
+          <PhoneCodeButton iso={draft.phoneCountry} dial={draft.cc} label={t('phone_country_code_label')} onPress={() => setPicking('phone')} />
           <Input className="flex-1" placeholder={t('ph_enter_number')} keyboardType="phone-pad" value={draft.phone} onChangeText={(phone) => updateDraft({ phone })} />
         </View>
         {(attempted || draft.phone) && !isValidMobileNumber(draft.phone, draft.cc) ? <Text className="mt-1 text-[12px] text-danger">{draft.phone ? t('err_number_for_country') : t('req_required')}</Text> : serverError('patientContact') ? <Text className="mt-1 text-[12px] text-danger">{serverError('patientContact')}</Text> : null}
@@ -349,7 +343,7 @@ function GenericStep1() {
         onPick={(code) => { setPicking(null); updateDraft({ ...pickRequestCountry(draft, code), ...(charter ? originCityResetPatch(draft, code) : {}) }); }} onClose={() => setPicking(null)}
       />
       <CountryPicker
-        visible={picking === 'phone'} title={t('phone_country_code_label')} selected={draft.phoneCountry}
+        visible={picking === 'phone'} title={t('phone_country_code_label')} selected={draft.phoneCountry} showDial
         onPick={(code) => { setPicking(null); updateDraft(pickRequestPhoneCountry(draft, code)); }} onClose={() => setPicking(null)}
       />
     </RequestFrame>

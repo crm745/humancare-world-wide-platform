@@ -11,6 +11,7 @@ import { documentHistory, reviewState, uploadBlockReason, MAX_DOCUMENTS_PER_REQU
 import { recoverAdditionalDocuments, remainingSlots } from '../../lib/additionalUploads';
 import { openDocumentRequests } from '../../lib/documentRequests';
 import { formatDisplayDate } from '../../lib/requestShape';
+import { documentGuidanceText, documentNameText, documentStatusText } from '../../lib/documentText';
 import { stampUploadIds, uploadSummary } from '../../lib/uploadRecovery';
 import { secureUuid } from '../../lib/secureRandom';
 import { UploadStatusList } from './UploadStatusList';
@@ -20,6 +21,7 @@ import { Button, Text } from '../ui';
 import { Card, Section } from './DetailsParts';
 import { ReportTiles } from './fields';
 import { isPrivateCharter } from '../../lib/privateCharter';
+import { TYPE } from '../../theme/typography';
 
 const BLOCKED_TEXT = (t) => ({ approved: t('ad_blocked_approved'), limit: t('ad_blocked_limit', { max: MAX_DOCUMENTS_PER_REQUEST }) });
 
@@ -53,7 +55,7 @@ export default function AdditionalDocuments({ request, onUploaded, pendingUpload
     return (
       <Section title={t('ad_add_documents')}>
         <Card>
-          <Text className="text-[13px] leading-5 text-muted">{BLOCKED_TEXT(t)[blocked]}</Text>
+          <Text className="text-muted" style={TYPE.bodySmall}>{BLOCKED_TEXT(t)[blocked]}</Text>
         </Card>
       </Section>
     );
@@ -129,17 +131,17 @@ export default function AdditionalDocuments({ request, onUploaded, pendingUpload
     ? t('req_uploading').replace('{i}', running.index).replace('{n}', running.total).replace('{p}', Math.round(running.progress * 100))
     : hasHistory
       ? t('sk_try_again')
-      : replacing ? 'Upload replacement' : pending.length ? `Upload ${pending.length} file${pending.length === 1 ? '' : 's'}` : 'Upload';
+      : replacing ? t('ad_upload_replacement') : pending.length ? t(pending.length === 1 ? 'ad_upload_files_one' : 'ad_upload_files_other', { n: pending.length }) : t('ad_upload');
 
   if (panel) {
     return (
-      <Section title={replacing ? t('ad_replace_title') : answering ? 'Send requested documents' : 'Add documents'}>
+      <Section title={replacing ? t('ad_replace_title') : answering ? t('ad_send_requested_title') : t('ad_add_documents')}>
       <Card>
-        {replacing ? <Text className="mb-3.5 font-inter-bold text-[14.5px] text-navy" numberOfLines={2}>{replacing.name}</Text> : null}
-        {!!answering && <Text className="mb-3.5 text-[13px] leading-5 text-muted">{answering.description}</Text>}
+        {replacing ? <Text className="mb-3.5 text-navy" style={TYPE.itemTitle} numberOfLines={2}>{replacing.name}</Text> : null}
+        {!!answering && <Text className="mb-3.5 text-muted" style={TYPE.bodySmall}>{answering.description}</Text>}
         <View pointerEvents={busy ? 'none' : 'auto'} style={{ opacity: busy ? 0.6 : 1 }}>
           <ReportTiles
-            title={replacing ? 'New file' : 'Files'}
+            title={replacing ? t('ad_new_file') : t('ad_files')}
             files={files}
             onChange={changeFiles}
             multiple={!replacing}
@@ -165,12 +167,12 @@ export default function AdditionalDocuments({ request, onUploaded, pendingUpload
     return (
       <Section title={t('ad_requested_title')}>
       <Card>
-        <Text className="text-[13px] leading-5 text-muted">Your request is approved. Please send the documents below; your request and reference stay the same.</Text>
+        <Text className="text-muted" style={TYPE.bodySmall}>{t('ad_approved_send_below')}</Text>
         {documentRequests.map((item) => (
           <View key={item.id} className="mt-4 rounded-xl border border-line p-3">
-            <Text className="font-inter-bold text-[13.5px] text-navy">{item.description}</Text>
-            {!!item.reason && <Text className="mt-0.5 text-[12.5px] leading-[18px] text-muted">{item.reason}</Text>}
-            {!!item.createdAt && <Text className="mt-0.5 text-[12px] text-faint">{`Requested ${formatDisplayDate(item.createdAt)}`}</Text>}
+            <Text className="text-navy" style={TYPE.itemTitle}>{item.description}</Text>
+            {!!item.reason && <Text className="mt-0.5 text-muted" style={TYPE.hint}>{item.reason}</Text>}
+            {!!item.createdAt && <Text className="mt-0.5 text-faint" style={TYPE.caption}>{t('ad_requested_on', { date: formatDisplayDate(item.createdAt) })}</Text>}
             <Button variant="outline" title={t('ad_send_documents')} onPress={() => open(null, { id: item.id, description: item.description })} className="mt-3" />
           </View>
         ))}
@@ -182,16 +184,16 @@ export default function AdditionalDocuments({ request, onUploaded, pendingUpload
   return (
     <Section title={t('ad_add_documents')}>
     <Card>
-      <Text className="text-[13px] leading-5 text-muted">{t('ad_send_more')}</Text>
+      <Text className="text-muted" style={TYPE.bodySmall}>{t('ad_send_more')}</Text>
       {replaceable.map((doc) => (
         <View key={doc.id} className="mt-4 rounded-xl border border-danger-line p-3">
-          <Text className="font-inter-bold text-[13.5px] text-navy" numberOfLines={2}>{doc.name}</Text>
-          <Text className="mt-0.5 text-[12.5px] text-danger">{doc.rejectionReason || doc.guidance || doc.statusLabel}</Text>
+          <Text className="text-navy" style={TYPE.itemTitle} numberOfLines={2}>{documentNameText(doc.name, t)}</Text>
+          <Text className="mt-0.5 text-danger" style={TYPE.hint}>{doc.rejectionReason || documentGuidanceText(doc.status, t, doc.guidance) || documentStatusText(doc.status, t, doc.statusLabel)}</Text>
           <Button variant="outline" title={t('ad_replace')} onPress={() => open({ id: doc.id, name: doc.name })} className="mt-3" />
         </View>
       ))}
       <Button variant="outline" title={t('ad_add_documents')} onPress={() => open(null)} disabled={gated} icon={<Upload size={18} color={COLORS.primary} strokeWidth={2.2} />} className="mt-4 w-full" />
-      {gated ? <Text className="mt-2 text-center text-[13px] text-muted">{t('up_available_after_check')}</Text> : null}
+      {gated ? <Text className="mt-2 text-center text-muted" style={TYPE.bodySmall}>{t('up_available_after_check')}</Text> : null}
     </Card>
     </Section>
   );

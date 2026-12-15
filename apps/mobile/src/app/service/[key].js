@@ -18,6 +18,7 @@ import { useNetworkRefresh } from '../../lib/useNetworkRefresh';
 import { AppRefreshControl } from '../../components/AppRefreshControl';
 import { KeyHighlights } from '../../components/service/KeyHighlights';
 import { buildHighlightRows } from '../../lib/highlightRows';
+import { TYPE } from '../../theme/typography';
 
 export default function ServiceDetail() {
   const insets = useSafeAreaInsets();
@@ -92,7 +93,7 @@ export default function ServiceDetail() {
           <Image source={IMAGES[local.img]} style={{ position: 'absolute', width: '100%', height: '100%' }} resizeMode="cover" />
         </View>
         <Heading className="text-[20.5px]">{title}</Heading>
-        <Text className="mt-2.5 text-[14px] leading-[22px] text-muted" style={{ textAlign: 'justify' }}>{desc}</Text>
+        <Text className="mt-2.5 text-muted" style={[TYPE.body, { textAlign: 'justify' }]}>{desc}</Text>
         {/* The key highlights: one row per highlight (title, subtitle, icon from the English text), the same list for every service. */}
         <KeyHighlights rows={buildHighlightRows(content.stats, local.stats)} />
         <Card className="mt-4">
@@ -101,7 +102,7 @@ export default function ServiceDetail() {
             {features.map((f) => (
               <View key={f} className="flex-row items-start gap-2">
                 <View className="mt-px"><Check size={15} color="#2FA84F" strokeWidth={2.4} /></View>
-                <Text className="flex-1 text-[13.5px]">{f}</Text>
+                <Text className="flex-1" style={TYPE.bodySmall}>{f}</Text>
               </View>
             ))}
           </View>

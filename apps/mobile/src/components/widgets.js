@@ -1,5 +1,5 @@
-import { useRef, useState, useSyncExternalStore } from 'react';
-import { Dimensions, Image, ImageBackground, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Animated, Dimensions, Easing, Image, ImageBackground, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, ChevronDown, Download, Eye, EyeOff, FileText, Search, X } from 'lucide-react-native';
@@ -9,25 +9,72 @@ import { hideToastForBanner } from '../lib/networkUi';
 import { IMAGES } from '../data/images';
 import { IconButton } from './layout';
 import { FieldLabel, Input, Text } from './ui';
+import { INPUT_RESET_PROPS, INPUT_RESET_STYLE, focusBorder, useFocusState } from './inputChrome';
 import { COLORS, primaryAlpha } from '../theme/colors';
 import { FormFocusProvider, KEYBOARD_DISMISS_MODE, KeyboardModalView, MODAL_EDGE_PROPS, useKeyboard, useListMaxHeight } from './keyboard';
+import { TYPE } from '../theme/typography';
 
 // Bottom sheet with a dimmed backdrop (filter, language and select sheets).
 // `fit`: a form that should not scroll (the filters): the content gets all the room the screen has left under the sheet's own header
 // and padding, so it only scrolls on a screen too short to show it at all. Without it, long lists keep the old 70% limit.
 // With the keyboard open the sheet rises above it (KeyboardModalView) and its scroll area gets only the room left above the keyboard.
+//
+// It is pinned to the bottom with a STYLE, not className: KeyboardModalView hands className to the keyboard library's KeyboardAvoidingView, which
+// NativeWind does not style, so "justify-end" was dropped and every sheet opened at the top of the screen.
+// The backdrop fades and the sheet itself slides up from the bottom edge (and back down on close); the Modal stays mounted until the closing
+// slide has finished. The whole sheet is capped below the status bar / notch, and the list inside shrinks (and scrolls) to fit.
+const SHEET_OPEN_MS = 260;
+const SHEET_CLOSE_MS = 200;
+const NATIVE_DRIVER = Platform.OS !== 'web'; // React Native Web has no native animation driver
+
+function useSheetAnimation(visible) {
+  const [closing, setClosing] = useState(false);
+  const [prevVisible, setPrevVisible] = useState(visible);
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    setClosing(!visible);
+  }
+  const [progress] = useState(() => new Animated.Value(0)); // 0 = closed (off-screen, backdrop clear), 1 = open
+  useEffect(() => {
+    if (visible) {
+      Animated.timing(progress, { toValue: 1, duration: SHEET_OPEN_MS, easing: Easing.out(Easing.cubic), useNativeDriver: NATIVE_DRIVER }).start();
+    } else {
+      // Reopened before the slide finished: `finished` is false and the Modal stays.
+      Animated.timing(progress, { toValue: 0, duration: SHEET_CLOSE_MS, easing: Easing.in(Easing.cubic), useNativeDriver: NATIVE_DRIVER })
+        .start(({ finished }) => { if (finished) setClosing(false); });
+    }
+  }, [visible, progress]);
+  return { mounted: visible || closing, progress };
+}
+
 export function Sheet({ visible, onClose, title, children, fit }) {
   const insets = useSafeAreaInsets();
-  const { isRTL } = useApp();
+  const { t, isRTL } = useApp();
+  const { height: windowHeight } = useWindowDimensions();
   const { height: keyboardHeight } = useKeyboard(visible);
+  const { mounted, progress } = useSheetAnimation(visible);
+  // How far the sheet travels: its own height once measured (until then the window's, which is off-screen too).
+  const [sheetHeight, setSheetHeight] = useState(0);
+  const travel = sheetHeight || windowHeight;
+  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [travel, 0] });
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} {...MODAL_EDGE_PROPS}>
-      <KeyboardModalView className="justify-end" style={{ direction: isRTL ? 'rtl' : 'ltr' }}>
-        <Pressable onPress={onClose} className="absolute inset-0 bg-navy/45" />
-        <View className="rounded-t-[20px] bg-white px-5 pt-5" style={{ paddingBottom: 24 + insets.bottom }}>
+    <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose} {...MODAL_EDGE_PROPS}>
+      <KeyboardModalView style={{ justifyContent: 'flex-end', direction: isRTL ? 'rtl' : 'ltr' }}>
+        <Animated.View style={[StyleSheet.absoluteFill, { opacity: progress }]}>
+          <Pressable onPress={onClose} className="flex-1 bg-navy/45" />
+        </Animated.View>
+        <Animated.View
+          onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}
+          style={{
+            borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: '#FFFFFF', paddingHorizontal: 20, paddingTop: 10,
+            paddingBottom: 24 + insets.bottom, maxHeight: windowHeight - insets.top - 12, transform: [{ translateY }],
+          }}
+        >
+          {/* The grab handle: it marks this as a bottom sheet (the X and a tap outside close it). */}
+          <View className="mb-3 h-1 w-10 self-center rounded-full bg-line" />
           <View className="mb-[18px] flex-row items-center justify-between">
-            <Text className="font-inter-black text-[16px] text-navy">{title}</Text>
-            <IconButton onPress={onClose} className="h-[30px] w-[30px]"><X size={16} color="#45526B" /></IconButton>
+            <Text accessibilityRole="header" style={{ ...TYPE.sectionTitle, color: '#0D2340' }}>{title}</Text>
+            <IconButton onPress={onClose} label={t('country_picker_close')} className="h-[30px] w-[30px]"><X size={16} color="#45526B" /></IconButton>
           </View>
           {/* Short lists (Gender, filters) just render at their natural height; long ones
               (country codes) now scroll within the sheet instead of overflowing off-screen.
@@ -35,14 +82,14 @@ export function Sheet({ visible, onClose, title, children, fit }) {
               to its content, bottom-anchored), and a percentage has no sized ancestor to
               resolve against, which collapses to 0 on web instead of falling back sanely. */}
           <ScrollView
-            style={{ maxHeight: Math.max(120, (fit ? Math.max(200, Dimensions.get('window').height - insets.top - insets.bottom - 20 - 48 - 24 - 16) : Dimensions.get('window').height * 0.7) - keyboardHeight) }}
+            style={{ flexGrow: 0, flexShrink: 1, maxHeight: Math.max(120, (fit ? Math.max(200, Dimensions.get('window').height - insets.top - insets.bottom - 20 - 48 - 24 - 16) : Dimensions.get('window').height * 0.7) - keyboardHeight) }}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode={KEYBOARD_DISMISS_MODE}
           >
             <FormFocusProvider rtl={isRTL}>{children}</FormFocusProvider>
           </ScrollView>
-        </View>
+        </Animated.View>
       </KeyboardModalView>
     </Modal>
   );
@@ -53,7 +100,7 @@ export function Sheet({ visible, onClose, title, children, fit }) {
 // flat list of choices, so it shouldn't take over the screen the way a bottom sheet
 // does, however many options there are.
 function Dropdown({ visible, onClose, title, header, children }) {
-  const { isRTL } = useApp();
+  const { t, isRTL } = useApp();
   // The list gets what is left above the keyboard (the search box is in `header`), at most half the screen.
   const listMax = useListMaxHeight({ reserved: 190, min: 100, max: Dimensions.get('window').height * 0.5 });
   return (
@@ -62,8 +109,8 @@ function Dropdown({ visible, onClose, title, header, children }) {
       <Pressable onPress={onClose} className="flex-1 items-center justify-center bg-navy/45 p-6" style={{ direction: isRTL ? 'rtl' : 'ltr' }}>
         <Pressable className="w-full max-w-[320px] rounded-2xl bg-white p-4" onPress={(e) => e.stopPropagation()}>
           <View className="mb-2.5 flex-row items-center justify-between">
-            <Text className="font-inter-black text-[15px] text-navy">{title}</Text>
-            <IconButton onPress={onClose} className="h-[28px] w-[28px]"><X size={14} color="#45526B" /></IconButton>
+            <Text accessibilityRole="header" style={{ ...TYPE.sectionTitle, color: '#0D2340' }}>{title}</Text>
+            <IconButton onPress={onClose} label={t('country_picker_close')} className="h-[28px] w-[28px]"><X size={14} color="#45526B" /></IconButton>
           </View>
           {header}
           <ScrollView style={{ maxHeight: listMax }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -88,7 +135,8 @@ function Dropdown({ visible, onClose, title, header, children }) {
 const SEARCH_FROM = 12;
 const plain = (text) => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 
-export function Select({ value, options, onChange, title, large, bare, labels, keepSize, placeholder, className = '' }) {
+// `wrap`: the shown text may take two lines instead of being cut (a long translated placeholder in a half-width field, e.g. German "Geschlecht wählen"). Off by default: every other select is unchanged.
+export function Select({ value, options, onChange, title, large, bare, labels, keepSize, placeholder, wrap, className = '' }) {
   const { t } = useApp();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -97,13 +145,15 @@ export function Select({ value, options, onChange, title, large, bare, labels, k
   const q = plain(query);
   const shown = searchable && q ? options.filter((o) => plain(show(o)).includes(q) || plain(o).includes(q)) : options;
   const close = () => { setOpen(false); setQuery(''); };
+  const searchFocus = useFocusState();
   const search = searchable ? (
-    <View className="mb-2.5 flex-row items-center gap-2 rounded-[10px] border-[1.5px] border-field bg-input px-3">
+    <View className={`mb-2.5 flex-row items-center gap-2 rounded-[10px] border-[1.5px] ${focusBorder(searchFocus.focused)} bg-input px-3`}>
       <Search size={15} color="#97A4B8" />
       <TextInput
         value={query} onChangeText={setQuery} autoCorrect={false} autoCapitalize="none" autoFocus={Platform.OS === 'web'}
         accessibilityLabel={t('country_picker_search')} placeholder={t('country_picker_search')} placeholderTextColor="#97A4B8"
         className="min-h-[44px] flex-1 font-inter text-[14px] text-ink"
+        {...INPUT_RESET_PROPS} style={INPUT_RESET_STYLE} onFocus={searchFocus.onFocus} onBlur={searchFocus.onBlur}
       />
     </View>
   ) : null;
@@ -113,7 +163,7 @@ export function Select({ value, options, onChange, title, large, bare, labels, k
         onPress={() => setOpen(true)}
         className={`flex-row items-center justify-between gap-1 ${bare ? '' : 'rounded-[10px] border-[1.5px] border-field bg-input'} ${large ? 'px-3 py-3.5' : 'px-3 py-3'} ${className}`}
       >
-        <Text className={`${value ? '' : 'text-faint'} ${labels && !keepSize ? 'text-[13px]' : large ? 'text-[16.5px]' : 'text-[15px]'}`} numberOfLines={1}>{value ? show(value) : placeholder || title}</Text>
+        <Text className={`${wrap ? 'min-w-0 flex-1 ' : ''}${value ? '' : 'text-faint'} ${labels && !keepSize ? 'text-[13px]' : large ? 'text-[16.5px]' : 'text-[15px]'}`} numberOfLines={wrap ? 2 : 1}>{value ? show(value) : placeholder || title}</Text>
         <ChevronDown size={16} color="#97A4B8" />
       </Pressable>
       <Dropdown visible={open} onClose={close} title={title} header={search}>
@@ -138,6 +188,7 @@ export function Select({ value, options, onChange, title, large, bare, labels, k
 // Six single-digit boxes that auto-advance, like the prototype's otpAdvance().
 export function OtpInput({ value, onChange, large, error }) {
   const refs = useRef([]);
+  const [focusedBox, setFocusedBox] = useState(-1);
   const digits = Array.from({ length: 6 }, (_, i) => value[i] || '');
   const setDigit = (i, raw) => {
     let typed = raw.replace(/[^0-9]/g, '');
@@ -178,8 +229,11 @@ export function OtpInput({ value, onChange, large, error }) {
           textContentType={i === 0 ? 'oneTimeCode' : 'none'}
           autoComplete={i === 0 ? 'sms-otp' : 'off'}
           // Zero basis + minWidth 0: web inputs otherwise keep an intrinsic width and overflow the row.
-          style={{ flexGrow: 1, flexBasis: 0, minWidth: 0 }}
-          className={`rounded-[10px] border-2 ${error ? 'border-danger' : 'border-field'} bg-input text-center font-inter-bold text-ink ${large ? 'py-3.5 text-[21.5px]' : 'py-3 text-[19.5px]'}`}
+          style={[INPUT_RESET_STYLE, { flexGrow: 1, flexBasis: 0, minWidth: 0 }]}
+          {...INPUT_RESET_PROPS}
+          onFocus={() => setFocusedBox(i)}
+          onBlur={() => setFocusedBox((at) => (at === i ? -1 : at))}
+          className={`rounded-[10px] border-2 ${error ? 'border-danger' : focusBorder(focusedBox === i)} bg-input text-center font-inter-bold text-ink ${large ? 'py-3.5 text-[21.5px]' : 'py-3 text-[19.5px]'}`}
         />
       ))}
     </View>

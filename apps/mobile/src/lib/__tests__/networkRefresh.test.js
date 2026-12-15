@@ -167,6 +167,7 @@ describe('screen audit: every patient screen has a decision (a new screen withou
     'app/delete-account.js': 'none: a confirmation flow', 'app/delete-account-otp.js': 'none: a confirmation flow',
     'app/_layout.js': 'none: layout', 'app/(tabs)/_layout.js': 'none: layout',
     'app/payment-return.js': 'none: the page the hosted payment returns to; it only forwards the patient to the request, which refreshes when focused',
+    'app/request-feedback.js': 'none: only forwards an old feedback link to Request Details (lib/legacyFeedback.js)',
   };
   const screens = (dir) => fs.readdirSync(path.join(SRC, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? screens(path.join(dir, e.name)) : [path.join(dir, e.name).replace(/\\/g, '/')]));
   // Corporate and Admin screens are not part of the patient app's audit.

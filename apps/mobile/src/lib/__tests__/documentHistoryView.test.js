@@ -192,7 +192,8 @@ describe('wiring (source checks)', () => {
 
   test('the guidance for a failed or unaccepted file is shown in the history and on the Replace card', () => {
     const card = read('../../components/request/AdditionalDocuments.js');
-    expect(card).toMatch(/doc\.rejectionReason \|\| doc\.guidance \|\| doc\.statusLabel/);
+    // the same order (the Admin's reason, then what to do, then the status), in the person's language since localization phase 2
+    expect(card).toContain('doc.rejectionReason || documentGuidanceText(doc.status, t, doc.guidance) || documentStatusText(doc.status, t, doc.statusLabel)');
     expect(read('../../components/request/DocumentHistory.js')).toMatch(/\{!!row\.guidance && /);
   });
 });

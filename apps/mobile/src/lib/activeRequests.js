@@ -5,11 +5,13 @@
 // Tracking Details screen draws), and a card with no steps shows no bar and no step text.
 import { isActiveRequest, cardView, serviceKeyOf, badgeFor } from './myRequestsView';
 import { buildTrackingDetails } from './trackingDetailsView';
+import { placeText } from './countryNames';
+import { placeDisplay } from './cityNames';
 import { isCommercialAirRequest } from './requestTracking';
 import { baseServiceName, transferTypeKey } from './requestDetailsView';
 import { relativeParts, relativeSpoken, relativeText } from './trackingBanner';
 
-export const HOME_ACTIVE_MAX = 1; // Home shows its card only when there is exactly this many active requests; with more, the Tracking tab lists them
+export const HOME_ACTIVE_MAX = 1; // Home shows at most this many cards: the most recently SUBMITTED active request ("Recent Active Request"). The Tracking tab lists them all.
 
 // A request that needs something from the person (the review workflow asks for documents or changes) comes first; then the most recently updated.
 const NEEDS_ACTION = new Set(['awaiting_documents', 'changes_requested']);
@@ -26,11 +28,46 @@ export function activeRequestsOf(items) {
   return active.map((entry) => entry.item);
 }
 
-// What Home shows: nothing for 0; the one card for exactly 1; and nothing at all for 2 or more (they are all on the Tracking tab). `count` is every active request, `visible` whether the section is drawn.
+// When a request was SUBMITTED: the time the server saved it (createdAt; the request is created by the submission), else the review's submittedAt. null when neither is a real time.
+// Never updatedAt: a status change or a document on an OLDER request must not move it in front of a newer one.
+export function submittedAtOf(item) {
+  const raw = (item && item.raw) || {};
+  for (const value of [item && item.createdAt, raw.createdAt, raw.submittedAt]) {
+    const ms = typeof value === 'string' || value instanceof Date ? new Date(value).getTime() : NaN;
+    if (Number.isFinite(ms)) return ms;
+  }
+  return null;
+}
+const idOf = (item) => {
+  const n = Number(item && item.rawId);
+  return Number.isFinite(n) ? n : null;
+};
+// a before b when a was submitted later. Missing times go last; equal (or missing) times fall back to the request id (the server numbers requests in the order they are saved),
+// then to the list's own order (the server sends it newest first).
+const newerFirst = (a, b) => {
+  const ta = submittedAtOf(a.item);
+  const tb = submittedAtOf(b.item);
+  if (ta !== tb) return ta === null ? 1 : tb === null ? -1 : tb - ta;
+  const ia = idOf(a.item);
+  const ib = idOf(b.item);
+  if (ia !== ib) return ia === null ? 1 : ib === null ? -1 : ib - ia;
+  return a.index - b.index;
+};
+
+// The most recently submitted request that is still active (the same rule as everywhere: isActiveRequest), or null. When it is completed or cancelled it is no longer active, so the next most
+// recently submitted active request is the answer.
+export function recentActiveRequest(items) {
+  const active = (Array.isArray(items) ? items : []).map((item, index) => ({ item, index })).filter((entry) => isActiveRequest(entry.item));
+  if (!active.length) return null;
+  return active.sort(newerFirst)[0].item;
+}
+
+// What Home shows under "Recent Active Request": nothing for 0 (the screen as before); otherwise ONE card, the most recently submitted active request. `active` is every active request in the
+// Tracking tab's order and `count` how many there are; `recent` is the request on the card.
 export function homeActiveSection(items) {
   const active = activeRequestsOf(items);
-  const visible = active.length > 0 && active.length <= HOME_ACTIVE_MAX;
-  return { active, count: active.length, visible, shown: visible ? active : [] };
+  const recent = recentActiveRequest(items);
+  return { active, count: active.length, visible: !!recent, recent, shown: recent ? [recent] : [] };
 }
 
 const norm = (text) => String(text || '').trim().toLowerCase();
@@ -74,12 +111,13 @@ export function activeCardView(item, t) {
   const progress = progressOfRequest(item, t);
   const stage = progress && norm(progress.stage) !== norm(base.statusLabel) ? progress.stage : ''; // the stage is not repeated when it is the status
   const badge = badgeFor(item.status); // the same mapping as every card of My Requests
+  const route = base.route && base.route.from && base.route.to ? { from: placeText(base.route.from), to: placeText(base.route.to) } : null; // a country in the person's language; cities as stored
   const reference = item.id;
   const stepPhrase = progress ? t('mr_a11y_step', { n: progress.step, total: progress.total }) : '';
-  const routePhrase = base.route && base.route.from && base.route.to ? t('mr_a11y_route', { from: base.route.from, to: base.route.to }) : '';
+  const routePhrase = route ? t('mr_a11y_route', { from: route.from, to: route.to }) : '';
   return {
     key: base.key, id: item.rawId, name, variant, reference, statusLabel: base.statusLabel, badge,
-    route: base.route && base.route.from && base.route.to ? base.route : null,
+    route,
     progress, stage,
     label: [name, variant, reference, base.statusLabel, stepPhrase, stage, routePhrase].filter(Boolean).join(', '),
   };
@@ -115,6 +153,6 @@ export function matchesTrackingQuery(item, query, t) {
   if (!item) return false;
   const { name, variant } = nameAndVariant(item, t);
   const route = cardView(item, t).route || {};
-  const fields = [item.id, name, item.serviceType, variant, item.origin, item.destination, route.from, route.to];
+  const fields = [item.id, name, item.serviceType, variant, item.origin, item.destination, route.from, route.to, placeText(route.from), placeText(route.to), placeDisplay(item.origin), placeDisplay(item.destination)];
   return fields.some((f) => typeof f === 'string' && f.toLowerCase().includes(q));
 }

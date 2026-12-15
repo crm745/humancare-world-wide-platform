@@ -62,6 +62,31 @@ describe('Travel Type', () => {
   });
 });
 
+describe('Organ Transfer: no Critical Level and no Oxygen', () => {
+  const organ = (over = {}) => valid({ travelType: 'organ_transfer', criticalLevel: undefined, oxygenRequired: undefined, oxygenFlowLpm: undefined, ...over });
+  it('is accepted without either, and keeps the details (description) as before', () => {
+    const { fields, data } = run(organ({ description: 'Kidney; donor at City General, recipient at Sunrise Institute' }));
+    expect(fields).toEqual({});
+    expect(data).toMatchObject({ travelType: 'organ_transfer', description: 'Kidney; donor at City General, recipient at Sunrise Institute' });
+    for (const gone of ['criticalLevel', 'oxygenRequired', 'oxygenFlowLpm']) expect(data).not.toHaveProperty(gone);
+  });
+  it('an older app that still sends them is accepted, and nothing of them is stored', () => {
+    const { fields, data } = run(organ({ criticalLevel: ['icu'], oxygenRequired: true, oxygenFlowLpm: 4 }));
+    expect(fields).toEqual({});
+    for (const gone of ['criticalLevel', 'oxygenRequired', 'oxygenFlowLpm']) expect(data).not.toHaveProperty(gone);
+    const record = requestRecordData(7, data);
+    expect(record).toMatchObject({ travelType: 'organ_transfer', criticalLevel: null, oxygenRequired: null, oxygenFlowLpm: null });
+  });
+  it('Patient Transfer still requires both', () => {
+    const { fields } = run(valid({ criticalLevel: undefined, oxygenRequired: undefined, oxygenFlowLpm: undefined }));
+    expect(fields.criticalLevel).toBe('Select at least one critical level.');
+    expect(fields.oxygenRequired).toBe('Oxygen required is required.');
+  });
+  it('the other required fields are still checked on an Organ Transfer', () => {
+    expect(run(organ({ patientName: '' })).fields.patientName).toBe('Patient name is required.');
+  });
+});
+
 describe('Critical Level (multi-select)', () => {
   it.each([undefined, null, '', []])('needs at least one choice (%p)', (criticalLevel) => {
     expect(run(valid({ criticalLevel })).fields.criticalLevel).toBe('Select at least one critical level.');

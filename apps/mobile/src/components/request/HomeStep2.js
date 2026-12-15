@@ -10,7 +10,7 @@ import {
 } from '../../lib/homeHealthcare';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { ChoiceChips, FieldError, FieldHeader, ReportTiles } from './fields';
-import { MultilineInput } from './MultilineInput';
+import { MultilineInput, TextAreaCard } from './MultilineInput';
 import { Field } from '../ui';
 
 // Step 2 of 3 for Home Healthcare Services: the care selections (Nurse / Caretaker, Care Requirement, Care Level, Oxygen: ALL optional; the oxygen
@@ -76,14 +76,14 @@ export function HomeStep2() {
 
       <Anchor id="history">
         <FieldHeader title={t('req_medical_history')} hint={`${codePointLength(draft.desc)}/${TEXT_MAX}`} />
-        <View className="min-h-[88px] flex-row gap-2.5 rounded-2xl border-[1.5px] border-field bg-white p-3.5">
+        <TextAreaCard>
           <View className="pt-0.5"><Activity size={18} color="#97A4B8" strokeWidth={2} /></View>
           <MultilineInput
             multiline textAlignVertical="top" value={draft.desc} onChangeText={(desc) => updateDraft({ desc })}
             accessibilityLabel={t('req_medical_history')} placeholder={t('req_medical_history_placeholder')} placeholderTextColor="#97A4B8"
             className="min-h-[64px] flex-1 p-0 font-inter text-[14px] leading-[21px] text-ink"
           />
-        </View>
+        </TextAreaCard>
         <FieldError>{historyError}</FieldError>
       </Anchor>
 

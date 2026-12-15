@@ -5,20 +5,21 @@ import { Building2, ChevronDown } from 'lucide-react-native';
 import { genderLabels } from '../../lib/genderLabels';
 import { useApp } from '../../state/AppContext';
 import { nameOf } from '../../lib/phoneCountry';
-import { displayNameOf, countryDisplay } from '../../lib/countryNames';
+import { countryDisplay } from '../../lib/countryNames';
 import { pickRequestPhoneCountry } from '../../lib/requestForm';
 import { isValidMobileNumber, isValidName } from '../../lib/validators';
 import {
   ADDRESS_MAX, COMPANY_MAX, EMPLOYEES_MAX, EMPLOYEES_MIN, GENDERS, PROGRAMME_KEYS, codePointLength, companyProblem, corporateStep1Problems, corporateText, employeeCountProblem,
   isValidOfficeCountry, isValidServiceDate, officeAddressProblem, programmeName,
 } from '../../lib/corporateMedical';
-import { CountryPicker } from '../NationalityPhone';
+import { CountryPicker, PhoneCodeButton } from '../NationalityPhone';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { ChoiceChips, FieldError, FieldHeader } from './fields';
 import { HomeDateField } from './HomeDateField';
-import { MultilineInput } from './MultilineInput';
+import { MultilineInput, TextAreaCard } from './MultilineInput';
 import { Field, FieldLabel, Input, Text } from '../ui';
 import { Select } from '../widgets';
+import { TYPE } from '../../theme/typography';
 
 // Step 1 of 3 for Corporate Medical Solutions: Company Name, No. of Employees, Name of Employee, Gender, Patient Contact, Programmes, Preferred Date, Office Address and Office
 // Country (all required). Used by app/request/step1.js when the chosen service is "corporate"; every other service keeps its own Step 1. The rules are in lib/corporateMedical.js
@@ -52,7 +53,7 @@ export function CorporateStep1() {
       step={1} firstError={firstError} onInvalid={() => setAttempted(true)} onNext={() => router.push('/request/step2')}
       nextKey="req_next_medical"
     >
-      <Text className="font-inter-black text-[17px] text-navy">{text('corp_heading')}</Text>
+      <Text accessibilityRole="header" style={{ ...TYPE.sectionTitle, color: '#0D2340' }}>{text('corp_heading')}</Text>
 
       <Anchor id="company">
         <Field
@@ -79,20 +80,14 @@ export function CorporateStep1() {
 
       <Anchor id="gender">
         <FieldLabel required>{t('field_gender')}</FieldLabel>
-        <Select value={draft.gender} options={GENDERS} onChange={(gender) => updateDraft({ gender })} title={t('field_gender')} labels={genderLabels(t)} keepSize placeholder={t('gender_placeholder')} />
+        <Select value={draft.gender} options={GENDERS} onChange={(gender) => updateDraft({ gender })} title={t('field_gender')} labels={genderLabels(t)} keepSize placeholder={t('gender_placeholder')} wrap />
         {attempted && !draft.gender ? <Text className="mt-1 text-[12px] text-danger">{required}</Text> : serverError('patientGender') ? <Text className="mt-1 text-[12px] text-danger">{serverError('patientGender')}</Text> : null}
       </Anchor>
 
       <Anchor id="phone">
         <FieldLabel required>{text('corp_patient_contact')}</FieldLabel>
         <View className="flex-row gap-2">
-          <Pressable
-            onPress={() => setPicking('phone')} accessibilityRole="button" accessibilityLabel={`${t('phone_country_code_label')}, ${displayNameOf(draft.phoneCountry)} ${draft.cc}`}
-            className="min-h-[48px] min-w-[96px] flex-row items-center justify-center gap-1 rounded-[10px] border-[1.5px] border-field bg-input px-3 active:opacity-80"
-          >
-            <Text className="text-[13px]">{draft.phoneCountry} {draft.cc}</Text>
-            <ChevronDown size={16} color="#97A4B8" />
-          </Pressable>
+          <PhoneCodeButton iso={draft.phoneCountry} dial={draft.cc} label={t('phone_country_code_label')} onPress={() => setPicking('phone')} />
           <Input className="flex-1" placeholder={t('ph_enter_number')} keyboardType="phone-pad" value={draft.phone} onChangeText={(phone) => updateDraft({ phone })} />
         </View>
         {(attempted || draft.phone) && !isValidMobileNumber(draft.phone, draft.cc)
@@ -118,14 +113,14 @@ export function CorporateStep1() {
 
       <Anchor id="address">
         <FieldHeader title={text('corp_office_address')} required hint={`${codePointLength(draft.corpOfficeAddress)}/${ADDRESS_MAX}`} />
-        <View className="min-h-[96px] flex-row gap-2.5 rounded-2xl border-[1.5px] border-field bg-white p-3.5">
+        <TextAreaCard tall>
           <View className="pt-0.5"><Building2 size={18} color="#97A4B8" strokeWidth={2} /></View>
           <MultilineInput
             multiline textAlignVertical="top" value={draft.corpOfficeAddress} onChangeText={(corpOfficeAddress) => updateDraft({ corpOfficeAddress })}
             accessibilityLabel={text('corp_office_address')} placeholder={text('corp_office_address_placeholder')} placeholderTextColor="#97A4B8"
             className="min-h-[72px] flex-1 p-0 font-inter text-[14px] leading-[21px] text-ink"
           />
-        </View>
+        </TextAreaCard>
         <FieldError>{addressError}</FieldError>
       </Anchor>
 
@@ -144,7 +139,7 @@ export function CorporateStep1() {
 
       {/* The phone's code picker only changes the dialling code; the office country has its own picker and its own draft keys, so neither moves the other. */}
       <CountryPicker
-        visible={picking === 'phone'} title={t('phone_country_code_label')} selected={draft.phoneCountry}
+        visible={picking === 'phone'} title={t('phone_country_code_label')} selected={draft.phoneCountry} showDial
         onPick={(code) => { setPicking(null); updateDraft(pickRequestPhoneCountry(draft, code)); }} onClose={() => setPicking(null)}
       />
       <CountryPicker

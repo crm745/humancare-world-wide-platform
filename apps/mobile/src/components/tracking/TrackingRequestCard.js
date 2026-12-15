@@ -7,6 +7,7 @@ import { PressBox } from '../PressBox';
 import { HighlightFill } from '../skeleton/HighlightFill';
 import { trackingCardView } from '../../lib/activeRequests';
 import { COLORS } from '../../theme/colors';
+import { TYPE } from '../../theme/typography';
 
 // One request on the Tracking tab: the shorter "tracking" card. No status pill and no full-width button (the stage line says where the request is, and a small "Track ›" button opens its
 // tracking). The Home / My Requests card (components/home/ActiveRequestCard.js) is a different component and is not touched. Every text comes from lib/activeRequests.js trackingCardView.
@@ -66,11 +67,11 @@ export function TrackingRequestCard({ item, onTrack, isNew, now }) {
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
           <ServiceIconTile serviceKey={v.key} size={40} radius={11} />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={{ fontFamily: FONT[800], fontSize: 15, lineHeight: 20, color: NAVY }}>{v.name}</Text>
+            <Text style={{ ...TYPE.cardTitle, color: NAVY }}>{v.name}</Text>
             {/* The request number never breaks: "variant · " may wrap onto its own line, REQ-1067 stays whole. */}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline' }}>
-              {v.variant ? <Text style={{ flexShrink: 1, fontFamily: FONT[400], fontSize: 12.5, lineHeight: 17, color: MUTED }}>{`${v.variant} · `}</Text> : null}
-              <Text style={{ flexShrink: 0, fontFamily: FONT[400], fontSize: 12.5, lineHeight: 17, color: MUTED }}>{v.reference}</Text>
+              {v.variant ? <Text style={{ flexShrink: 1, ...TYPE.meta, color: MUTED }}>{`${v.variant} · `}</Text> : null}
+              <Text style={{ flexShrink: 0, ...TYPE.meta, color: MUTED }}>{v.reference}</Text>
             </View>
           </View>
         </View>
@@ -81,7 +82,7 @@ export function TrackingRequestCard({ item, onTrack, isNew, now }) {
         {/* Tapping the stage text opens the same tracking; it is part of the card's summary, so it is not a second control for a screen reader. */}
         <PressBox accessible={false} importantForAccessibility="no" onPress={onTrack} style={{ flex: 1, minWidth: 0 }}>
           <Text style={{ fontFamily: FONT[800], fontSize: 14, lineHeight: 19, color: NAVY }}>{v.stage}</Text>
-          {v.subline ? <Text style={{ fontFamily: FONT[400], fontSize: 12.5, lineHeight: 17, color: MUTED }}>{v.subline}</Text> : null}
+          {v.subline ? <Text style={{ ...TYPE.meta, color: MUTED }}>{v.subline}</Text> : null}
         </PressBox>
         <PressBox
           testID={`tracking-track-${v.reference}`}

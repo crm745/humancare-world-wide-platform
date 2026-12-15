@@ -88,6 +88,12 @@ export const isPrivateCharterAge = (value) => {
 
 // The revised Private Charter form's choices (the same keys as the backend's request.constants).
 export const TRAVEL_TYPES = ['patient_transfer', 'organ_transfer'];
+export const ORGAN_TRANSFER = 'organ_transfer';
+// An Organ Transfer moves an organ, not a patient: Critical Level and Oxygen Required do not apply, so they are not asked and never sent.
+// Its description is "Organ / Transplant Details" and its upload "Supporting Documents" (the same fields and API names as Patient Transfer).
+export const isOrganTransfer = (draft) => !!draft && isPrivateCharter(draft.service) && draft.travelType === ORGAN_TRANSFER;
+// Critical Level and Oxygen Required: Private Charter only, and not on an Organ Transfer.
+export const asksClinicalNeeds = (draft) => !!draft && isPrivateCharter(draft.service) && draft.travelType !== ORGAN_TRANSFER;
 export const CRITICAL_LEVELS = ['icu', 'ventilated', 'tracheostomy', 'ward', 'inotropic', 'home'];
 // Critical Level is a multi-select: the chosen keys, each at most once, in the order of the form (a bare key from an older draft is a list of one).
 export const orderedCriticalLevels = (value) => {
@@ -108,8 +114,6 @@ export const isOxygenFlow = (value) => {
 };
 
 // Organ Transfer does not ask Critical Level or Oxygen: the form shows them disabled and the request carries neither (the server accepts that for Organ Transfer only).
-export const ORGAN_TRANSFER = 'organ_transfer';
-export const isOrganTransfer = (draft) => !!draft && isPrivateCharter(draft.service) && draft.travelType === ORGAN_TRANSFER;
 // Critical Level / Oxygen are asked (enabled, and required) for every Private Charter travel type except Organ Transfer.
 export const asksCriticalAndOxygen = (draft) => !isOrganTransfer(draft);
 // Choosing the travel type: the draft patch. Changing to or from Organ Transfer clears Critical Level, Oxygen and the flow rate, so nothing chosen under the other type is ever kept or

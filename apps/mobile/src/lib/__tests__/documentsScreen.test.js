@@ -166,7 +166,7 @@ describe('Download saves the document: lib/documentSave.js and its rules', () =>
     const screen2 = read('../../app/my-documents.js');
     expect(screen2).toContain("if (!(await openSavedDownload(saved))) toast(t('docs_no_viewer'));");
     expect(screen2).toContain("params: { id: String(doc.id), name: saved.name, localUri: saved.uri }");
-    expect(read('../../app/document-preview.js')).toContain("const localUri = first(params.localUri) || '';");
+    expect(read('../../app/document-preview.js')).toContain('resolveSavedDocument(requestedUri)'); // verified, never used as it arrives (savedDocumentUri.test.js)
   });
   test('a save that fails has its own message in every language, and so do the new texts', () => {
     expect(read('../download.js')).toContain("if (code === 'save_failed') return { key: 'docs_err_save' };");

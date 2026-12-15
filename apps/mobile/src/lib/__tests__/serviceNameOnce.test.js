@@ -98,8 +98,8 @@ describe('the Tracking Details banner names the service once (the reported bug),
     }
   });
   test('the banner view hides the chip label only through showChipLabel', () => {
-    const banner = read('components/tracking/TrackingBanner.js');
-    expect(banner).toContain('{texts.showChipLabel ? <Text');
+    const banner = read('components/tracking/TrackingTicketBanner.js'); // the active Tracking Details banner (the old TrackingBanner.js was retired)
+    expect(banner).toContain('{v.showChipLabel ? <Text');
     expect(banner).toContain('{d.chipLabel}');
   });
 });

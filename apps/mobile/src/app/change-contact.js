@@ -10,6 +10,7 @@ import { isValidEmail, isValidMobileNumber } from '../lib/validators';
 import { Body, Screen, TopBar } from '../components/layout';
 import { Button, Field, FieldLabel, Input, Spacer, Text } from '../components/ui';
 import { Select } from '../components/widgets';
+import { TYPE } from '../theme/typography';
 
 // Change mobile or email, step 1 (`kind` = "mobile" | "email"): the new value only. The backend sends a code to
 // that NEW value (change-contact-otp.js) and changes nothing until the code is entered. No password and no code to
@@ -56,7 +57,7 @@ export default function ChangeContact() {
       <TopBar title={t(isMobile ? (current ? 'change_mobile_title' : 'change_mobile_add_title') : 'change_email_title')} />
       <Body contentClassName="px-[18px] pb-[26px] pt-5">
         {current ? (
-          <Text className="mb-[26px] text-center text-[14.5px] text-muted">
+          <Text className="mb-[26px] text-center text-muted" style={TYPE.body}>
             {t('change_contact_current')} <Text className="font-inter-bold text-navy">{current}</Text>
           </Text>
         ) : null}
@@ -68,7 +69,7 @@ export default function ChangeContact() {
                 <Select large value={cc} options={COUNTRY_CODES} labels={COUNTRY_CODE_LABELS} onChange={setCc} title={t('field_new_mobile')} className="w-28" />
                 <Input large className="flex-1" placeholder={t('field_mobile_number')} keyboardType="phone-pad" value={phone} onChangeText={setPhone} />
               </View>
-              {phone && !ready ? <Text className="mt-1 text-[12px] text-danger">{t('change_err_mobile')}</Text> : null}
+              {phone && !ready ? <Text className="mt-1 text-danger" style={TYPE.caption}>{t('change_err_mobile')}</Text> : null}
             </View>
           ) : (
             <Field
@@ -76,9 +77,9 @@ export default function ChangeContact() {
               error={email && !ready ? t('change_err_email') : undefined}
             />
           )}
-          <Text className="text-[13.5px] leading-5 text-muted">{t(isMobile ? (current ? 'change_mobile_hint' : 'change_mobile_add_hint') : 'change_email_hint')}</Text>
+          <Text className="text-muted" style={TYPE.bodySmall}>{t(isMobile ? (current ? 'change_mobile_hint' : 'change_mobile_add_hint') : 'change_email_hint')}</Text>
         </View>
-        {formError ? <Text className="mt-4 text-center text-[13.5px] text-danger">{formError}</Text> : null}
+        {formError ? <Text className="mt-4 text-center text-danger" style={TYPE.bodySmall}>{formError}</Text> : null}
         <Spacer />
         <Button large title={t(isMobile ? 'change_send_mobile_btn' : 'change_send_email_btn')} disabled={!ready} loading={busy} needsNetwork onPress={submit} />
       </Body>

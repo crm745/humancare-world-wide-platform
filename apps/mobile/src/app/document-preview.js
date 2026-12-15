@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { ChevronLeft, FileQuestion, Share2 } from 'lucide-react-native';
@@ -9,7 +9,7 @@ import { useRetryOnRestore } from '../lib/useRetryOnRestore';
 import { ConnectionBanner } from '../components/network/ConnectionBanner';
 import { NeedsInternet } from '../components/network/NeedsInternet';
 import { previewKind } from '../lib/documentPreview';
-import { shareDocumentFile, fetchDocumentFile } from '../lib/documentFile';
+import { shareDocumentFile, fetchDocumentFile, resolveSavedDocument } from '../lib/documentFile';
 import { useDocumentFile } from '../lib/useDocumentFile';
 import { goBack } from '../lib/nav';
 import { Screen } from '../components/layout';
@@ -72,10 +72,13 @@ export default function DocumentPreview() {
   const { isOffline } = useNetwork();
   const params = useLocalSearchParams();
   const id = first(params.id);
-  const name = first(params.name) || '';
+  // A copy the app saved itself (Documents & Reports > Open) is shown as it is, never downloaded again; the screen never deletes it. The route's `localUri` is not trusted: it is used only when it
+  // names a file that is really in the app's own folder (never on the web), and then that file's own address and name are used. Anything else is ignored and the document is fetched as usual.
+  const requestedUri = params.localUri;
+  const saved = useMemo(() => resolveSavedDocument(requestedUri), [requestedUri]);
+  const localUri = saved ? saved.uri : '';
+  const name = saved ? saved.name : first(params.name) || '';
   const kind = previewKind(name);
-  // A copy the app saved itself (Documents & Reports > Open) is shown as it is, never downloaded again; the screen never deletes it.
-  const localUri = first(params.localUri) || '';
   const fetched = useDocumentFile({ id, name, enabled: !localUri && kind !== 'unsupported' && Boolean(id) });
   const file = localUri ? { status: 'ready', progress: 1, file: { uri: localUri }, error: null, retry: () => {} } : fetched;
   const [broken, setBroken] = useState(false); // the viewer could not draw a file that did download

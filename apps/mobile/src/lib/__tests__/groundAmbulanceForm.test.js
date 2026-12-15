@@ -69,7 +69,7 @@ describe('Step 2 for Ground', () => {
     expect(t('field_present_issue')).toBe('Present medical issue');
     expect(read('lib/reviewView.js')).toContain("tele || ground ? t('field_present_issue')");
     expect(read('lib/requestDetailsView.js')).toContain("baseKeyOf(request) === 'ground' ? 'field_present_issue' : 'req_condition'");
-    expect(step2).toContain("t(mortal ? 'req_details' : charter ? 'req_medical_history' : ground ? 'field_present_issue' : 'req_condition')");
+    expect(step2).toContain("t(mortal ? 'req_details' : organ ? 'req_organ_details' : charter ? 'req_medical_history' : ground ? 'field_present_issue' : 'req_condition')");
   });
   test('a Ground request never sends Patient mobility', () => {
     const review = read('app/request/review.js');

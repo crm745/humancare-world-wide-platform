@@ -10,6 +10,7 @@ import { useOpenService } from '../components/ServiceGrid';
 import { ServiceIcon } from '../components/home/ServiceIcon';
 import { useFabScrollPad } from '../components/sos/hooks';
 import { PressBox } from '../components/PressBox';
+import { TYPE } from '../theme/typography';
 
 const MAX_WIDTH = 720;
 const NAVY = '#0D2340';
@@ -39,8 +40,8 @@ export default function AllServices() {
                   <ServiceIcon serviceKey={s.key} size={25} color={NAVY} fill={NAVY} fillOpacity={0.12} />
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text className="font-inter-semibold" style={{ fontSize: 14.5, lineHeight: 20, color: NAVY }}>{t(s.title)}</Text>
-                  {s.sub ? <Text style={{ marginTop: 3, fontSize: 12.5, lineHeight: 17, color: '#5B6B84' }}>{t(s.sub)}</Text> : null}
+                  <Text style={{ ...TYPE.rowTitle, color: NAVY }}>{t(s.title)}</Text>
+                  {s.sub ? <Text style={{ ...TYPE.meta, marginTop: 3, color: '#5B6B84' }}>{t(s.sub)}</Text> : null}
                 </View>
                 {s.placeholder ? null : (
                   <View style={isRTL ? { transform: [{ scaleX: -1 }] } : null}>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Image, View } from 'react-native';
 import { router } from 'expo-router';
 import { useApp } from '../state/AppContext';
@@ -7,6 +7,7 @@ import { Button, Field, Heading, Text } from '../components/ui';
 import { SignupConsents, consentsBody } from '../components/SignupConsents';
 import { NationalityPhoneFields } from '../components/NationalityPhone';
 import { GenderField } from '../components/GenderField';
+import { REGISTER_GENDER_OPTIONS } from '../data/mock';
 import { PasswordField } from '../components/widgets';
 import { LOGO } from '../data/images';
 import { errorText } from '../lib/errorText';
@@ -15,6 +16,7 @@ import { codeStepFrom, setAuthStep } from '../lib/authFlow';
 import { INITIAL_PHONE_STATE, dialOf, pickNationality, pickPhoneCountry } from '../lib/phoneCountry';
 import { isValidEmail, isValidMobileNumber, isValidNamePart, passwordProblemKey } from '../lib/validators';
 import { NeedsInternet } from '../components/network/NeedsInternet';
+import { TYPE } from '../theme/typography';
 
 const LOGO_W = 150;
 const LOGO_RATIO = 2440 / 1405;
@@ -34,6 +36,9 @@ export default function Register() {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
+  // Set synchronously on the first tap: `busy` only disables the button after the next render, so a quick
+  // double tap could otherwise send two sign-ups (and use up two of the server's sign-up attempts).
+  const sending = useRef(false);
   const [attempted, setAttempted] = useState(false);
   // The one consent: the Terms and Conditions and the Privacy Policy. Required.
   const [agreed, setAgreed] = useState(false);
@@ -46,11 +51,13 @@ export default function Register() {
   // Creates the account (unverified, password hashed server-side) and texts an OTP;
   // register-otp.js verifies it with the ticket and signs straight in.
   const submit = async () => {
+    if (sending.current) return;
     if (!ready) {
       setAttempted(true);
       toast(t('register_fill_all'));
       return;
     }
+    sending.current = true;
     setBusy(true);
     try {
       // The backend saves these as proof of consent and refuses sign-up without the two required ones.
@@ -66,6 +73,7 @@ export default function Register() {
     } catch (err) {
       toast(errorText(err, t));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
@@ -81,7 +89,7 @@ export default function Register() {
           style={{ width: LOGO_W, height: LOGO_W / LOGO_RATIO, alignSelf: 'center', marginBottom: 14 }}
         />
         <Heading className="text-center text-[27.5px]">{t('register_title')}</Heading>
-        <Text className="mb-7 mt-2.5 text-center text-[16.5px] text-muted">{t('register_sub')}</Text>
+        <Text className="mb-7 mt-2.5 text-center text-muted" style={TYPE.lead}>{t('register_sub')}</Text>
         <View className="gap-[18px]">
           <View className="flex-row gap-2.5">
             <Field
@@ -93,7 +101,7 @@ export default function Register() {
               autoCapitalize="words" error={lastName && !isValidNamePart(lastName) ? t('pd_err_last') : undefined}
             />
           </View>
-          <GenderField value={gender} onChange={setGender} showError={attempted} />
+          <GenderField value={gender} onChange={setGender} showError={attempted} options={REGISTER_GENDER_OPTIONS} />
           <NationalityPhoneFields
             nationality={where.nationality} phoneCountry={where.phoneCountry} phone={phone} showErrors={attempted}
             onNationality={(code) => setWhere((s) => pickNationality(s, code))}
@@ -116,7 +124,7 @@ export default function Register() {
         <SignupConsents value={agreed} onChange={setAgreed} />
         <Button large title={t('register_btn')} dimmed={!ready} loading={busy} needsNetwork onPress={submit} className="mt-[26px]" textClassName="tracking-wide" />
         <NeedsInternet />
-        <Text className="mt-6 text-center text-[15px] text-muted">
+        <Text className="mt-6 text-center text-muted" style={TYPE.body}>
           {t('register_login_q')} <Text className="font-inter-bold text-primary" onPress={() => router.push('/login')}>{t('cta_login')}</Text>
         </Text>
       </Body>

@@ -2,8 +2,10 @@ import { Clock } from 'lucide-react-native';
 import { Text, View } from 'react-native';
 import { useApp } from '../../state/AppContext';
 import { reviewBanner } from '../../lib/requestDocuments';
+import { reviewBannerText } from '../../lib/documentText';
 import { C, FONT, StatusLayout, WRAP } from './DetailsParts';
 import { COLORS } from '../../theme/colors';
+import { TYPE } from '../../theme/typography';
 
 const TONE = {
   warning: { bg: '#FDF0DA', fg: '#8F4C08' },
@@ -20,11 +22,11 @@ export default function ReviewBanner({ request }) {
   if (banner.key === 'approved') return null;
   const tone = TONE[banner.tone] || TONE.info;
   return (
-    <StatusLayout bg={tone.bg} fg={tone.fg} Icon={Clock} title={banner.title}>
+    <StatusLayout bg={tone.bg} fg={tone.fg} Icon={Clock} title={reviewBannerText(banner, t)}>
       {banner.reason && (
         <View style={{ marginTop: 8 }}>
-          <Text style={{ fontFamily: FONT[600], fontSize: 12.5, lineHeight: 16, color: C.muted }}>{t('rb_need_from_you')}</Text>
-          <Text style={[{ marginTop: 2, fontFamily: FONT[500], fontSize: 13.5, lineHeight: 19, color: C.ink }, WRAP]}>{banner.reason}</Text>
+          <Text style={{ ...TYPE.label, color: C.muted }}>{t('rb_need_from_you')}</Text>
+          <Text style={[{ ...TYPE.bodySmall, marginTop: 2, fontFamily: FONT[500], color: C.ink }, WRAP]}>{banner.reason}</Text>
         </View>
       )}
     </StatusLayout>

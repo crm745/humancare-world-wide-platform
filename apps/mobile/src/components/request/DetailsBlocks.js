@@ -5,6 +5,7 @@ import { needsClamp } from '../../lib/requestDetailsView';
 import { AlignedText, C, Card, DashedLine, FONT, Field, Section, WRAP } from './DetailsParts';
 import { COLORS } from '../../theme/colors';
 import { PressBox } from '../PressBox';
+import { TYPE } from '../../theme/typography';
 
 // The blocks that draw a request's Patient, Trip, Medical and Documents cards. Request Details and the New Request review step both use
 // them, so the two pages look the same. Every value wraps (nothing is cut off) except a file name, which is one line with an ellipsis.
@@ -81,7 +82,7 @@ export function Trip({ trip, t }) {
 export function MedicalRow({ first, label, children }) {
   return (
     <View style={{ paddingVertical: 12, borderTopWidth: first ? 0 : 1, borderTopColor: C.divider }}>
-      {label ? <AlignedText style={{ fontFamily: FONT[600], fontSize: 12.5, lineHeight: 16, color: C.muted, marginBottom: 2 }}>{label}</AlignedText> : null}
+      {label ? <AlignedText style={{ ...TYPE.label, color: C.muted, marginBottom: 2 }}>{label}</AlignedText> : null}
       {children}
     </View>
   );
@@ -118,15 +119,15 @@ function medicalRows(medical, t, pair) {
   if (medical.urgency) {
     rows.push(['urgency', t('rd_urgent'), <Chip key="u" bg={medical.urgency.bg} fg={medical.urgency.fg} Icon={medical.urgency.alert ? CircleAlert : null}>{medical.urgency.label}</Chip>]);
   }
-  if (medical.criticalLevel) rows.push(['critical', t('req_critical_level'), <AlignedText key="cl" style={[{ fontFamily: FONT[700], fontSize: 15, lineHeight: 21, color: C.ink }, WRAP]}>{medical.criticalLevel}</AlignedText>]);
-  if (medical.oxygen) rows.push(['oxygen', t('req_oxygen_required'), <AlignedText key="ox" style={[{ fontFamily: FONT[700], fontSize: 15, lineHeight: 21, color: C.ink }, WRAP]}>{medical.oxygen}</AlignedText>]);
+  if (medical.criticalLevel) rows.push(['critical', t('req_critical_level'), <AlignedText key="cl" style={[{ ...TYPE.value, color: C.ink }, WRAP]}>{medical.criticalLevel}</AlignedText>]);
+  if (medical.oxygen) rows.push(['oxygen', t('req_oxygen_required'), <AlignedText key="ox" style={[{ ...TYPE.value, color: C.ink }, WRAP]}>{medical.oxygen}</AlignedText>]);
   if (medical.condition) rows.push(['condition', medical.conditionLabel, <Condition key="c" text={medical.condition} t={t} />]);
   // Teleconsultation: the allergies and the visit date, each as a labelled line after the condition.
   (medical.details || []).forEach((row) => {
-    rows.push([row.key, row.label, <AlignedText key={row.key} style={[{ fontFamily: FONT[700], fontSize: 15, lineHeight: 21, color: C.ink }, WRAP]}>{row.value}</AlignedText>]);
+    rows.push([row.key, row.label, <AlignedText key={row.key} style={[{ ...TYPE.value, color: C.ink }, WRAP]}>{row.value}</AlignedText>]);
   });
   if (medical.travel) {
-    rows.push(['travel', t('field_airline_mode'), <AlignedText key="t" style={[{ fontFamily: FONT[700], fontSize: 15, lineHeight: 21, color: C.ink }, WRAP]}>{medical.travel}</AlignedText>]);
+    rows.push(['travel', t('field_airline_mode'), <AlignedText key="t" style={[{ ...TYPE.value, color: C.ink }, WRAP]}>{medical.travel}</AlignedText>]);
   }
   if (pair && (medical.care.length || medical.mobility)) {
     rows.push(['pair', null, (
@@ -145,11 +146,11 @@ function medicalRows(medical, t, pair) {
     )]);
   }
   if (!pair && medical.mobility) {
-    rows.push(['mobility', t('req_mobility'), <AlignedText key="m" style={[{ fontFamily: FONT[700], fontSize: 15, lineHeight: 21, color: C.ink }, WRAP]}>{medical.mobility}</AlignedText>]);
+    rows.push(['mobility', t('req_mobility'), <AlignedText key="m" style={[{ ...TYPE.value, color: C.ink }, WRAP]}>{medical.mobility}</AlignedText>]);
   }
   if (medical.equipment) {
     rows.push(['equipment', t('req_on_board'), medical.equipment.none ? (
-      <Text key="n" style={{ fontFamily: FONT[700], fontSize: 15, lineHeight: 21, color: C.ink }}>{t('req_none')}</Text>
+      <Text key="n" style={{ ...TYPE.value, color: C.ink }}>{t('req_none')}</Text>
     ) : (
       <View key="e" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
         {medical.equipment.items.map((label) => <Chip key={label} bg={C.soft} fg={C.navy} Icon={Check} iconColor={COLORS.primary} padV={6} padH={12} size={13.5}>{label}</Chip>)}
@@ -186,9 +187,9 @@ export function DocumentRow({ doc, first, t, onOpen, offline = false }) {
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <AlignedText numberOfLines={1} ellipsizeMode="tail" style={{ fontFamily: FONT[600], fontSize: 14.5, lineHeight: 20, color: C.ink }}>{doc.name}</AlignedText>
-        {meta ? <AlignedText style={[{ fontFamily: FONT[400], fontSize: 12.5, lineHeight: 17, color: C.muted }, WRAP]}>{meta}</AlignedText> : null}
+        {meta ? <AlignedText style={[{ ...TYPE.meta, color: C.muted }, WRAP]}>{meta}</AlignedText> : null}
         {doc.statusLabel ? <AlignedText style={{ marginTop: 2, fontFamily: FONT[700], fontSize: 12.5, lineHeight: 17, color: doc.status === 'approved' ? '#0B6564' : ['rejected', 'unsafe', 'scan_failed'].includes(doc.status) ? '#C53030' : C.blueText }}>{doc.statusLabel}</AlignedText> : null}
-        {doc.reason ? <AlignedText style={[{ marginTop: 2, fontFamily: FONT[400], fontSize: 12.5, lineHeight: 18, color: '#C53030' }, WRAP]}>{doc.reason}</AlignedText> : null}
+        {doc.reason ? <AlignedText style={[{ ...TYPE.hint, marginTop: 2, color: '#C53030' }, WRAP]}>{doc.reason}</AlignedText> : null}
       </View>
       {doc.openable && !offline ? <ChevronRight size={20} color="#8A97AB" /> : null}
     </>

@@ -8,6 +8,7 @@ import { readFileHead, readFileSize } from '../../lib/fileSizeDevice';
 import { CHARTER_REPORT_MIME_TYPES, vetReportFile } from '../../lib/charterReportFiles';
 import { Text } from '../ui';
 import { COLORS } from '../../theme/colors';
+import { formatFileSizeText } from '../../lib/fileSizeText';
 
 // Label row for a field on the medical page: the name on the left, a hint or link on the right.
 export function FieldHeader({ title, hint, required, right }) {
@@ -84,16 +85,26 @@ export function ChoiceChips({ label, options, value, onChange, clearable, multip
   );
 }
 
+// How the switch itself is laid out: always left to right inside, and mirrored as a whole in a right-to-left language (Arabic), so "on" is at the start of the
+// reading direction there (the left). The app turns on right to left with a CSS `direction: 'rtl'` on its root view (app/_layout.js), not with I18nManager.
+// react-native-web places the thumb with logical properties (start / marginStart / insetInlineStart) that IT turns into left / margin-left by its own idea of
+// the direction (still left to right), while the browser lays the thumb out (alignSelf: flex-start) right to left: the two disagree and the thumb lands outside
+// the track. With the switch's own box left to right the two always agree, on the web and on phones; the mirror then gives the right-to-left look. Same size
+// in every language; nothing about the value, the callback or the row's touch area and accessibility changes.
+export const switchBoxStyle = (isRTL) => (isRTL ? { direction: 'ltr', transform: [{ scaleX: -1 }] } : { direction: 'ltr' });
+
 // A labelled on/off switch. The whole row is the control, so it is easy to hit.
 export function SwitchRow({ label, value, onChange, last }) {
+  const { isRTL } = useApp();
   return (
     <Pressable
       onPress={() => onChange(!value)} accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }}
       className={`min-h-[48px] flex-row items-center justify-between gap-3 py-1.5 ${last ? '' : 'border-b border-divider'}`}
     >
       <Text className="flex-1 text-[14.5px] text-navy">{label}</Text>
-      <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
-        <Switch value={value} trackColor={{ false: '#E1E7F0', true: COLORS.primary }} thumbColor="#FFFFFF" ios_backgroundColor="#E1E7F0" />
+      <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={switchBoxStyle(isRTL)}>
+        {/* `activeThumbColor` is for the browser only: react-native-web ignores `thumbColor` while a switch is on and would draw its own teal thumb. */}
+        <Switch value={value} trackColor={{ false: '#E1E7F0', true: COLORS.primary }} thumbColor="#FFFFFF" activeThumbColor="#FFFFFF" ios_backgroundColor="#E1E7F0" />
       </View>
     </Pressable>
   );
@@ -109,9 +120,10 @@ export const ALLOWED_MIME_TYPES = [
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ];
 
+// "42 KB", "1.4 MB" in the language the app shows (lib/fileSizeText.js); the numbers are unchanged.
 export function formatFileSize(bytes) {
   if (!bytes) return '';
-  return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return formatFileSizeText(bytes);
 }
 
 // The medical reports on the form: a tile for each file (with a remove button), an "Add file"
@@ -185,7 +197,7 @@ export function ReportTiles({ files, onChange, title, maxFiles = MAX_REPORT_FILE
             <FileText size={20} color={COLORS.primary} />
             <View>
               <Text className="font-inter-bold text-[11.5px] text-navy" numberOfLines={2}>{file.name}</Text>
-              <Text className="mt-0.5 text-[10.5px] text-muted">{formatFileSize(file.size)}</Text>
+              <Text className="mt-0.5 text-[12px] text-muted">{formatFileSize(file.size)}</Text>
             </View>
             <Pressable
               onPress={() => remove(file.uri)} accessibilityRole="button" accessibilityLabel={`${t('req_file_remove')} ${file.name}`}

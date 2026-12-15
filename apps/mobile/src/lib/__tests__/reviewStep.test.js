@@ -384,7 +384,7 @@ describe('the pieces', () => {
   test('the service card: 52 px icon tile, "Selected service", the name 17/800 wrapping, the Change pill', () => {
     expect(parts).toContain('width: 52, height: 52, borderRadius: 16');
     expect(parts).toContain('<ServiceIcon serviceKey={serviceKey}');
-    expect(parts).toContain('fontFamily: FONT[800], fontSize: 17');
+    expect(parts).toContain('...TYPE.sectionTitle, color: C.navy'); // the app-wide section heading: 17/22/800 (theme/typography.js)
     expect(parts).toContain('<Card big padding={16}>');
     expect(parts).not.toContain('numberOfLines');
   });

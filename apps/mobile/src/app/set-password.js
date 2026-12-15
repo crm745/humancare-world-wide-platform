@@ -14,6 +14,7 @@ import { Body, Screen } from '../components/layout';
 import { Button, Heading, Spacer, Text } from '../components/ui';
 import { PasswordField } from '../components/widgets';
 import { NeedsInternet } from '../components/network/NeedsInternet';
+import { TYPE } from '../theme/typography';
 
 // Last step of two flows, both reached only after an OTP check:
 //  - reason "setup": an account from before passwords existed must set one before
@@ -66,7 +67,7 @@ export default function SetPassword() {
     <Screen bg="bg-white">
       <Body contentClassName="p-[26px]">
         <Heading className="mt-10 text-center text-[27.5px]">{t(isSetup ? 'set_pwd_setup_title' : 'set_pwd_reset_title')}</Heading>
-        <Text className="mb-8 mt-3.5 text-center text-[15.5px] text-muted">{t(isSetup ? 'set_pwd_setup_sub' : 'set_pwd_reset_sub')}</Text>
+        <Text className="mb-8 mt-3.5 text-center text-muted" style={TYPE.lead}>{t(isSetup ? 'set_pwd_setup_sub' : 'set_pwd_reset_sub')}</Text>
         <View className="gap-5">
           <PasswordField
             required label={t(isSetup ? 'field_password' : 'reset_pwd_new_label')} placeholder={t('ph_create_password')} value={pwd1} onChangeText={setPwd1}
@@ -80,7 +81,7 @@ export default function SetPassword() {
         <Spacer />
         <Button large title={t(isSetup ? 'set_pwd_btn' : 'reset_pwd_btn')} disabled={!ready} loading={busy} needsNetwork onPress={submit} />
         <NeedsInternet />
-        <Text className="mt-7 text-center text-[15px] text-muted">
+        <Text className="mt-7 text-center text-muted" style={TYPE.body}>
           <Text className="font-inter-bold text-primary" onPress={() => navReplace('/login')}>{t('cta_back_to_login')}</Text>
         </Text>
       </Body>

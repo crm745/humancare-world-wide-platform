@@ -130,7 +130,7 @@ describe('it plays once, honours Reduce Motion, and is decoration for screen rea
 
 describe('the request card, Next Steps, the helpline card and the bottom bar', () => {
   test('a very long service name is written whole: no line limit, no ellipsis', () => {
-    const line = screen.split('\n').find((l) => l.includes('{service}</Text>'));
+    const line = screen.split('\n').find((l) => l.includes('{serviceDisplayName(service, t)}</Text>'));
     expect(line).toBeTruthy();
     expect(line).not.toMatch(/numberOfLines|ellipsizeMode|adjustsFontSizeToFit/);
     expect(screen).not.toMatch(/numberOfLines=\{1\}>\{service\}/);

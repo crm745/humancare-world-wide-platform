@@ -56,13 +56,44 @@ describe('which forms ask for the translated messages', () => {
   test.each(['MvtStep1', 'MarineStep1'])('%s does, on both city fields', (name) => {
     expect(read(`components/request/${name}.js`).match(/structured=\{false\} localized/g)).toHaveLength(2);
   });
-  test('Private Charter and Mortal Remains do not: their messages stay as they were', () => {
-    expect(read('app/request/step1.js')).not.toContain('localized');
-    expect(read('components/request/MortalStep1.js')).not.toContain('localized');
-    expect(field).toContain('localized = false');
+  test('Mortal Remains does too (localization phase 2), on both city fields', () => {
+    expect(read('components/request/MortalStep1.js').match(/structured=\{false\} localized/g)).toHaveLength(2);
+  });
+  test('Private Charter and the other services of app/request/step1.js do too, on both city fields; only the words change', () => {
+    const step1 = read('app/request/step1.js');
+    expect(step1.match(/structured=\{charter\} localized t=\{t\}/g)).toHaveLength(2);
+    // the location picker itself is as it was: the structured choice, the explicit "Use …", the country hold and the Continue match
+    expect(step1).toContain('countryIso={draft.countryIso} countryName={draft.country} restrictToCountry');
+    expect(step1).toContain('onSelect={(city) => updateDraft({ originCity: city, location: city.label })}');
+    expect(step1).toContain('onSelect={(city) => updateDraft({ destCity: city, dest: city.label })}');
+    expect(step1).toContain('const patch = await resolveCharterCities(apiGet, draft, toCityChoice);');
     expect(field).toContain("{localized ? t('city_searching') : 'Searching…'}");
-    expect(field).toContain('`No matching city${inCountry}. Check the spelling, or use what you typed.`');
+    expect(field).toContain('cityNoMatchText(t, { restricted: !!inCountry, country: countryDisplay(countryIso, countryName), structured })');
     expect(field).toContain('{localized ? cityErrorText(t, problem) : problem.message}');
+    // the English the search describes is unchanged (it is what a form without `localized` shows)
     expect(describeCityError(httpError(429)).message).toBe('Too many searches. Wait a moment, then try again.');
+  });
+});
+
+describe.each(LANGUAGES)('Private Charter "nothing found" in %s', (language) => {
+  const t = translate(language);
+  test('keeps its own advice (check the spelling, or use what you typed), with the country as shown on screen', () => {
+    expect(cityNoMatchText(t, { restricted: false, country: '', structured: true })).toBe(i18n[language].city_no_match_check);
+    expect(cityNoMatchText(t, { restricted: true, country: 'XY', structured: true })).toBe(i18n[language].city_no_match_in_check.replace('{{country}}', 'XY'));
+    expect(cityNoMatchText(t, { restricted: true, country: '', structured: true })).toBe(i18n[language].city_no_match_selected_check);
+    // the other forms keep "you can keep what you typed"
+    expect(cityNoMatchText(t, { restricted: false, country: '' })).toBe(i18n[language].city_no_match);
+  });
+  test('English reads exactly as before', () => {
+    expect(i18n.EN.city_no_match_check).toBe('No matching city. Check the spelling, or use what you typed.');
+    expect(i18n.EN.city_no_match_in_check).toBe('No matching city in {{country}}. Check the spelling, or use what you typed.');
+    expect(i18n.EN.city_no_match_selected_check).toBe('No matching city in the selected country. Check the spelling, or use what you typed.');
+  });
+});
+
+describe('the request form\'s service name is never cut off', () => {
+  test('no line limit on the service title (Private Charter in English needs three lines at 320 px)', () => {
+    const frame = read('components/request/RequestFrame.js');
+    expect(frame).toContain('<Text className="min-w-0 flex-1 font-inter-bold text-[14px] text-navy">{t(tile.title)}</Text>');
   });
 });

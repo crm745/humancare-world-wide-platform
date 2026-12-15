@@ -8,6 +8,7 @@ import { DEFAULT_FILTERS, applyFilters } from '../../lib/filters';
 import { goBack } from '../../lib/nav';
 import { MY_REQUESTS_FRESH_MS, MY_REQUESTS_KEY, fetchMyRequests, idsOfRequests } from '../../lib/myRequestsResource';
 import { cardView, isActiveRequest, statusCounts } from '../../lib/myRequestsView';
+import { emptyMessageOf, showRequestControls } from '../../lib/myRequestsControls';
 import { cardSpec, scaleFor } from '../../lib/myRequestsLayout';
 import { BottomNav, Screen, useScrollToTopOnTabTap } from '../../components/layout';
 import { useFabScrollPad } from '../../components/sos/hooks';
@@ -29,6 +30,16 @@ const TAB_BAR = 64;
 const CARD_GAP = 10; // between the cards of the list (the compact active card's 10)
 const STATUSES = ['all', 'active', 'submitted', 'progress', 'completed', 'cancelled'];
 const FILTER_SERVICES = Object.entries(SERVICE_LABELS).map(([value, labelKey]) => ({ value, labelKey }));
+
+// The centred two-line message of an empty list (the screen's existing empty-state look): a bold title and a lighter line under it.
+function EmptyMessage({ L, title, sub }) {
+  return (
+    <View style={{ alignItems: 'center', paddingHorizontal: 20, paddingVertical: 50 }}>
+      <Text style={{ marginBottom: 6, fontFamily: 'Inter_700Bold', fontSize: L.emptyTitle, color: '#5B6B84', textAlign: 'center' }}>{title}</Text>
+      <Text style={{ fontFamily: 'Inter_400Regular', fontSize: L.emptySub, color: '#97A4B8', textAlign: 'center' }}>{sub}</Text>
+    </View>
+  );
+}
 
 // `status` param comes from the Profile overview: all | active | completed.
 // "active" (submitted + in progress: isActiveRequest) has its own chip, which Home's "All Active Requests" opens selected.
@@ -63,6 +74,9 @@ export default function MyRequests() {
   });
   useRefreshOnFocus(reload); // brought up to date quietly when the tab comes back into front (lib/useTabRefresh.js)
   const requests = rows || [];
+  // The search bar, the filter button and the status chips: hidden only when the requests have loaded and there are none at all (the total,
+  // not what the filters leave); shown while they are still loading (lib/myRequestsControls.js).
+  const controls = showRequestControls({ rows, loading });
   const fit = useFitScroll(!!error && !rows); // the "Couldn't load" view does not scroll when it fits
   const gate = useSkeletonGate(loading);
 
@@ -77,6 +91,8 @@ export default function MyRequests() {
     return statusOk && searchOk;
   });
 
+  // The empty-list message, from the total loaded and what is left on screen (drawn only once the list has loaded: loading and errors are as before).
+  const empty = emptyMessageOf(requests.length, items.length);
   const counts = statusCounts(filtered);
   const chips = STATUSES.map((s) => ({ value: s, count: counts[s], label: t(s === 'all' ? 'chip_all' : s === 'active' ? 'lbl_active' : s === 'progress' ? 'mr_chip_progress' : 'status_' + s) }));
 
@@ -96,6 +112,7 @@ export default function MyRequests() {
         value={status}
         onChange={setStatus}
         isRTL={isRTL}
+        showControls={controls}
       />
       {/* The scroll area ends above the tab bar. The margin is on this wrapper, not the ScrollView: with a refresh control the web build applies a ScrollView's own margin twice. */}
       <View style={{ flex: 1, marginBottom: TAB_BAR + insets.bottom }}>
@@ -119,24 +136,16 @@ export default function MyRequests() {
             ? <ActiveRequestCard key={r.id} variant="compact" item={r} isNew={highlight.includes(r.rawId)} onOpen={() => router.push({ pathname: '/request-details', params: { id: r.rawId } })} onTrack={() => router.push({ pathname: '/request-tracking', params: { id: r.rawId } })} />
             : <RequestCard key={r.id} item={r} t={t} isRTL={isRTL} isNew={highlight.includes(r.rawId)} onPress={() => router.push({ pathname: '/request-details', params: { id: r.rawId } })} />
         ))}
-        {requests.length === 0 && (
-          <View style={{ alignItems: 'center', paddingHorizontal: 20, paddingVertical: 50 }}>
-            <Text style={{ marginBottom: 6, fontFamily: 'Inter_700Bold', fontSize: L.emptyTitle, color: '#5B6B84', textAlign: 'center' }}>{t('mr_empty_title')}</Text>
-            <Text style={{ fontFamily: 'Inter_400Regular', fontSize: L.emptySub, color: '#97A4B8', textAlign: 'center' }}>{t('mr_empty_sub')}</Text>
-          </View>
-        )}
-        {requests.length > 0 && items.length === 0 && (
-          <View style={{ alignItems: 'center', paddingHorizontal: 20, paddingVertical: 50 }}>
-            <Text style={{ fontFamily: 'Inter_400Regular', fontSize: L.noMatch, color: '#5B6B84', textAlign: 'center' }}>{t('mr_no_match')}</Text>
-          </View>
-        )}
+        {/* No requests at all (the total): "No requests yet", with the search, the filter button and the chips hidden. Requests exist but the
+            search, the filters or a chip leave none: "No requests match your filters", with the controls still there (lib/myRequestsControls.js). */}
+        {empty ? <EmptyMessage L={L} title={t(empty.titleKey)} sub={t(empty.subKey)} /> : null}
         {requests.length > 0 ? <CachedNote /> : null}
         </Reveal>
         )}
       </ScrollView>
       </View>
       <BottomNav />
-      <FilterSheet visible={sheet} onClose={() => setSheet(false)} title={t('filter_requests_title')} services={FILTER_SERVICES} value={filters} onApply={setFilters} />
+      <FilterSheet visible={sheet && controls} onClose={() => setSheet(false)} title={t('filter_requests_title')} services={FILTER_SERVICES} value={filters} onApply={setFilters} />
     </Screen>
   );
 }

@@ -9,6 +9,7 @@ import { Spinner } from '../Spinner';
 import { Sheet } from '../widgets';
 import { Button, Card, Field, InfoRow, Text } from '../ui';
 import { COLORS } from '../../theme/colors';
+import { TYPE } from '../../theme/typography';
 
 const TONE = {
   available: 'bg-warning-soft text-warning',
@@ -22,7 +23,7 @@ function StatusChip({ kind, t }) {
   const [bg, fg] = (TONE[kind] || TONE.unavailable).split(' ');
   return (
     <View className={`rounded-full px-2.5 py-1 ${bg}`}>
-      <Text className={`font-inter-black text-[11px] uppercase tracking-wide ${fg}`}>{t(`quotation_status_${kind}`)}</Text>
+      <Text className={` uppercase tracking-wide ${fg}`} style={TYPE.badge}>{t(`quotation_status_${kind}`)}</Text>
     </View>
   );
 }
@@ -87,32 +88,32 @@ export default function QuotationSection({ request, onChanged, className = 'mt-5
   } else if (q.status === 'error') {
     body = (
       <View>
-        <Text className="text-[13px] leading-[19px] text-faint">{t('quotation_load_failed')}</Text>
+        <Text className="text-faint" style={TYPE.bodySmall}>{t('quotation_load_failed')}</Text>
         <Button title={t('quotation_retry')} variant="outline" onPress={q.reload} className="mt-3" />
       </View>
     );
   } else if (kind === 'none') {
-    body = <Text className="text-[13px] leading-[19px] text-faint">{t('quotation_empty')}</Text>;
+    body = <Text className="text-faint" style={TYPE.bodySmall}>{t('quotation_empty')}</Text>;
   } else if (kind === 'rejected') {
     body = (
       <View>
         <View className="mb-3 flex-row items-center justify-between gap-2"><Text className="font-inter-bold text-[13.5px] text-navy">{fill(t('quotation_version'), { n: lastDecision.versionNumber })}</Text><StatusChip kind="rejected" t={t} /></View>
-        <Text className="text-[13px] leading-[19px] text-faint">{fill(t('quotation_rejected_msg'), { n: lastDecision.versionNumber })}</Text>
+        <Text className="text-faint" style={TYPE.bodySmall}>{fill(t('quotation_rejected_msg'), { n: lastDecision.versionNumber })}</Text>
       </View>
     );
   } else {
     body = (
       <View>
         <View className="mb-2.5 flex-row items-center justify-between gap-2">
-          <Text className="font-inter-bold text-[13.5px] text-navy">{fill(t('quotation_version'), { n: quotation.versionNumber })}</Text>
+          <Text className="text-navy" style={TYPE.itemTitle}>{fill(t('quotation_version'), { n: quotation.versionNumber })}</Text>
           <StatusChip kind={kind} t={t} />
         </View>
         <InfoRow last={!quotation.validUntil} label={t('quotation_amount')} value={amount} />
         {!!quotation.validUntil && <InfoRow last label={t('quotation_valid_until')} value={formatDisplayDate(quotation.validUntil)} />}
 
-        {kind === 'accepted' && <Text accessibilityLiveRegion="polite" className="mt-2.5 text-[12.5px] leading-[18px] text-success">{fill(t('quotation_accepted_msg'), { date: formatDisplayDate(quotation.decidedAt) })}</Text>}
-        {kind === 'expired' && <Text className="mt-2.5 text-[12.5px] leading-[18px] text-cancel">{t('quotation_expired_msg')}</Text>}
-        {kind === 'unavailable' && <Text className="mt-2.5 text-[12.5px] leading-[18px] text-faint">{t('quotation_unavailable_msg')}</Text>}
+        {kind === 'accepted' && <Text accessibilityLiveRegion="polite" className="mt-2.5 text-success" style={TYPE.hint}>{fill(t('quotation_accepted_msg'), { date: formatDisplayDate(quotation.decidedAt) })}</Text>}
+        {kind === 'expired' && <Text className="mt-2.5 text-cancel" style={TYPE.hint}>{t('quotation_expired_msg')}</Text>}
+        {kind === 'unavailable' && <Text className="mt-2.5 text-faint" style={TYPE.hint}>{t('quotation_unavailable_msg')}</Text>}
 
         {quotation.fileAvailable && (
           <Button title={q.fileBusy ? t('quotation_downloading') : t('quotation_view_pdf')} variant="outline" loading={q.fileBusy} disabled={q.fileBusy} onPress={openPdf} className="mt-3.5" />
@@ -130,15 +131,15 @@ export default function QuotationSection({ request, onChanged, className = 'mt-5
   return (
     <>
       <Card className={`p-[18px] ${className}`}>
-        <Text className="mb-3.5 font-inter-black text-[14.5px] text-navy">{t('quotation_title')}</Text>
+        <Text className="mb-3.5 text-navy" style={TYPE.groupTitle}>{t('quotation_title')}</Text>
         {body}
       </Card>
 
       {quotation && kind === 'available' && (
         <>
           <Sheet visible={sheet === 'accept'} onClose={closeSheet} title={t('quotation_accept_title')}>
-            <Text className="mb-4 text-[13.5px] leading-[20px] text-ink">{fill(t('quotation_accept_body'), { n: quotation.versionNumber, amount })}</Text>
-            {!!problem && <Text accessibilityLiveRegion="polite" className="mb-3 text-[12.5px] text-danger">{t(problem)}</Text>}
+            <Text className="mb-4 text-ink" style={TYPE.bodySmall}>{fill(t('quotation_accept_body'), { n: quotation.versionNumber, amount })}</Text>
+            {!!problem && <Text accessibilityLiveRegion="polite" className="mb-3 text-danger" style={TYPE.hint}>{t(problem)}</Text>}
             <Button title={t('quotation_accept_confirm')} loading={q.busy} disabled={q.busy} onPress={accept} />
             <Button title={t('quotation_cancel')} variant="ghost" disabled={q.busy} onPress={closeSheet} className="mt-2.5" />
           </Sheet>
@@ -160,9 +161,9 @@ export default function QuotationSection({ request, onChanged, className = 'mt-5
           </Sheet>
 
           <Sheet visible={sheet === 'rejectConfirm'} onClose={closeSheet} title={t('quotation_reject_confirm_title')}>
-            <Text className="mb-2.5 text-[13.5px] leading-[20px] text-ink">{fill(t('quotation_reject_confirm_body'), { n: quotation.versionNumber, amount })}</Text>
-            <Text className="mb-4 rounded-xl bg-input p-3 text-[13px] leading-[19px] text-ink">{reasonCheck.ok ? reasonCheck.value : ''}</Text>
-            {!!problem && <Text accessibilityLiveRegion="polite" className="mb-3 text-[12.5px] text-danger">{t(problem)}</Text>}
+            <Text className="mb-2.5 text-ink" style={TYPE.bodySmall}>{fill(t('quotation_reject_confirm_body'), { n: quotation.versionNumber, amount })}</Text>
+            <Text className="mb-4 rounded-xl bg-input p-3 text-ink" style={TYPE.bodySmall}>{reasonCheck.ok ? reasonCheck.value : ''}</Text>
+            {!!problem && <Text accessibilityLiveRegion="polite" className="mb-3 text-danger" style={TYPE.hint}>{t(problem)}</Text>}
             <Button title={t('quotation_reject_confirm')} variant="danger" loading={q.busy} disabled={q.busy} onPress={reject} />
             <Button title={t('quotation_back')} variant="ghost" disabled={q.busy} onPress={() => openSheet('reject')} className="mt-2.5" />
           </Sheet>

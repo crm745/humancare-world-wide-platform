@@ -1,14 +1,15 @@
 import { useState } from 'react';
-import { Platform, TextInput, View } from 'react-native';
+import { TextInput, View } from 'react-native';
 import { useFormInput } from '../../components/keyboard';
 import { router } from 'expo-router';
 import { Accessibility, Activity, BedDouble, PersonStanding } from 'lucide-react-native';
 import { needsCareLevel, useApp } from '../../state/AppContext';
-import { AIRLINE_MODES, EQUIPMENT_OPTIONS, MOBILITY_OPTIONS, URGENCY_OPTIONS, isMortal } from '../../data/mock';
-import { CRITICAL_LEVELS, orderedCriticalLevels, firstAnchorOnStep, isOrganTransfer, isOxygenFlow, isPrivateCharter, mobilityList, needsDocument, singleChoice } from '../../lib/privateCharter';
+import { EQUIPMENT_OPTIONS, MOBILITY_OPTIONS, URGENCY_OPTIONS, isMortal } from '../../data/mock';
+import { CRITICAL_LEVELS, asksClinicalNeeds, orderedCriticalLevels, firstAnchorOnStep, isOrganTransfer, isOxygenFlow, isPrivateCharter, mobilityList, needsDocument, singleChoice } from '../../lib/privateCharter';
 import { OXYGEN_LPM_MAX, asksPatientMobility, careLevelOptionsFor, equipmentOptionsFor, isGroundService, needsOxygenRate, needsTravelType, oxygenLpmProblem, presentIssueMissing } from '../../lib/requestForm';
 import { Anchor, RequestFrame } from '../../components/request/RequestFrame';
 import { ChoiceChips, FieldError, FieldHeader, ReportTiles, SwitchRow } from '../../components/request/fields';
+import { TravelTypeCards } from '../../components/request/TravelTypeCards';
 import { CARE_LEVELS, Field } from '../../components/ui';
 import { TeleStep2 } from '../../components/request/TeleStep2';
 import { isTeleService } from '../../lib/teleConsultation';
@@ -21,18 +22,18 @@ import { isMvtService } from '../../lib/medicalValueTravel';
 import { MarineStep2 } from '../../components/request/MarineStep2';
 import { isMarineService } from '../../lib/marineMedicalSafety';
 import { CorporateStep2 } from '../../components/request/CorporateStep2';
+import { TextAreaCard, useTextAreaInput } from '../../components/request/MultilineInput';
 import { isCorporateService } from '../../lib/corporateMedical';
 
 // The description is multiline: Return adds a line, and the cursor line stays above the keyboard while it grows. It is its own component
 // because it has to sit below the form (the hook reads the form it is in).
-// `onFocusChange` (Private Charter's Medical History) reports focus so the box around it can show the primary-colour focus border.
-function DescriptionInput({ onFocusChange, style, ...props }) {
-  const form = useFormInput({ multiline: true, onFocus: onFocusChange ? () => onFocusChange(true) : undefined });
-  return <TextInput {...form} {...(onFocusChange ? { onBlur: () => onFocusChange(false) } : null)} style={[style, onFocusChange ? BARE_INPUT : null]} {...props} />;
+// It sits in a TextAreaCard: the card is the field, and the input has no border, browser outline or Android underline of its own (an inner
+// box inside the card); the card's border shows the focus.
+function DescriptionInput(props) {
+  const form = useFormInput({ multiline: true });
+  const chrome = useTextAreaInput({ onFocus: form.onFocus });
+  return <TextInput {...form} {...props} {...chrome} />;
 }
-// Web (incl. mobile Safari): the browser draws its own black focus outline and an inset shadow on a textarea. The box around the input (rounded, 1.5px border) carries the focus
-// indication instead (border-primary), so keyboard users still see where they are. Native has no such outline, so nothing is added there.
-const BARE_INPUT = Platform.select({ web: { outlineStyle: 'none', outlineWidth: 0, boxShadow: 'none', WebkitAppearance: 'none', appearance: 'none', backgroundColor: 'transparent' }, default: null });
 
 const MOBILITY_ICONS = { bedridden: BedDouble, wheelchair: Accessibility, walking: PersonStanding };
 
@@ -48,8 +49,6 @@ function GenericStep2() {
   // Private Charter needs at least one care level and lets several be chosen (Not Applicable only on its own); the other transport
   // services keep the single choice and leave it optional.
   const charter = isPrivateCharter(draft.service);
-  // Organ Transfer: Critical Level and Oxygen stay on the page, disabled and not required (the request carries neither). Medical History and the reports stay as they are.
-  const organ = charter && isOrganTransfer(draft);
   const mobility = mobilityList(draft.mobility);
   const mortal = isMortal(draft.service);
   // Commercial Air only: Oxygen "Yes" asks for its flow rate (LPM), mandatory while it is Yes.
@@ -62,16 +61,18 @@ function GenericStep2() {
   // What is left as switches under "Required on board" (the Ventilator): Oxygen is its own Yes / No question.
   const onBoard = equipment.filter(([field]) => field !== 'equipOxygen');
   const [attempted, setAttempted] = useState(false);
-  const [descFocused, setDescFocused] = useState(false);
   // Ground Ambulance: the description is its mandatory "Present medical issue" (every other service keeps "Condition & diagnosis", optional).
   const ground = isGroundService(draft.service);
-  const conditionTitle = t(mortal ? 'req_details' : charter ? 'req_medical_history' : ground ? 'field_present_issue' : 'req_condition');
+  // Private Charter Organ Transfer: "Organ / Transplant Details" and "Supporting Documents" (the same fields), and no Critical Level or Oxygen.
+  const organ = isOrganTransfer(draft);
+  const clinical = asksClinicalNeeds(draft);
+  const conditionTitle = t(mortal ? 'req_details' : organ ? 'req_organ_details' : charter ? 'req_medical_history' : ground ? 'field_present_issue' : 'req_condition');
 
   // Private Charter (revised form): Medical History, Critical Level, Oxygen Required (+ flow rate with Yes) and the report.
   // The other services keep their own questions (Travel type for Commercial Air, care level, mobility, on-board equipment, urgency).
   const problems = charter ? [
-    ['critical', !organ && !orderedCriticalLevels(draft.criticalLevel).length],
-    ['oxygen', !organ && (typeof draft.oxygenRequired !== 'boolean' || (draft.oxygenRequired && !isOxygenFlow(draft.oxygenFlowLpm)))],
+    ['critical', clinical && !orderedCriticalLevels(draft.criticalLevel).length],
+    ['oxygen', clinical && (typeof draft.oxygenRequired !== 'boolean' || (draft.oxygenRequired && !isOxygenFlow(draft.oxygenFlowLpm)))],
   ] : [
     ['desc', presentIssueMissing(draft)],
     ['travel', askTravel && !draft.airlineMode],
@@ -90,19 +91,19 @@ function GenericStep2() {
     >
       <Anchor id="desc">
         <FieldHeader title={conditionTitle} required={ground} />
-        <View className={`min-h-[88px] flex-row gap-2.5 rounded-2xl border-[1.5px] bg-white p-3.5 ${charter && descFocused ? 'border-primary' : 'border-field'}`}>
+        <TextAreaCard>
           <View className="pt-0.5"><Activity size={18} color="#97A4B8" strokeWidth={2} /></View>
           <DescriptionInput
-            multiline textAlignVertical="top" onFocusChange={charter ? setDescFocused : undefined} value={draft.desc} onChangeText={(desc) => updateDraft({ desc })}
+            multiline textAlignVertical="top" value={draft.desc} onChangeText={(desc) => updateDraft({ desc })}
             accessibilityLabel={conditionTitle}
-            placeholder={t(mortal ? 'req_details_placeholder' : charter ? 'req_medical_history_charter_placeholder' : 'req_condition_placeholder')} placeholderTextColor="#97A4B8"
+            placeholder={t(mortal ? 'req_details_placeholder' : organ ? 'req_organ_details_placeholder' : charter ? 'req_medical_history_charter_placeholder' : 'req_condition_placeholder')} placeholderTextColor="#97A4B8"
             className="min-h-[64px] flex-1 p-0 font-inter text-[14px] leading-[21px] text-ink"
           />
-        </View>
+        </TextAreaCard>
         <FieldError>{ground && attempted && presentIssueMissing(draft) ? t('req_required') : serverError('description')}</FieldError>
       </Anchor>
 
-      {charter && (
+      {clinical && (
         <Anchor id="critical">
           <FieldHeader title={t('req_critical_level')} required={!organ} />
           {/* Several may be chosen; tapping a chosen one again deselects it. At least one is required (not for Organ Transfer: disabled). */}
@@ -115,7 +116,7 @@ function GenericStep2() {
         </Anchor>
       )}
 
-      {charter && (
+      {clinical && (
         <Anchor id="oxygen">
           {/* Private Charter's own heading (req_oxygen_require_charter); the shared req_oxygen_required stays for the other services. */}
           <FieldHeader title={t('req_oxygen_require_charter')} required={!organ} />
@@ -139,10 +140,8 @@ function GenericStep2() {
       {askTravel && (
         <Anchor id="travel">
           <FieldHeader title={t('field_airline_mode')} required />
-          <ChoiceChips
-            columns={2} label={t('field_airline_mode')} value={draft.airlineMode} onChange={(airlineMode) => updateDraft({ airlineMode })}
-            options={AIRLINE_MODES.map((key) => ({ value: key, label: t(`rd_travel_${key}`) }))}
-          />
+          {/* One card per way of flying (Stretcher, Wheelchair): the same value as the pills were, one chosen at a time. */}
+          <TravelTypeCards label={t('field_airline_mode')} value={draft.airlineMode} onChange={(airlineMode) => updateDraft({ airlineMode })} />
           <FieldError>{attempted && !draft.airlineMode ? t('req_required') : null}</FieldError>
         </Anchor>
       )}
@@ -207,7 +206,7 @@ function GenericStep2() {
       )}
 
       <Anchor id="files">
-        <ReportTiles title={t(mortal ? 'req_documents' : 'req_reports')} files={draft.files} onChange={(files) => updateDraft({ files })} charterFormats={charter} />
+        <ReportTiles title={t(mortal ? 'req_documents' : organ ? 'req_supporting_documents' : 'req_reports')} files={draft.files} onChange={(files) => updateDraft({ files })} charterFormats={charter} />
       </Anchor>
 
       {!charter && (

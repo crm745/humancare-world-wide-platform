@@ -13,7 +13,7 @@ const shows = (pathname, extra = {}) => S.sosFabVisible({ pathname, ...ctx, ...e
 const TAB_SCREENS = ['/all-services', '/active-tracking', '/my-requests', '/profile']; // (All Services is no longer a tab, but it is still a signed-in screen)
 const OTHER_SIGNED_IN = [
   '/my-documents', '/notifications', '/personal-details', '/edit-profile', '/change-contact', '/change-contact-otp', '/about', '/delete-account', '/delete-account-otp',
-  '/request-details', '/request-tracking', '/tracking', '/select-service', '/service/air', '/service/marine', '/air-ambulance',
+  '/request-details', '/request-feedback', '/request-tracking', '/tracking', '/select-service', '/service/air', '/service/marine', '/air-ambulance',
   '/terms', '/privacy',
 ];
 const HELP_SUPPORT = ['/help-support']; // its own "Call Alarm Desk" card: no floating button on this screen only
@@ -23,12 +23,13 @@ const AUTH_ONBOARDING = [
   '/forgot-password', '/forgot-password-otp', '/reset-password', '/set-password',
   '/cant-connect', // the offline startup screen: its own emergency button, no floating one
 ];
-const PREVIEW = ['/document-preview', '/payment-return']; // a full-screen preview (no button over the document) and the transient "returning from payment" spinner
+const PREVIEW = ['/document-preview']; // a full-screen preview: no button over the document
+const PAYMENT_RETURN = ['/payment-return']; // a spinner that only redirects after the payment page: no button over it
 const CORPORATE = ['/corporate-dashboard', '/corporate-new-case', '/corporate-login', '/corporate-otp'];
 
 describe('where the floating SOS button shows', () => {
   test.each([...TAB_SCREENS, ...OTHER_SIGNED_IN])('%s: shown', (route) => expect(shows(route)).toBe(true));
-  test.each(['/home', ...REQUEST_FLOW, ...AUTH_ONBOARDING, ...CORPORATE, ...PREVIEW, ...HELP_SUPPORT])('%s: hidden', (route) => expect(shows(route)).toBe(false));
+  test.each(['/home', ...REQUEST_FLOW, ...AUTH_ONBOARDING, ...CORPORATE, ...PREVIEW, ...HELP_SUPPORT, ...PAYMENT_RETURN])('%s: hidden', (route) => expect(shows(route)).toBe(false));
 
   test('every route of the app is covered by one of the groups', () => {
     const files = [];
@@ -39,7 +40,7 @@ describe('where the floating SOS button shows', () => {
         else if (name.endsWith('.js') && name !== '_layout.js') files.push(name === 'index.js' ? (base || '/') : `${base}/${name.replace(/\.js$/, '')}`);
       }
     })(path.join(__dirname, '../../app'), '');
-    const known = new Set(['/home', ...TAB_SCREENS, ...OTHER_SIGNED_IN, ...REQUEST_FLOW, ...AUTH_ONBOARDING, ...CORPORATE, ...PREVIEW, ...HELP_SUPPORT]);
+    const known = new Set(['/home', ...TAB_SCREENS, ...OTHER_SIGNED_IN, ...REQUEST_FLOW, ...AUTH_ONBOARDING, ...CORPORATE, ...PREVIEW, ...HELP_SUPPORT, ...PAYMENT_RETURN]);
     const dynamic = (route) => route.replace(/\/\[[^\]]+\]$/, '/air');
     const missing = files.map(dynamic).filter((route) => !known.has(route));
     expect(missing).toEqual([]);
@@ -209,7 +210,7 @@ describe('the same flow as the Home banner', () => {
   test('the dialog dials through the one link opener (a message if the phone cannot), with no number of its own', () => {
     expect(modal).toContain('act(emergencyUrl(line.tel), line)');
     expect(modal).toContain("import { SOS_HELPLINES } from '../../data/mock';");
-    expect(modal).not.toMatch(/\+91|\+971|9699999065|585787878/);
+    expect(modal).not.toMatch(/\+91|\+971|\+968|9699999065|585787878|92402959/);
     expect(S.emergencyUrl('+919699999065')).toBe('tel:+919699999065');
   });
   test('Services has no red banner of its own any more; Home keeps it', () => {
@@ -268,7 +269,7 @@ describe('the words', () => {
   });
   test('the dialog has no hard-coded English except the WhatsApp name', () => {
     const modal = read('../../components/sos/SosModal.js');
-    for (const text of ['Emergency Help', 'Our team is available', '"Cancel"', "'Cancel'", 'label="Call"', "'India'", "'UAE'"]) expect(modal).not.toContain(text);
+    for (const text of ['Emergency Help', 'Our team is available', '"Cancel"', "'Cancel'", 'label="Call"', "'India'", "'UAE'", "'Oman'"]) expect(modal).not.toContain(text);
     expect(modal).toContain("const WHATSAPP = 'WhatsApp';");
   });
 });

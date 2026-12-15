@@ -19,7 +19,6 @@ const { buildTelePayload } = require('../teleConsultation');
 const { buildHomePayload } = require('../homeHealthcare');
 const { buildMortalPayload } = require('../mortalRemains');
 const { buildCorporatePayload } = require('../corporateMedical');
-const { buildPrivateCharterPayload } = require('../privateCharter');
 
 const SRC = path.join(__dirname, '..', '..');
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8').replace(/\r\n/g, '\n');
@@ -121,8 +120,8 @@ describe('placement, labels and placeholders', () => {
     for (const file of ['components/request/MortalStep1.js', 'components/request/MortalStep2.js', 'components/request/TeleStep1.js', 'components/request/HomeStep1.js', 'components/request/CorporateStep1.js', 'components/request/CorporateStep2.js', 'lib/mortalRemains.js', 'lib/corporateMedical.js', 'lib/teleConsultation.js', 'lib/homeHealthcare.js']) {
       expect({ file, has: /DestinationCountry|destinationCountry|destCountry|field_origin_country|field_destination_location|placeholderKey|ph_city\b/.test(read(file)) }).toEqual({ file, has: false });
     }
-    // Mortal Remains' two place inputs keep the shared "City, Country" placeholder and their labels
-    expect(read('components/request/MortalStep1.js')).toContain("label={t('field_destination')}");
+    // Mortal Remains' two place inputs keep the shared "City, Country" placeholder and their own labels
+    expect(read('components/request/MortalStep1.js')).toContain("label={t('field_mortal_destination')}");
   });
   test('the pieces of the labels are all in place', () => {
     expect(read('components/request/DestinationCountryField.js')).toContain('<Anchor id="destCountry">');

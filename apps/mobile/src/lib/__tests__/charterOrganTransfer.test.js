@@ -90,11 +90,11 @@ describe('Step 2 wiring', () => {
     expect(step1).toContain('updateDraft(travelTypePatch(draft, travelType))');
   });
   it('Organ Transfer disables both fields, drops their validation and keeps them on the page', () => {
-    expect(step2).toContain('const organ = charter && isOrganTransfer(draft);');
+    expect(step2).toContain('const organ = isOrganTransfer(draft);');
     expect(step2).toContain("label={t('req_critical_level')} disabled={organ}");
     expect(step2).toContain("label={t('req_oxygen_require_charter')} disabled={organ}");
-    expect(step2).toContain("['critical', !organ && !orderedCriticalLevels(draft.criticalLevel).length]");
-    expect(step2).toMatch(/\['oxygen', !organ && \(/);
+    expect(step2).toContain("['critical', clinical && !orderedCriticalLevels(draft.criticalLevel).length]");
+    expect(step2).toMatch(/\['oxygen', clinical && \(/);
     expect(step2).toContain('{!organ && draft.oxygenRequired === true && (');
   });
   it('Medical History and the reports are not disabled', () => {
@@ -136,21 +136,15 @@ describe('Oxygen Require heading in all six languages', () => {
 
 describe('Medical History focus style', () => {
   const step2 = read('app', 'request', 'step2.js');
-  it('removes the browser outline and Safari inset shadow on web only, for the Private Charter field only', () => {
-    expect(step2).toContain("outlineStyle: 'none'");
-    expect(step2).toContain("WebkitAppearance: 'none'");
-    expect(step2).toContain("boxShadow: 'none'");
-    expect(step2).toContain("Platform.select({ web:");
-    expect(step2).toContain('onFocusChange={charter ? setDescFocused : undefined}');
-    expect(step2).toContain('onFocusChange ? BARE_INPUT : null');
-  });
-  it('keeps a visible focus indicator: the rounded box takes the primary border while focused', () => {
-    expect(step2).toContain("charter && descFocused ? 'border-primary' : 'border-field'");
-    expect(step2).toContain('rounded-2xl border-[1.5px]');
+  const multiline = read('components', 'request', 'MultilineInput.js');
+  it('uses TextAreaCard and useTextAreaInput so the card border shows focus without browser outline', () => {
+    expect(step2).toContain('<TextAreaCard>');
+    expect(step2).toContain('useTextAreaInput({ onFocus: form.onFocus })');
+    expect(multiline).toContain('export function TextAreaCard');
   });
   it('still goes through the form focus handling, so typing and the keyboard behave as before', () => {
-    expect(step2).toContain('useFormInput({ multiline: true, onFocus:');
-    expect(step2).toContain("{...form}");
+    expect(step2).toContain('useFormInput({ multiline: true })');
+    expect(step2).toContain('{...form}');
   });
   it('no global focus rule was added', () => {
     expect(read('..', 'global.css')).not.toMatch(/outline|:focus/);

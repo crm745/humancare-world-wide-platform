@@ -70,8 +70,7 @@ export const INITIAL_DRAFT = {
   homeOxygen: '', // 'yes' | 'no' | '' (not answered)
   relation: '', // the requester's relation to the deceased
   patientRelationship: '', // Relationship to Patient (Ground, Tele, Home, MVT, Marine only): one of lib/patientRelationship.js PATIENT_RELATIONSHIPS, or ''
-  destCountry: '', // Destination Country (Ground, MVT, Marine only): the country's name,
-  destCountryIso: '', // and its ISO code (lib/destinationCountry.js)
+  destCountry: '', // Destination Country (Ground, MVT, Marine only): the country's name (its ISO code `destCountryIso` is declared above)
   deathPlace: '',
   deathDate: '', // YYYY-MM-DD
   desc: '', // "Condition & diagnosis" ("Details" for Mortal Remains); saved as the request's description
@@ -178,6 +177,11 @@ export function AppProvider({ children }) {
     setToastMsg(msg);
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToastMsg(null), toastDuration(msg)); // long enough to read: 2.2 s for a short message, up to 7 s for a long one
+  }, []);
+  // Takes a message away early, but only if it is still the one on screen: a newer message is never removed (e.g. the web Google
+  // "sign-in window was blocked" warning once the popup has opened, lib/useSocialAuth.js).
+  const clearToast = useCallback((msg) => {
+    setToastMsg((shown) => (shown === msg ? null : shown));
   }, []);
 
   const updateDraft = useCallback((patch) => {
@@ -339,9 +343,10 @@ export function AppProvider({ children }) {
       serverErrors,
       setServerErrors,
       toast,
+      clearToast,
       toastMsg,
     }),
-    [lang, setLang, t, session, authStatus, savedSession, retryAuth, refreshProfile, profile, draft, updateDraft, serverErrors, toast, toastMsg, savedDraft, refreshSavedDraft, resumeDraft, discardDraft, clearDraftEverywhere]
+    [lang, setLang, t, session, authStatus, savedSession, retryAuth, refreshProfile, profile, draft, updateDraft, serverErrors, toast, clearToast, toastMsg, savedDraft, refreshSavedDraft, resumeDraft, discardDraft, clearDraftEverywhere]
   );
 
   // Nothing is drawn until the language is known (a moment at most); sign-in restoration above keeps running.

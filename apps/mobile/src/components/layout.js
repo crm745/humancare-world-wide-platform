@@ -12,6 +12,7 @@ import { KeyboardScroll, useKeyboardOpen } from './keyboard';
 import { COLORS } from '../theme/colors';
 import { ConnectionBanner } from './network/ConnectionBanner';
 import { useFitScroll } from '../lib/useFitScroll';
+import { TYPE } from '../theme/typography';
 
 // Full-height screen with safe-area padding. `bg` is a Tailwind background class.
 export function Screen({ children, bg = 'bg-canvas', padded, className = '', style }) {
@@ -67,18 +68,20 @@ export const Body = forwardRef(function Body({ children, className = '', content
   );
 });
 
-export function IconButton({ children, onPress, className = '' }) {
+// A small round icon button. It is drawn smaller than a finger, so hitSlop widens the touch area to at least 44 px without changing its look;
+// `label` is what a screen reader says for it (the icon alone says nothing).
+export function IconButton({ children, onPress, className = '', label }) {
   return (
-    <Pressable onPress={onPress} className={cx('h-[34px] w-[34px] items-center justify-center rounded-full bg-soft active:opacity-70', className)}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={8} className={cx('h-[34px] w-[34px] items-center justify-center rounded-full bg-soft active:opacity-70', className)}>
       {children}
     </Pressable>
   );
 }
 
 export function BackButton({ onPress = goBack, className = '' }) {
-  const { isRTL } = useApp();
+  const { t, isRTL } = useApp();
   return (
-    <Pressable onPress={onPress} className={cx('h-9 w-9 items-center justify-center rounded-[10px] bg-soft active:opacity-70', className)}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={t('home_back')} hitSlop={4} className={cx('h-9 w-9 items-center justify-center rounded-[10px] bg-soft active:opacity-70', className)}>
       <View style={isRTL ? { transform: [{ scaleX: -1 }] } : null}>
         <ChevronLeft size={22} color="#17233D" strokeWidth={2} />
       </View>
@@ -107,7 +110,7 @@ export function TopBar({ title, onBack, right, left, banner = true }) {
           </View>
         </Pressable>
       )}
-      {title ? <Text className="font-inter-black" accessibilityRole="header" style={{ flex: 1, fontSize: 16, color: '#0D2340' }}>{title}</Text> : <View style={{ flex: 1 }} />}
+      {title ? <Text accessibilityRole="header" style={{ flex: 1, ...TYPE.headerTitle, color: '#0D2340' }}>{title}</Text> : <View style={{ flex: 1 }} />}
       {right}
     </View>
     {banner ? <ConnectionBanner /> : null}
@@ -150,7 +153,7 @@ function Tab({ on, label, Icon, reduceMotion, onPress }) {
           <Icon size={22} color={on ? COLORS.primary : '#6B7A90'} strokeWidth={2} />
         </View>
       </View>
-      <Text numberOfLines={1} maxFontSizeMultiplier={1.2} className={on ? 'font-inter-black' : 'font-inter-semibold'} style={{ marginTop: 4, fontSize: 12, color: on ? '#0D2340' : '#6B7A90' }}>{label}</Text>
+      <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ marginTop: 4, ...(on ? TYPE.navLabelActive : TYPE.navLabel), color: on ? '#0D2340' : '#6B7A90' }}>{label}</Text>
     </Pressable>
   );
 }

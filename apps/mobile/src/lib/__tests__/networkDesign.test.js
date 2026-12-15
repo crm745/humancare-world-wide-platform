@@ -164,7 +164,7 @@ describe('a screen that could not load', () => {
     expect(view).toMatch(/width: 84, height: 84, borderRadius: 42/);
     expect(view).toMatch(/size=\{38\}/);
     expect(view).toMatch(/width: 30, height: 30, borderRadius: 15/);
-    expect(view).toMatch(/fontSize: 22, lineHeight: 28/);
+    expect(view).toMatch(/\.\.\.TYPE\.title/); // 22/28/800, the app-wide page title (theme/typography.js)
     expect(view).toMatch(/maxWidth: 300/);
     expect(view).toMatch(/<RefreshCw size=\{19\}/);
     expect(view).not.toMatch(/variant="outline"/); // a filled button now
@@ -358,10 +358,13 @@ describe('translations', () => {
       for (const lang of LANGS) expect(typeof I18N[lang][key]).toBe('string');
     }
   });
-  // docs/ is kept on the author's machine only (git-ignored): where the table is absent the check is reported as skipped, never as passed.
-  const TABLE = path.join(SRC, '..', '..', '..', 'docs', 'network-design-refs', 'translations.md');
-  (fs.existsSync(TABLE) ? test : test.skip)('the translation table for a native-speaker check exists and lists every new or changed string', () => {
-    const table = fs.readFileSync(TABLE, 'utf8');
+  test('the translation table for a native-speaker check exists and lists every new or changed string', () => {
+    const file = path.join(SRC, '..', '..', '..', 'docs', 'network-design-refs', 'translations.md');
+    // Fails (never skips) when the document is missing, and says which file it needs.
+    if (!fs.existsSync(file)) {
+      throw new Error(`Missing translation table for the native-speaker check: ${path.relative(path.join(SRC, '..', '..', '..'), file)} (expected at ${file}). It must list every key in NEW_KEYS and cc_body_offline, cc_body_server, cc_body_generic.`);
+    }
+    const table = fs.readFileSync(file, 'utf8');
     for (const key of NEW_KEYS) expect(table).toContain(`\`${key}\``);
     for (const key of ['cc_body_offline', 'cc_body_server', 'cc_body_generic']) expect(table).toContain(`\`${key}\``);
   });

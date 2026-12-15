@@ -4,19 +4,20 @@ import { router } from 'expo-router';
 import { ChevronDown, MapPin } from 'lucide-react-native';
 import { genderLabels } from '../../lib/genderLabels';
 import { useApp } from '../../state/AppContext';
-import { displayNameOf, countryDisplay } from '../../lib/countryNames';
+import { countryDisplay } from '../../lib/countryNames';
 import { pickRequestCountry, pickRequestPhoneCountry } from '../../lib/requestForm';
 import { isValidMobileNumber, isValidName } from '../../lib/validators';
 import {
   ADDRESS_MAX, asksScope, TELE_SCOPES, TELE_SCOPE_LABEL_KEYS, TELE_TYPES, TELE_TYPE_LABEL_KEYS, codePointLength, isValidTeleAge, teleStep1Problems,
 } from '../../lib/teleConsultation';
-import { CountryPicker } from '../NationalityPhone';
+import { CountryPicker, PhoneCodeButton } from '../NationalityPhone';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { PatientRelationshipField } from './PatientRelationshipField';
 import { ChoiceChips, FieldError, FieldHeader } from './fields';
-import { MultilineInput } from './MultilineInput';
+import { MultilineInput, TextAreaCard } from './MultilineInput';
 import { Field, FieldLabel, Input, Text } from '../ui';
 import { Select } from '../widgets';
+import { TYPE } from '../../theme/typography';
 
 // Step 1 of 3 for Teleconsultation ("Tele Consultation & House Call"): Consultation Type, then (for a House Call only) Scope, then the patient and the
 // Current Address. An Online Consultation has no Scope. No origin, destination or Date of Service (a House Call's date is asked on the next page), and
@@ -38,7 +39,7 @@ export function TeleStep1() {
       step={1} firstError={firstError} onInvalid={() => setAttempted(true)} onNext={() => router.push('/request/step2')}
       nextKey="req_next_medical"
     >
-      <Text className="font-inter-black text-[17px] text-navy">{t('step1_heading')}</Text>
+      <Text accessibilityRole="header" style={{ ...TYPE.sectionTitle, color: '#0D2340' }}>{t('step1_heading')}</Text>
 
       <Anchor id="type">
         <FieldHeader title={t('field_consult_type')} required />
@@ -78,7 +79,7 @@ export function TeleStep1() {
           />
           <View className="flex-1">
             <FieldLabel required>{t('field_gender')}</FieldLabel>
-            <Select value={draft.gender} options={['Male', 'Female', 'Other']} onChange={(gender) => updateDraft({ gender })} title={t('field_gender')} labels={genderLabels(t)} keepSize placeholder={t('gender_placeholder')} />
+            <Select value={draft.gender} options={['Male', 'Female', 'Other']} onChange={(gender) => updateDraft({ gender })} title={t('field_gender')} labels={genderLabels(t)} keepSize placeholder={t('gender_placeholder')} wrap />
             {attempted && !draft.gender ? <Text className="mt-1 text-[12px] text-danger">{required}</Text> : null}
           </View>
         </View>
@@ -101,13 +102,7 @@ export function TeleStep1() {
       <Anchor id="phone">
         <FieldLabel required>{t('field_contact_number')}</FieldLabel>
         <View className="flex-row gap-2">
-          <Pressable
-            onPress={() => setPicking('phone')} accessibilityRole="button" accessibilityLabel={`${t('phone_country_code_label')}, ${displayNameOf(draft.phoneCountry)} ${draft.cc}`}
-            className="min-h-[48px] min-w-[96px] flex-row items-center justify-center gap-1 rounded-[10px] border-[1.5px] border-field bg-input px-3 active:opacity-80"
-          >
-            <Text className="text-[13px]">{draft.phoneCountry} {draft.cc}</Text>
-            <ChevronDown size={16} color="#97A4B8" />
-          </Pressable>
+          <PhoneCodeButton iso={draft.phoneCountry} dial={draft.cc} label={t('phone_country_code_label')} onPress={() => setPicking('phone')} />
           <Input className="flex-1" placeholder={t('ph_enter_number')} keyboardType="phone-pad" value={draft.phone} onChangeText={(phone) => updateDraft({ phone })} />
         </View>
         {(attempted || draft.phone) && !isValidMobileNumber(draft.phone, draft.cc)
@@ -116,14 +111,14 @@ export function TeleStep1() {
 
       <Anchor id="address">
         <FieldHeader title={t('field_current_address')} required hint={`${addressLength}/${ADDRESS_MAX}`} />
-        <View className="min-h-[96px] flex-row gap-2.5 rounded-2xl border-[1.5px] border-field bg-white p-3.5">
+        <TextAreaCard tall>
           <View className="pt-0.5"><MapPin size={18} color="#97A4B8" strokeWidth={2} /></View>
           <MultilineInput
             multiline textAlignVertical="top" maxLength={ADDRESS_MAX} value={draft.address} onChangeText={(address) => updateDraft({ address })}
             accessibilityLabel={t('field_current_address')} placeholder={t('field_current_address_placeholder')} placeholderTextColor="#97A4B8"
             className="min-h-[72px] flex-1 p-0 font-inter text-[14px] leading-[21px] text-ink"
           />
-        </View>
+        </TextAreaCard>
         <FieldError>{addressLength > ADDRESS_MAX ? t('tele_err_too_long', { max: ADDRESS_MAX }) : attempted && wrong.address ? required : null}</FieldError>
       </Anchor>
 
@@ -132,7 +127,7 @@ export function TeleStep1() {
         onPick={(code) => { setPicking(null); updateDraft(pickRequestCountry(draft, code)); }} onClose={() => setPicking(null)}
       />
       <CountryPicker
-        visible={picking === 'phone'} title={t('phone_country_code_label')} selected={draft.phoneCountry}
+        visible={picking === 'phone'} title={t('phone_country_code_label')} selected={draft.phoneCountry} showDial
         onPick={(code) => { setPicking(null); updateDraft(pickRequestPhoneCountry(draft, code)); }} onClose={() => setPicking(null)}
       />
     </RequestFrame>

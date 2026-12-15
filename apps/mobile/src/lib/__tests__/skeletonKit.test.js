@@ -183,7 +183,11 @@ describe('useResource (the one way a data screen loads)', () => {
     expect(hook).toContain('if (refreshingRef.current) return;');
     expect(hook).toContain('setRefreshing(true);');
     // reload (first load / quiet refetch) never sets it
-    const reload = hook.slice(hook.indexOf('const reload = useCallback'), hook.indexOf('useEffect(() => {\n    keyRef.current = key;'));
+    // LF or CRLF (a Windows checkout with core.autocrlf): the end marker below is written with \n
+    const lf = hook.replace(/\r\n/g, '\n');
+    const end = lf.indexOf('useEffect(() => {\n    keyRef.current = key;');
+    expect(end).toBeGreaterThan(-1);
+    const reload = lf.slice(lf.indexOf('const reload = useCallback'), end);
     expect(reload).not.toContain('setRefreshing');
   });
   test('only the ids that were not there before the pull are highlighted, and only for 1.8 s', () => {
@@ -280,11 +284,12 @@ describe('Home', () => {
     expect(home).toContain('key: \'home\',');
     expect(home).toContain('enabled: !isCorporate,');
   });
-  test('the page, header, tab bar and SOS stay: the active-request area has no skeleton (a card shows only for exactly one active request)', () => {
+  test('the page, header, tab bar and SOS stay: the active-request area has a skeleton only while Home reloads after a submission', () => {
     expect(home).toContain('<HomeHeader');
     expect(home).toContain('<SosBar');
     expect(home).toContain('<BottomNav />');
-    expect(home).not.toContain('<ActiveRequestSkeleton');
+    expect(home).toContain('{awaitingNew ? <ActiveRequestSkeleton ');
+    expect(home).not.toMatch(/loading && <ActiveRequestSkeleton|loading \? <ActiveRequestSkeleton/); // never for the first load
     expect(fs.existsSync(path.join(__dirname, '../../components/home/HomeSkeleton.js'))).toBe(false);
   });
   test('a corporate account (nothing to load here) has no pull-to-refresh', () => {

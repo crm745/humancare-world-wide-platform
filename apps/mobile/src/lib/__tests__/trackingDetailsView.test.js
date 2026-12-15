@@ -54,7 +54,8 @@ describe('a Private Charter request', () => {
     const applicable = model.milestones.filter((m) => m.state !== 'not_applicable');
     expect(d.steps.map((s) => s.key)).toEqual(applicable.map((m) => m.key));
     expect(d.steps.map((s) => s.title)).toEqual(['Request received', 'Flight scheduled', 'Mission in progress', 'Completed']);
-    expect(d.steps.map((s) => s.description)).toEqual(['We have your request', 'Your flight has been scheduled', 'Your transfer is under way', 'The mission is complete']);
+    // In Progress / Completed: the Air Ambulance wording (lib/tracking/stageDescriptions.js)
+    expect(d.steps.map((s) => s.description)).toEqual(['We have your request', 'Your flight has been scheduled', 'Air ambulance transfer is in progress.', 'Air ambulance transfer completed successfully.']);
     expect(d.steps.map((s) => s.state)).toEqual(['done', 'done', 'current', 'pending']);
     expect(d.steps.map((s) => s.time)).toEqual(['13 Nov, 12:07', '14 Nov, 05:50', '15 Nov, 01:15', '']);
     expect(d.steps).toHaveLength(4);
@@ -124,7 +125,9 @@ describe('any other request (the generic model)', () => {
     const d = V.buildTrackingDetails(request, t);
     expect(d.steps.map((s) => s.key)).toEqual(TRACKING_STEPS.map((s) => s.key));
     expect(d.steps.map((s) => s.title)).toEqual(TRACKING_STEPS.map((s) => t(s.title)));
-    expect(d.steps.map((s) => s.description)).toEqual(TRACKING_STEPS.map((s) => t(s.sub)));
+    // the generic lines, except In Progress / Completed, which read the Ground Ambulance wording (lib/tracking/stageDescriptions.js)
+    const own = { in_progress: 'Ground ambulance transfer is in progress.', completed: 'Ground ambulance transfer completed successfully.' };
+    expect(d.steps.map((s) => s.description)).toEqual(TRACKING_STEPS.map((s) => own[s.key] || t(s.sub)));
     expect(d.steps.map((s) => s.state)).toEqual(['current', 'pending', 'pending', 'pending', 'pending']);
     expect(d.steps[0].time).toBe('13 Nov, 12:07');
     expect(d.steps[1].time).toBe('');

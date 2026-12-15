@@ -18,7 +18,7 @@ export const SERVICE_TILES = [
   { key: 'corporate', img: 'IMG_CORPORATE', title: 'svc_corporate', sub: 'svc_corporate_sub' },
   // Marine Medical Safety and Medical Value Travel: the standard patient request form, like Hospitalization.
   { key: 'marine', img: 'IMG_MARINES', title: 'svc_marine', sub: 'svc_marine_sub' },
-  { key: 'medvalue', img: 'IMG_HOSPITAL', title: 'svc_medvalue', sub: 'svc_medvalue_sub' },
+  { key: 'medvalue', img: 'IMG_MEDICAL_VALUE', title: 'svc_medvalue', sub: 'svc_medvalue_sub' },
 ];
 
 // Home and All Services show the same eight top-level services, in the order management approved. Nothing is defined
@@ -210,3 +210,6 @@ export const MAX_REPORT_BYTES = 10 * 1024 * 1024;
 
 // Create Account form: gender, as the API stores it. Labels are i18n `gender_<value>`.
 export const GENDER_OPTIONS = ['male', 'female', 'other', 'prefer_not_to_say'];
+// The two account-creation flows only, Create Account (app/register.js) and the Google/Apple step (app/complete-profile.js): the same list without
+// "Prefer not to say". Personal Details keeps GENDER_OPTIONS, and a value already saved as "prefer_not_to_say" is still shown with its label.
+export const REGISTER_GENDER_OPTIONS = GENDER_OPTIONS.filter((option) => option !== 'prefer_not_to_say');

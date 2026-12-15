@@ -15,6 +15,9 @@ export const TRACKING_STEPS = [
   { key: 'completed', title: 'trk_completed', sub: 'trk_completed_sub', chip: 'trk_chip_completed' },
 ];
 
+// The dictionary key of a stage event's stored key ("in_progress"), '' for one we do not know (it is then shown as stored).
+export const stageTitleKey = (stage) => (stage === 'cancelled' ? 'trk_chip_cancelled' : (TRACKING_STEPS.find((s) => s.key === stage) || {}).title || '');
+
 export const COMMERCIAL_STEPS = TRACKING_STEPS.filter((s) => s.key !== 'scheduled');
 const QUOTE_STEP = 'payment'; // the key of "Quote approved"
 

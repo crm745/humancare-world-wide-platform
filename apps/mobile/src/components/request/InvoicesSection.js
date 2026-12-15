@@ -6,6 +6,7 @@ import { performEnsureInvoice } from '../../lib/invoiceCreation';
 import { usePayment } from '../../lib/usePayment';
 import { formatDisplayDate } from '../../lib/requestShape';
 import { Button, Card, InfoRow, Text } from '../ui';
+import { TYPE } from '../../theme/typography';
 
 const INVOICE_STATUS_TONE = {
   invoice_status_issued: 'bg-primary-soft text-primary-dark',
@@ -23,7 +24,7 @@ function StatusChip({ labelKey, tone }) {
   const [bg, fg] = (tone[labelKey] || 'bg-primary-soft text-primary-dark').split(' ');
   return (
     <View className={`rounded-full px-2.5 py-1 ${bg}`}>
-      <Text className={`font-inter-black text-[11px] uppercase tracking-wide ${fg}`}>{t(labelKey)}</Text>
+      <Text className={` uppercase tracking-wide ${fg}`} style={TYPE.badge}>{t(labelKey)}</Text>
     </View>
   );
 }
@@ -44,9 +45,9 @@ function PaySection({ invoice, raw, requestId, onChanged, t }) {
   if (!message && !showButton && phase !== 'working') return null;
   return (
     <View className="mt-3">
-      {phase === 'working' && <Text className="mb-2.5 text-[12.5px] leading-[18px] text-faint">{t('payment_working')}</Text>}
+      {phase === 'working' && <Text className="mb-2.5 text-faint" style={TYPE.hint}>{t('payment_working')}</Text>}
       {!!message && phase !== 'working' && (
-        <Text accessibilityLiveRegion="polite" className={`mb-2.5 text-[12.5px] leading-[18px] ${MESSAGE_TONE[phase] || 'text-faint'}`}>{message}</Text>
+        <Text accessibilityLiveRegion="polite" className={`mb-2.5 ${MESSAGE_TONE[phase] || 'text-faint'}`} style={TYPE.hint}>{message}</Text>
       )}
       {showButton && <Button title={t('btn_pay_now')} onPress={pay.pay} loading={pay.working} disabled={pay.working} />}
       {phase === 'confirming' && <Button title={t('btn_check_again')} variant="outline" onPress={pay.check} />}
@@ -61,7 +62,7 @@ function InvoiceRow({ invoice, raw, requestId, onChanged, last, t }) {
   return (
     <View className={last ? '' : 'mb-4 border-b border-divider pb-4'}>
       <View className="mb-2.5 flex-row items-center justify-between gap-2">
-        <Text className="font-inter-bold text-[13.5px] text-navy">{invoice.invoiceNumber || `${t('lbl_invoice_number')} ${invoice.id}`}</Text>
+        <Text className="text-navy" style={TYPE.itemTitle}>{invoice.invoiceNumber || `${t('lbl_invoice_number')} ${invoice.id}`}</Text>
         <StatusChip labelKey={invoice.statusKey} tone={INVOICE_STATUS_TONE} />
       </View>
       <InfoRow label={t('lbl_invoice_amount')} value={invoice.amountDisplay} />
@@ -71,7 +72,7 @@ function InvoiceRow({ invoice, raw, requestId, onChanged, last, t }) {
       {!!invoice.dueDate && <InfoRow label={t('lbl_invoice_due_date')} value={formatDisplayDate(invoice.dueDate)} />}
       <InfoRow last label={t('lbl_payment_status')} valueNode={<StatusChip labelKey={invoice.paymentStatusKey} tone={PAYMENT_STATUS_TONE} />} />
       {!invoice.payable && !!invoice.payableReasonKey && (
-        <Text className="mt-2.5 text-[12.5px] leading-[18px] text-faint">{t(invoice.payableReasonKey)}</Text>
+        <Text className="mt-2.5 text-faint" style={TYPE.hint}>{t(invoice.payableReasonKey)}</Text>
       )}
       <PaySection invoice={invoice} raw={raw} requestId={requestId} onChanged={onChanged} t={t} />
     </View>
@@ -101,8 +102,8 @@ function PendingInvoice({ quotationId, onChanged, t }) {
   }, []);
   return (
     <View>
-      <Text className="font-inter-bold text-[13.5px] text-navy">{t('invoice_pending_title')}</Text>
-      <Text accessibilityLiveRegion="polite" className="mb-2.5 mt-1.5 text-[12.5px] leading-[18px] text-faint">{t('invoice_pending_body')}</Text>
+      <Text className="text-navy" style={TYPE.itemTitle}>{t('invoice_pending_title')}</Text>
+      <Text accessibilityLiveRegion="polite" className="mb-2.5 mt-1.5 text-faint" style={TYPE.hint}>{t('invoice_pending_body')}</Text>
       <Button title={t('btn_refresh_invoice')} variant="outline" onPress={check} loading={busy} disabled={busy} />
     </View>
   );
@@ -119,14 +120,14 @@ export default function InvoicesSection({ request, onChanged, className = 'mt-5'
   if (pending) {
     return (
       <Card className={`p-[18px] ${className}`}>
-        <Text className="mb-3.5 font-inter-black text-[14.5px] text-navy">{t('invoices_section_title')}</Text>
+        <Text className="mb-3.5 text-navy" style={TYPE.groupTitle}>{t('invoices_section_title')}</Text>
         <PendingInvoice quotationId={pending.quotationId} onChanged={onChanged} t={t} />
       </Card>
     );
   }
   return (
     <Card className={`p-[18px] ${className}`}>
-      <Text className="mb-3.5 font-inter-black text-[14.5px] text-navy">{t('invoices_section_title')}</Text>
+      <Text className="mb-3.5 text-navy" style={TYPE.groupTitle}>{t('invoices_section_title')}</Text>
       {invoices.map((invoice, i) => (
         <InvoiceRow key={invoice.id} invoice={invoice} raw={request.invoices.find((x) => x && x.id === invoice.id)} requestId={request.id} onChanged={onChanged} last={i === invoices.length - 1} t={t} />
       ))}
