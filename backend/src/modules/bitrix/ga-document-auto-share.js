@@ -1,19 +1,24 @@
-// AUTOMATIC sharing of Ground Ambulance (GA) Medical Reports with the Bitrix24 Deal (Category 18, single-file UF_CRM_1768194664955).
+// AUTOMATIC sharing of Ground Ambulance (GA) Medical Reports with the Bitrix24 Deal (Category 18, multiple-file UF_CRM_1795447841).
 // Separate from Private Charter, Commercial, HMR and HHC automatic sharing.
 //
 // SWITCHES (OFF by default):
 //   BITRIX_GROUND_AMBULANCE_DOCUMENT_AUTO_SHARE_ENABLED    must be exactly "true"
 //   BITRIX_GROUND_AMBULANCE_DOCUMENT_AUTO_SHARE_ADMIN_ID   positive whole number naming the active Admin account
 const { prisma: defaultPrisma } = require('../../db/prisma');
+const { TEST_MARKER, isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
 const {
   GROUND_SERVICE_KEY,
   isGroundDealKey,
   isGroundDocumentAutoShareRequested,
   groundDocumentAutoShareAdminId,
 } = require('./bitrix-config');
+const { PROFILE_GA, GA_PROFILE } = require('./bitrix-profiles');
 const { serviceCapabilityStatus } = require('./deal-services');
 const { MEDICAL_REPORT_TYPE } = require('./deal-document-safeguards');
 const { adminProblem } = require('./deal-document-auto-share');
+
+const CLOSED_STATUSES = ['completed', 'cancelled'];
+const SWEEP_LIMIT = 20;
 
 const SAFE_CODE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const codeOf = (err) => (err && ((typeof err.publicCode === 'string' && SAFE_CODE.test(err.publicCode) && err.publicCode) || (typeof err.code === 'string' && SAFE_CODE.test(err.code) && err.code) || (typeof err.name === 'string' && SAFE_CODE.test(err.name) && err.name))) || 'error';
@@ -92,4 +97,71 @@ async function afterGroundScanClean({ requestId, documentId }, overrides = {}) {
   return autoShareGroundDocument({ requestId, documentId }, overrides);
 }
 
-module.exports = { readGroundAutoShareSettings, groundAutoShareGate, autoShareGroundDocument, afterGroundScanClean };
+/** Eligible GA Medical Reports with no share yet, scoped strictly to Category 18 (ga profile) and serviceKey "ground". */
+async function gaCandidates(ctx, { requestIds, limit } = {}) {
+  const documents = await ctx.prisma.document.findMany({
+    where: {
+      type: MEDICAL_REPORT_TYPE,
+      scanStatus: 'clean',
+      sha256: { not: null },
+      uploadedByUserId: { not: null },
+      dealShares: { none: {} },
+      case: {
+        is: {
+          status: { notIn: CLOSED_STATUSES },
+          bitrixDealLink: {
+            is: {
+              profile: PROFILE_GA,
+              categoryId: String(GA_PROFILE.categoryId),
+              bitrixDealId: { not: null },
+              syncStatus: 'synced',
+            },
+          },
+          serviceRequest: {
+            is: {
+              serviceKey: GROUND_SERVICE_KEY,
+              bitrixLeadId: null,
+              ...(isProductionDataEnvironment(ctx.env) ? {} : { patientName: { startsWith: TEST_MARKER } }),
+              ...(requestIds ? { id: { in: requestIds } } : {}),
+            },
+          },
+        },
+      },
+    },
+    orderBy: { id: 'asc' },
+    take: limit,
+    select: { id: true, case: { select: { serviceRequestId: true } } },
+  });
+  return documents.map((document) => ({ id: document.id, serviceRequestId: document.case.serviceRequestId }));
+}
+
+/** Safety-net sweep for GA Medical Reports (OFF by default). Shares through authorizeShare(automation: true). */
+async function sweepGroundAutoShare(overrides = {}) {
+  const ctx = buildContext(overrides);
+  try {
+    const open = await groundAutoShareGate(ctx);
+    if (!open.ok) return { outcome: 'disabled', code: open.code, results: [] };
+    const candidates = await gaCandidates(ctx, {
+      requestIds: overrides.requestIds,
+      limit: overrides.limit || SWEEP_LIMIT,
+    });
+    const results = [];
+    for (const document of candidates) {
+      results.push(await shareOne(ctx, open.adminId, { requestId: document.serviceRequestId, documentId: document.id }));
+    }
+    return { outcome: 'done', results };
+  } catch (err) {
+    ctx.log.error(`[ga-document-auto-share] sweep: ${codeOf(err)}`);
+    return { outcome: 'error', code: codeOf(err), results: [] };
+  }
+}
+
+module.exports = {
+  SWEEP_LIMIT,
+  readGroundAutoShareSettings,
+  groundAutoShareGate,
+  autoShareGroundDocument,
+  afterGroundScanClean,
+  gaCandidates,
+  sweepGroundAutoShare,
+};

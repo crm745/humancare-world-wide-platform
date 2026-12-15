@@ -287,9 +287,9 @@ const GA_FIELD = Object.freeze({
   PREFERRED_DATE: ACTUAL_FIELD.PREFERRED_DATE,
   MEDICAL_HISTORY: ACTUAL_FIELD.MEDICAL_HISTORY,
   OXYGEN_REQUIRED: ACTUAL_FIELD.OXYGEN_REQUIRED,
-  OXYGEN_FLOW_LPM: 'UF_CRM_1795615823', // Double (preserves 1 decimal place, max 15 LPM; never UF_CRM_1795171175 integer)
+  OXYGEN_FLOW_LPM: ACTUAL_FIELD.OXYGEN_FLOW_LPM, // UF_CRM_1795171175 ("Oxygen Flow Rate (LPM) - Application", integer)
   URGENCY: HMR_FIELD.TREATMENT_URGENCY, // UF_CRM_1796802319
-  MEDICAL_REPORT: 'UF_CRM_1768194664955', // single file (Multiple: No); never UF_CRM_1795447841
+  MEDICAL_REPORT: ACTUAL_FIELD.MEDICAL_REPORTS, // UF_CRM_1795447841 ("Medical Reports - Application", file, Multiple: Yes)
 });
 const GA_OPTIONS = Object.freeze({
   GENDER: ACTUAL_OPTIONS.GENDER,
@@ -314,7 +314,7 @@ const GA_PROFILE = Object.freeze({
   categoryId: 18,
   newStageId: 'C18:NEW',
   documentsField: GA_FIELD.MEDICAL_REPORT,
-  documentsMultiple: false, // verified: UF_CRM_1768194664955 is a single-file field (Multiple: No)
+  documentsMultiple: true, // verified: UF_CRM_1795447841 is a multiple-file field (Multiple: Yes)
   referenceField: GA_FIELD.CASE_REFERENCE,
   closedStageIds: Object.freeze(['C18:WON', 'C18:LOSE', 'C18:APOLOGY']),
   quotationFields: GA_QUOTATION_FIELD,
@@ -430,6 +430,8 @@ const SHARED_ACTUAL_GA = Object.freeze([
   Object.freeze({ role: 'preferred_date', id: ACTUAL_FIELD.PREFERRED_DATE }),
   Object.freeze({ role: 'medical_history', id: ACTUAL_FIELD.MEDICAL_HISTORY }),
   Object.freeze({ role: 'oxygen_required', id: ACTUAL_FIELD.OXYGEN_REQUIRED }),
+  Object.freeze({ role: 'oxygen_flow_lpm', id: ACTUAL_FIELD.OXYGEN_FLOW_LPM }),
+  Object.freeze({ role: 'documents_field', id: ACTUAL_FIELD.MEDICAL_REPORTS }),
 ]);
 const SHARED_TEST_GA = Object.freeze([
   Object.freeze({ role: 'care_level', id: FIELD.CARE_LEVEL }),
@@ -504,7 +506,6 @@ function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = 
     if (testIds.has(id) && !gaAllowedTest.has(id)) problems.push(`The GA profile shares test id: ${id}`);
     if ((actualSet.has(id) || actualIds.includes(id)) && !gaAllowedActual.has(id)) problems.push(`The GA profile shares actual id: ${id}`);
     if (role === 'quotation_file' && id === ACTUAL_QUOTATION_FIELD.FILE) problems.push('GA quotation file must not use UF_CRM_1795177914');
-    if (role === 'documents_field' && id === ACTUAL_FIELD.MEDICAL_REPORTS) problems.push('GA medical report must not use UF_CRM_1795447841');
   }
   return problems;
 }
