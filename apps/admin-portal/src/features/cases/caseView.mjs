@@ -110,12 +110,21 @@ export function groundSource(c) {
 }
 
 /**
+ * The source-request fields the server puts on a Medical Value Travel Case, or null.
+ * Such a request is not in the Private Charter review workflow, so GET /admin/requests/:id must not be asked for it.
+ */
+export function mvtSource(c) {
+  const s = c?.mvtSource;
+  return s && s.serviceKey === 'medvalue' && Number.isInteger(s.requestId) && s.requestId > 0 ? s : null;
+}
+
+/**
  * The id of the request whose REVIEW details (GET /admin/requests/:id) the Case page loads, or null. Only a Case opened from a request in the review workflow has one:
- * a Commercial, Human Mortal Remains, Home Healthcare or Ground Ambulance Case never does (they are not in that workflow), and a corporate Case has no request.
+ * a Commercial, Human Mortal Remains, Home Healthcare, Ground Ambulance or MVT Case never does (they are not in that workflow), and a corporate Case has no request.
  */
 export function reviewRequestId(c) {
   const request = linkedRequest(c);
-  return request && !commercialSource(c) && !mortalSource(c) && !homecareSource(c) && !groundSource(c) ? String(request.id) : null;
+  return request && !commercialSource(c) && !mortalSource(c) && !homecareSource(c) && !groundSource(c) && !mvtSource(c) ? String(request.id) : null;
 }
 
 /** The Commercial request's oxygen answer, or null when it gave none. */

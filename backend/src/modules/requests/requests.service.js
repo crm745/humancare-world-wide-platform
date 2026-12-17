@@ -4,8 +4,8 @@ const { prisma } = require('../../db/prisma');
 const { createLead, sendMedicalReportToBitrix } = require('../bitrix/bitrix.service');
 const { leadInputFromRequest, commentWithReports } = require('../bitrix/bitrix-lead');
 const { isScanClean } = require('../documents/document-scan');
-const { isBitrixSyncEnabled, isPrivateCharterDealRequested, isCommercialDealKey, isMortalDealKey, isGroundDealKey } = require('../bitrix/bitrix-config');
-const { enqueueCommercialDealCreation, ensureMortalDealCreation, enqueueGroundDealCreation } = require('../bitrix/deal-outbox');
+const { isBitrixSyncEnabled, isPrivateCharterDealRequested, isCommercialDealKey, isMortalDealKey, isGroundDealKey, isMvtSpaKey } = require('../bitrix/bitrix-config');
+const { enqueueCommercialDealCreation, ensureMortalDealCreation, enqueueGroundDealCreation, ensureMvtSpaCreation } = require('../bitrix/deal-outbox');
 const { dealServiceStatus } = require('../bitrix/deal-services');
 const { URGENCY_TO_CASE, PRIVATE_CHARTER_KEY, isCommercialAirKey, isMortalRequestKey, isGroundKey, usesCriticalLevelPage, criticalLevelColumn } = require('../../common/constants/request.constants');
 const { isRequestReviewEnabled, PATIENT_DOCUMENT_SELECT } = require('../request-review/request-review.config');
@@ -58,6 +58,7 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
     homecareExpectedReportCount,
     specialty,
     otherSpecialty,
+    relationship,
     consultationType,
     companyName,
     employeeCount,
@@ -81,6 +82,7 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
   // here, so the Deal records written below and the Lead decision after the commit always agree: an active HMR request never also gets a Lead.
   const mortalDeal = isMortalDealKey(serviceKey) && dealServiceStatus(serviceKey).active;
   const groundDeal = isGroundDealKey(serviceKey) && dealServiceStatus(serviceKey).active;
+  const mvtSpa = isMvtSpaKey(serviceKey) && dealServiceStatus(serviceKey).active;
   let request;
   try {
     request = await prisma.$transaction(async (tx) => {
@@ -124,6 +126,7 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
           // Medical Value Travel and Teleconsultation only (validated in their own validators); the keys are left out for every other service so its write is unchanged.
           ...(specialty !== undefined && { specialty: specialty || null }),
           ...(otherSpecialty !== undefined && { otherSpecialty: otherSpecialty || null }),
+          ...(relationship !== undefined && { relationship: relationship || null }),
           ...(consultationType !== undefined && { consultationType: consultationType || null }),
           // Corporate Medical Solutions, employee-submitted (validated in corporate-medical.validation.js); the keys are left out for every other service.
           ...(companyName !== undefined && { companyName: companyName || null }),
@@ -189,6 +192,7 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
       if (isCommercialDealKey(request.serviceKey)) await enqueueCommercialDealCreation(tx, newCase, request);
       if (mortalDeal) await ensureMortalDealCreation(tx, newCase, request);
       if (groundDeal) await enqueueGroundDealCreation(tx, newCase, request);
+      if (mvtSpa) await ensureMvtSpaCreation(tx, newCase, request);
       if (serviceKey === 'homecare') await markHomecareApprovedIfReady(tx, request, newCase);
       return request;
     });
@@ -207,6 +211,8 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
   if (mortalDeal) return request;
   // Ground Ambulance with an active Deal service: the Deal workflow (recorded above), never a Lead.
   if (groundDeal) return request;
+  // Medical Value Travel uses SPA Entity Type 1042 (never a legacy CRM Lead or Deal).
+  if (isMvtSpaKey(serviceKey)) return request;
   // HHC never creates a new Lead. Its Deal is queued only after its own automatic-approval gate opens.
   if (serviceKey === 'homecare') return request;
   // Bitrix24 is best-effort: a CRM hiccup must never fail the patient's submission,

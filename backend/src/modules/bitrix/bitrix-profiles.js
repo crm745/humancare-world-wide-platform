@@ -325,10 +325,99 @@ const GA_PROFILE = Object.freeze({
   services: Object.freeze(['ground']),
 });
 
-// PROFILES is what BITRIX_DEAL_PROFILE may name (test and actual). ALL_PROFILES also holds fixed service profiles (HMR, HHC and GA); it is what a stored stamp
+// ---- MVT profile: Medical Value Travel, SPA Entity Type 1042, Category 14 ------------------------------------------
+const PROFILE_MVT = 'mvt';
+const MVT_STAGES = Object.freeze({
+  'DT1042_14:NEW': Object.freeze({ label: 'Enquiry', workflow: true, rank: 0, key: 'submitted', status: 'submitted', milestone: 'enquiry' }),
+  'DT1042_14:PREPARATION': Object.freeze({ label: 'Quotation', workflow: true, rank: 1, key: 'scheduled', status: 'scheduled', milestone: 'quotation' }),
+  'DT1042_14:UC_C4JUHW': Object.freeze({ label: 'In Progress', workflow: true, rank: 2, key: 'in_progress', status: 'in_progress', milestone: 'in_progress' }),
+  'DT1042_14:CLIENT': Object.freeze({ label: 'Confirm', workflow: true, rank: 3, key: 'in_progress', status: 'in_progress', milestone: 'confirm' }),
+  'DT1042_14:SUCCESS': Object.freeze({ label: 'Case Completed', workflow: true, rank: 4, key: 'completed', status: 'completed', milestone: 'completed' }),
+});
+const MVT_FIELD = Object.freeze({
+  PATIENT_NAME: 'UF_CRM_1775637288921',
+  PATIENT_AGE: 'UF_CRM_1768195253912',
+  PATIENT_GENDER: 'UF_CRM_1775813710026',
+  PATIENT_CONTACT: 'UF_CRM_PHONE_MOBILE',
+  RELATIONSHIP: 'UF_CRM_6_1797512134',
+  TREATMENT_SCOPE: 'UF_CRM_6_1797511072',
+  DESTINATION_COUNTRY: 'UF_CRM_6_1797511628',
+  SPECIALTY_REQUIRED: 'UF_CRM_6_1797511850',
+  OTHER_SPECIALTY: 'UF_CRM_6_1797512020',
+  PREFERRED_TREATMENT_DATE: 'UF_CRM_6_1797512618',
+  MEDICAL_HISTORY: 'UF_CRM_6_1790575412',
+  MEDICAL_REPORTS: 'UF_CRM_6_1790046997770',
+  QUOTATION_PDF: 'UF_CRM_6_1790046633394',
+});
+const MVT_OPTIONS = Object.freeze({
+  GENDER: Object.freeze({ male: 5218, female: 5220, other: 5222 }),
+  TREATMENT_SCOPE: Object.freeze({ domestic: 7546, international: 7548 }),
+  SPECIALTY_REQUIRED: Object.freeze({
+    'Cardiology and Cardiac Surgery': 7550,
+    Oncology: 7552,
+    'Orthopedics and Joint Replacement': 7554,
+    'Neurology and Neurosurgery': 7556,
+    'Transplant (Kidney, Liver, Bone Marrow)': 7558,
+    Gastroenterology: 7560,
+    Urology: 7562,
+    Nephrology: 7564,
+    'Gynecology and IVF': 7566,
+    Pediatrics: 7568,
+    Ophthalmology: 7570,
+    ENT: 7572,
+    Dermatology: 7574,
+    Dental: 7576,
+    'Bariatric and Weight Loss': 7578,
+    Spine: 7580,
+    Pulmonology: 7582,
+    Endocrinology: 7584,
+    'Plastic and Cosmetic Surgery': 7586,
+    'General Surgery': 7588,
+    'Internal Medicine': 7590,
+    'Rehabilitation and Physiotherapy': 7592,
+    'Ayurveda and Wellness': 7594,
+    Other: 7596,
+  }),
+  RELATIONSHIP: Object.freeze({
+    self: 7598,
+    father: 7600,
+    mother: 7602,
+    brother: 7604,
+    sister: 7606,
+    spouse: 7608,
+    son: 7610,
+    daughter: 7612,
+    friend: 7614,
+    other: 7616,
+  }),
+});
+const MVT_QUOTED_STAGE_ID = 'DT1042_14:PREPARATION';
+const MVT_QUOTATION_FIELD = Object.freeze({
+  FILE: MVT_FIELD.QUOTATION_PDF,
+  AMOUNT: 'opportunity',
+  CURRENCY: 'currencyId',
+});
+const MVT_PROFILE = Object.freeze({
+  name: PROFILE_MVT,
+  entityType: 'spa',
+  entityTypeId: 1042,
+  categoryId: 14,
+  newStageId: 'DT1042_14:NEW',
+  documentsField: MVT_FIELD.MEDICAL_REPORTS,
+  documentsMultiple: true,
+  referenceField: 'title',
+  closedStageIds: Object.freeze(['DT1042_14:SUCCESS']),
+  quotationFields: MVT_QUOTATION_FIELD,
+  quotationFileMultiple: true,
+  stageIds: Object.freeze(Object.keys(MVT_STAGES)),
+  workflowStageIds: Object.freeze(Object.keys(MVT_STAGES).filter((id) => MVT_STAGES[id].workflow)),
+  services: Object.freeze(['medvalue']),
+});
+
+// PROFILES is what BITRIX_DEAL_PROFILE may name (test and actual). ALL_PROFILES also holds fixed service profiles (HMR, HHC, GA and MVT); it is what a stored stamp
 // (an outbox event's payload.profile, a Deal link's profile) is read against.
 const PROFILES = Object.freeze({ [PROFILE_TEST]: TEST_PROFILE, [PROFILE_ACTUAL]: ACTUAL_PROFILE });
-const ALL_PROFILES = Object.freeze({ ...PROFILES, [PROFILE_HMR]: HMR_PROFILE, [PROFILE_HHC]: HOMECARE_PROFILE, [PROFILE_GA]: GA_PROFILE });
+const ALL_PROFILES = Object.freeze({ ...PROFILES, [PROFILE_HMR]: HMR_PROFILE, [PROFILE_HHC]: HOMECARE_PROFILE, [PROFILE_GA]: GA_PROFILE, [PROFILE_MVT]: MVT_PROFILE });
 
 // The profile named by BITRIX_DEAL_PROFILE, or null. There is deliberately no default, and "hmr" is not accepted here (it is not in PROFILES).
 function resolveProfile(env = process.env) {
@@ -341,6 +430,7 @@ function resolveProfile(env = process.env) {
 const REFERENCE_FIELD = /^UF_CRM_[A-Za-z0-9_]{1,60}$/;
 const referenceFieldOf = (profile) => {
   if (profile && profile.name === PROFILE_HHC && profile.referenceField === 'TITLE') return 'TITLE';
+  if (profile && profile.name === PROFILE_MVT && (profile.referenceField === 'title' || profile.referenceField === 'TITLE')) return profile.referenceField;
   return profile && typeof profile.referenceField === 'string' && REFERENCE_FIELD.test(profile.referenceField) ? profile.referenceField : null;
 };
 
@@ -356,6 +446,7 @@ function profileForCategory(categoryId) {
   if (text === String(HMR_PROFILE.categoryId)) return HMR_PROFILE;
   if (text === String(HOMECARE_PROFILE.categoryId)) return HOMECARE_PROFILE;
   if (text === String(GA_PROFILE.categoryId)) return GA_PROFILE;
+  if (text === String(MVT_PROFILE.categoryId)) return MVT_PROFILE;
   return null;
 }
 
@@ -521,6 +612,7 @@ module.exports = {
   PROFILE_HMR, HMR_PROFILE, HMR_STAGES, HMR_FIELD, HMR_OPTIONS, HMR_QUOTED_STAGE_ID, HMR_QUOTATION_FIELD, SHARED_ACTUAL_HMR,
   PROFILE_HHC, HOMECARE_PROFILE, HOMECARE_STAGES, HOMECARE_FIELD, HOMECARE_OPTIONS, HOMECARE_QUOTED_STAGE_ID, HOMECARE_QUOTATION_FIELD, SHARED_ACTUAL_HHC,
   PROFILE_GA, GA_PROFILE, GA_STAGES, GA_FIELD, GA_OPTIONS, GA_QUOTED_STAGE_ID, GA_QUOTATION_FIELD, GA_QUOTATION_CURRENCY, GA_REQUIRED_SERVICE_OPTION, SHARED_ACTUAL_GA, SHARED_TEST_GA,
+  PROFILE_MVT, MVT_PROFILE, MVT_STAGES, MVT_FIELD, MVT_OPTIONS, MVT_QUOTED_STAGE_ID, MVT_QUOTATION_FIELD,
   disjointProblems, ALL_PROFILES,
   PROFILE_TEST, PROFILE_ACTUAL, PROFILES, TEST_PROFILE, ACTUAL_PROFILE, ACTUAL_STAGES, COMMERCIAL_STAGES, ACTUAL_FIELD, ACTUAL_QUOTATION_FIELD, quotationFieldsOf, quotationFieldsForProfile, ACTUAL_OPTIONS,
   ACTUAL_CRITICAL_LEVEL_MULTIPLE,

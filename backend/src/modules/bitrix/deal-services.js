@@ -17,11 +17,14 @@ const {
   isMortalDealKey, isMortalDealRequested, isMortalDocumentAutoShareRequested, mortalRequiredServiceOption, mortalDocumentAutoShareAdminId,
   HOMECARE_SERVICE_KEY, HOMECARE_DEAL_FLAG, HOMECARE_QUOTATION_FLAG, isHomecareDealKey, isHomecareDealRequested, HOMECARE_DOCUMENT_AUTO_SHARE_FLAG,
   GROUND_SERVICE_KEY, GROUND_DEAL_FLAG, GROUND_QUOTATION_FLAG, isGroundDealKey, isGroundDealRequested, GROUND_DOCUMENT_AUTO_SHARE_FLAG,
+  MVT_SERVICE_KEY, MVT_SPA_FLAG, MVT_QUOTATION_FLAG, MVT_STAGE_SYNC_FLAG, MVT_DOCUMENT_AUTO_SHARE_FLAG, MVT_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE,
+  isMvtSpaKey, isMvtSpaRequested, isMvtDocumentAutoShareRequested, mvtDocumentAutoShareAdminId,
 } = require('./bitrix-config');
-const { resolveProfile, PROFILE_ACTUAL, PROFILE_TEST, HMR_PROFILE, PROFILE_HMR, HOMECARE_PROFILE, PROFILE_HHC, GA_PROFILE, PROFILE_GA, documentsConfig } = require('./bitrix-profiles');
+const { resolveProfile, PROFILE_ACTUAL, PROFILE_TEST, HMR_PROFILE, PROFILE_HMR, HOMECARE_PROFILE, PROFILE_HHC, GA_PROFILE, PROFILE_GA, MVT_PROFILE, PROFILE_MVT, documentsConfig } = require('./bitrix-profiles');
 const { buildHmrDealFields } = require('./hmr-deal');
 const { buildHomecareDealFields } = require('./hhc-deal');
 const { buildGroundDealFields } = require('./ga-deal');
+const { buildMvtSpaFields } = require('./mvt-spa');
 const { buildProfileDealFields } = require('./bitrix-profile-runtime');
 const { buildActualCommercialFields } = require('./bitrix-deal-commercial');
 const { DealMappingError } = require('./bitrix-deal');
@@ -72,6 +75,20 @@ const ground = () => definition({
   },
 });
 
+// Medical Value Travel: SPA Entity Type 1042, Category 14 on its own fixed profile.
+const mvt = () => definition({
+  entityType: 'spa',
+  entityTypeId: 1042,
+  serviceKey: MVT_SERVICE_KEY,
+  queue: PRIVATE_CHARTER_QUEUE,
+  flag: MVT_SPA_FLAG,
+  pipeline: { supportedProfiles: [PROFILE_MVT], fixedProfile: MVT_PROFILE },
+  buildFields: (profile, caseRecord, request, options = {}) => {
+    if (!profile || profile.name !== PROFILE_MVT) throw new DealMappingError('profile_unsupported', 'Medical Value Travel is mapped for its own SPA 1042 Category 14 profile only.');
+    return buildMvtSpaFields(caseRecord, request, options);
+  },
+});
+
 // Commercial Stretcher and Wheelchair are Air Ambulance request kinds (same queue, limiter and circuit breaker), on the actual pipeline only.
 const commercial = (serviceKey) => definition({
   serviceKey,
@@ -98,7 +115,7 @@ const DEAL_SERVICES = Object.freeze({
 
 // Services that run on fixed profiles of their own (HMR and HHC). Kept apart from DEAL_SERVICES on purpose: that table is the set the Private Charter / Commercial paths
 // iterate (inbound stage synchronization, batches and exclusions), and neither HMR nor HHC is picked up by those paths.
-const OWN_PROFILE_SERVICES = Object.freeze({ [MORTAL_SERVICE_KEY]: mortal(), [HOMECARE_SERVICE_KEY]: homecare(), [GROUND_SERVICE_KEY]: ground() });
+const OWN_PROFILE_SERVICES = Object.freeze({ [MORTAL_SERVICE_KEY]: mortal(), [HOMECARE_SERVICE_KEY]: homecare(), [GROUND_SERVICE_KEY]: ground(), [MVT_SERVICE_KEY]: mvt() });
 
 const own = (object, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(object, key);
 const dealServiceFor = (serviceKey) => (own(DEAL_SERVICES, serviceKey) ? DEAL_SERVICES[serviceKey] : own(OWN_PROFILE_SERVICES, serviceKey) ? OWN_PROFILE_SERVICES[serviceKey] : null);
@@ -186,6 +203,26 @@ function serviceCapabilityStatus(serviceKey, capability, env = process.env) {
     }
     return verdict('capability_not_supported');
   }
+  if (isMvtSpaKey(serviceKey)) {
+    if (capability === 'documents_share' || capability === 'documents_revoke') {
+      if (!documentsConfig(MVT_PROFILE)) return verdict('documents_field_not_configured');
+      if (capability === 'documents_revoke') return verdict(!isBitrixSyncEnabled(env) ? 'master_switch_off' : isMvtSpaRequested(env) ? null : 'switched_off');
+      return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
+    }
+    if (capability === 'quotation') {
+      const state = dealFlagState(MVT_QUOTATION_FLAG, env);
+      if (state === 'off') return verdict('switched_off');
+      if (state === 'invalid') return verdict('configuration_invalid');
+      return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
+    }
+    if (capability === 'stage_sync') {
+      const state = dealFlagState(MVT_STAGE_SYNC_FLAG, env);
+      if (state === 'off') return verdict('switched_off');
+      if (state === 'invalid') return verdict('configuration_invalid');
+      return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
+    }
+    return verdict('capability_not_supported');
+  }
   if (isMortalDealKey(serviceKey)) {
     // HMR: sharing needs exactly what Deal creation needs (its own switch, the master switch, the verified Required Service option; no Commercial flag). Removing a
     // shared file needs its own switch and the master switch; this capability check does NOT read the verified option. The option is still REQUIRED for a removal to
@@ -261,4 +298,23 @@ function reportMortalDealConfiguration(env = process.env, log = console) {
   return status.problems.length ? [status] : [];
 }
 
-module.exports = { DEAL_SERVICES, OWN_PROFILE_SERVICES, dealServiceFor, pipelineProfileFor, dealServiceStatus, serviceCapabilityStatus, inboundServiceKeys, reportCommercialDealConfiguration, reportMortalDealConfiguration };
+function reportMvtSpaConfiguration(env = process.env, log = console) {
+  const status = dealServiceStatus(MVT_SERVICE_KEY, env);
+  if (status.problems.length) log.error(`[ALERT] Bitrix24 SPA configuration: ${MVT_SERVICE_KEY} is disabled (${status.problems.join(', ')}); check ${MVT_SPA_FLAG}.`);
+  if (dealFlagState(MVT_QUOTATION_FLAG, env) === 'invalid') log.error(`[ALERT] Bitrix24 MVT configuration: ${MVT_QUOTATION_FLAG} has an invalid value and is treated as off.`);
+  if (dealFlagState(MVT_STAGE_SYNC_FLAG, env) === 'invalid') log.error(`[ALERT] Bitrix24 MVT configuration: ${MVT_STAGE_SYNC_FLAG} has an invalid value and is treated as off.`);
+  const autoShareState = dealFlagState(MVT_DOCUMENT_AUTO_SHARE_FLAG, env);
+  if (autoShareState === 'invalid') {
+    log.error(`[ALERT] Bitrix24 MVT configuration: ${MVT_DOCUMENT_AUTO_SHARE_FLAG} has an invalid value and is treated as off.`);
+  } else if (isMvtDocumentAutoShareRequested(env)) {
+    const autoProblems = [];
+    if (mvtDocumentAutoShareAdminId(env) === null) autoProblems.push('admin_id_missing_or_invalid');
+    if (!serviceCapabilityStatus(MVT_SERVICE_KEY, 'documents_share', env).allowed) autoProblems.push('documents_share_disabled');
+    if (autoProblems.length) {
+      log.error(`[ALERT] Bitrix24 MVT configuration: document auto-share is disabled (${autoProblems.join(', ')}); check ${MVT_DOCUMENT_AUTO_SHARE_FLAG}, ${MVT_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE}, and ${MVT_SPA_FLAG}.`);
+    }
+  }
+  return status.problems.length ? [status] : [];
+}
+
+module.exports = { DEAL_SERVICES, OWN_PROFILE_SERVICES, dealServiceFor, pipelineProfileFor, dealServiceStatus, serviceCapabilityStatus, inboundServiceKeys, reportCommercialDealConfiguration, reportMortalDealConfiguration, reportMvtSpaConfiguration };

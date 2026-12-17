@@ -235,7 +235,7 @@ const DEAL_ENTITY_TYPE_ID = 2;
 const DOCUMENTS_ITEM_KEY = 'ufCrm_1794832401'; // DOCUMENTS_FIELD in camelCase, as crm.item.fields reports it
 // The Deal's Documents field. With no option it is the test pipeline's (the existing behaviour); a different pipeline passes its own
 // field as options.documentsField ("UF_CRM_1795171237"), and the camelCase key is derived from it. Anything that is not a UF_CRM_ name is refused.
-const DOCUMENTS_FIELD_NAME = /^UF_CRM_[A-Za-z0-9]{1,60}$/;
+const DOCUMENTS_FIELD_NAME = /^UF_CRM_[A-Za-z0-9_]{1,60}$/;
 // Whether the field holds several files or ONE is never assumed: a caller that names a field must also say `documentsMultiple` (true or
 // false), or the call is refused. With no field named it is the test pipeline's field, which is multiple.
 function documentsFieldOf(options) {

@@ -43,7 +43,8 @@ const os = require('os');
 const crypto = require('crypto');
 const { Prisma } = require('@prisma/client');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isPrivateCharterDealWorkerActive, isCaseDocumentDealKey, COMMERCIAL_DEAL_FLAGS, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, isHomecareDealKey, homecareDocumentAutoShareAdminId, homecareDocumentAutoShareFrom, homecareDocumentHoldMs } = require('./bitrix-config');
+const { isPrivateCharterDealWorkerActive, isCaseDocumentDealKey, COMMERCIAL_DEAL_FLAGS, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, isHomecareDealKey, homecareDocumentAutoShareAdminId, homecareDocumentAutoShareFrom, homecareDocumentHoldMs } = require('./bitrix-config');
+const bitrixSpaApi = require('./bitrix-spa.api');
 const { recoverHomecareShares } = require('./hhc-document-recovery');
 const { adminProblem } = require('./deal-document-auto-share');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
@@ -87,12 +88,21 @@ const makeWorkerId = () => `${os.hostname()}:${process.pid}:${crypto.randomBytes
 
 function buildContext(overrides = {}) {
   const ctx = {
-    prisma: defaultPrisma, store: defaultStore, api: bitrixDealApi, env: process.env, log: console, readFile: readVerifiedFile,
+    prisma: defaultPrisma, store: defaultStore, api: bitrixDealApi, spaApi: bitrixSpaApi, env: process.env, log: console, readFile: readVerifiedFile,
     workerId: makeWorkerId(), now: () => Date.now(), ...overrides,
   };
   if (!ctx.notify) ctx.notify = makeNotifier({ env: ctx.env });
   return ctx;
 }
+
+const isSpaLink = (link) => Boolean(link && (link.entityType === 'spa' || Number(link.entityTypeId) === 1042));
+const readEntityItem = (ctx, link, id, opts) => (isSpaLink(link)
+  ? ctx.spaApi.getSpaItem(id, opts).then((r) => ({ status: r.status, deal: r.item, reason: r.reason }))
+  : ctx.api.getDeal(id, opts));
+const readEntityFiles = (ctx, link, id, opts) => (isSpaLink(link) ? ctx.spaApi.getSpaFiles(id, opts) : ctx.api.getDealFiles(id, opts));
+const updateEntityFiles = (ctx, link, id, entries, opts) => (isSpaLink(link) ? ctx.spaApi.updateSpaFiles(id, entries, opts) : ctx.api.updateDealFiles(id, entries, opts));
+const isDefinitiveCallError = (err) => (err instanceof bitrixDealApi.BitrixDealCallError || err instanceof bitrixSpaApi.BitrixSpaCallError) && err.outcome === 'definitive';
+const callErrorMessage = (err) => ((err instanceof bitrixDealApi.BitrixDealCallError || err instanceof bitrixSpaApi.BitrixSpaCallError) ? err.message.slice(0, 200) : 'unexpected_error_during_call');
 
 // The remote file name: the share token, then the original name made safe, always ending with the extension of the REAL type, at
 // most REMOTE_NAME_MAX characters.
@@ -300,7 +310,7 @@ function sourceFileOf(share) {
 
 // Reads the Deal and decides whether it is this Case's Deal. -> { status: 'ok' } | 'not_found' | { status: 'mismatch' | 'unverified', code }
 async function verifyDeal(ctx, link, caseRecord, access) {
-  const read = await ctx.api.getDeal(link.bitrixDealId, { env: ctx.env, ...access });
+  const read = await readEntityItem(ctx, link, link.bitrixDealId, { env: ctx.env, ...access });
   if (read.status === 'not_found') return { status: 'not_found' };
   if (read.status !== 'ok') return { status: 'unverified', code: read.reason || 'unknown' };
   const problem = dealVerificationProblem({ caseRecord, link, deal: read.deal, env: ctx.env });
@@ -409,7 +419,7 @@ async function attachFlow(ctx, claim, share, caseRecord) {
       }
     }
 
-    const read = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link, access));
+    const read = await readEntityFiles(ctx, link, dealId, fileOptions(ctx, link, access));
     if (read.status === 'not_found') return await stop('deal_not_found');
     if (read.status !== 'ok') return await (guarded && reconciling ? readAgain('files_unreadable') : retryOrFail(ctx, claim, share, caseRecord, 'attach', `read_failed:${read.reason || 'unknown'}`));
 
@@ -462,21 +472,21 @@ async function attachFlow(ctx, claim, share, caseRecord) {
       return false;
     }
     try {
-      await ctx.api.updateDealFiles(dealId, entries, fileOptions(ctx, link, access));
+      await updateEntityFiles(ctx, link, dealId, entries, fileOptions(ctx, link, access));
     } catch (err) {
-      const definitive = err instanceof bitrixDealApi.BitrixDealCallError && err.outcome === 'definitive';
-      if (!definitive) return await reconcileLater(ctx, claim, share, err instanceof bitrixDealApi.BitrixDealCallError ? err.message.slice(0, 200) : 'unexpected_error_during_call', RECONCILE_FIRST_DELAY_SECONDS);
+      const definitive = isDefinitiveCallError(err);
+      if (!definitive) return await reconcileLater(ctx, claim, share, callErrorMessage(err), RECONCILE_FIRST_DELAY_SECONDS);
       // Commercial, refused: nothing was sent, so this attempt leaves no "an upload may exist" evidence behind.
       if (guarded) await ctx.prisma.bitrixDealDocument.update({ where: { id: share.id }, data: { fileIdsBefore: Prisma.DbNull } });
       return await (isRetryable(err) ? retryOrFail(ctx, claim, share, caseRecord, 'attach', err.code) : failFinally(ctx, claim, share, caseRecord, 'attach', `bitrix:${err.code}`));
     }
 
     // Verify by reading the Deal again.
-    let after = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link, access));
+    let after = await readEntityFiles(ctx, link, dealId, fileOptions(ctx, link, access));
     if (after.status !== 'ok') return await reconcileLater(ctx, claim, share, `verify_read_failed:${after.reason || after.status}`, RECONCILE_FIRST_DELAY_SECONDS);
     let added = idsAdded(read.ids, after.ids);
     if (added.length === 0) { // one more look before calling it a failure (the field may be slow to show the file)
-      after = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link, access));
+      after = await readEntityFiles(ctx, link, dealId, fileOptions(ctx, link, access));
       if (after.status !== 'ok') return await reconcileLater(ctx, claim, share, `verify_read_failed:${after.reason || after.status}`, RECONCILE_FIRST_DELAY_SECONDS);
       added = idsAdded(read.ids, after.ids);
     }
@@ -559,7 +569,7 @@ async function removeFlow(ctx, claim, share, caseRecord) {
     if (verified.status === 'mismatch') return await manualReview(ctx, claim, share, caseRecord, 'remove', `deal:${verified.code}`);
     if (verified.status === 'unverified') return await retryOrFail(ctx, claim, share, caseRecord, 'remove', `deal_unverified:${verified.code}`);
 
-    const read = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link, access));
+    const read = await readEntityFiles(ctx, link, dealId, fileOptions(ctx, link, access));
     if (read.status === 'not_found') return await failFinally(ctx, claim, share, caseRecord, 'remove', 'deal_not_found');
     if (read.status !== 'ok') return await retryOrFail(ctx, claim, share, caseRecord, 'remove', `read_failed:${read.reason || 'unknown'}`);
 
@@ -591,14 +601,14 @@ async function removeFlow(ctx, claim, share, caseRecord) {
       return false;
     }
     try {
-      await ctx.api.updateDealFiles(dealId, keep.map((id) => ({ id })), { ...fileOptions(ctx, link, access), allowEmpty: keep.length === 0 });
+      await updateEntityFiles(ctx, link, dealId, keep.map((id) => ({ id })), { ...fileOptions(ctx, link, access), allowEmpty: keep.length === 0 });
     } catch (err) {
-      const definitive = err instanceof bitrixDealApi.BitrixDealCallError && err.outcome === 'definitive';
-      if (!definitive) return await reconcileLater(ctx, claim, share, err instanceof bitrixDealApi.BitrixDealCallError ? err.message.slice(0, 200) : 'unexpected_error_during_call', RECONCILE_FIRST_DELAY_SECONDS);
+      const definitive = isDefinitiveCallError(err);
+      if (!definitive) return await reconcileLater(ctx, claim, share, callErrorMessage(err), RECONCILE_FIRST_DELAY_SECONDS);
       return await (isRetryable(err) ? retryOrFail(ctx, claim, share, caseRecord, 'remove', err.code) : failFinally(ctx, claim, share, caseRecord, 'remove', `bitrix:${err.code}`));
     }
 
-    const after = await ctx.api.getDealFiles(dealId, fileOptions(ctx, link, access));
+    const after = await readEntityFiles(ctx, link, dealId, fileOptions(ctx, link, access));
     if (after.status !== 'ok') return await reconcileLater(ctx, claim, share, `verify_read_failed:${after.reason || after.status}`, RECONCILE_FIRST_DELAY_SECONDS);
     if (after.ids.includes(String(target))) return await retryOrFail(ctx, claim, share, caseRecord, 'remove', 'removal_not_confirmed');
     const lost = idsMissing(keep, after.ids);
@@ -642,7 +652,7 @@ async function runDealDocumentWorker(overrides = {}) {
   const ctx = buildContext(overrides);
   const privateCharter = isPrivateCharterDealWorkerActive(ctx.env);
   // Commercial, Human Mortal Remains, Home Healthcare and Ground Ambulance share Case documents, each decided on its own settings (deal-services.js).
-  const commercialKeys = (capability) => [...Object.keys(COMMERCIAL_DEAL_FLAGS), MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY].filter((key) => serviceCapabilityStatus(key, capability, ctx.env).allowed);
+  const commercialKeys = (capability) => [...Object.keys(COMMERCIAL_DEAL_FLAGS), MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY].filter((key) => serviceCapabilityStatus(key, capability, ctx.env).allowed);
   const revokeKeys = commercialKeys('documents_revoke');
   if (!privateCharter && !revokeKeys.length) return { active: false, claimed: 0 };
   // Private Charter keeps its own query and batch, exactly as before; Commercial events are asked for apart and never take its places.

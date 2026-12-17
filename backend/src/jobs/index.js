@@ -23,5 +23,7 @@ const hhcQuotationDetectJob = require('./hhc-quotation-detect.job');
 const hhcStageSyncJob = require('./hhc-stage-sync.job');
 const gaQuotationDetectJob = require('./ga-quotation-detect.job');
 const gaStageSyncJob = require('./ga-stage-sync.job');
+const mvtQuotationDetectJob = require('./mvt-quotation-detect.job');
+const mvtStageSyncJob = require('./mvt-stage-sync.job');
 
-module.exports = { jobs: [bitrixRetryJob, bitrixDealJob, bitrixDealInboxJob, bitrixDealReconcileJob, bitrixDealDocumentJob, bitrixQuotationJob, scanCaseQuotationsJob, invoiceFromQuotationJob, securityLogPurgeJob, scanRequestDocumentsJob, adminAuditPurgeJob, paymentOrderRecoveryJob, razorpayWebhookInboxJob, quotationAutoPublishJob, hmrQuotationDetectJob, hmrQuotationAutoPublishJob, hmrStageSyncJob, hhcQuotationDetectJob, hhcStageSyncJob, gaQuotationDetectJob, gaStageSyncJob] };
+module.exports = { jobs: [bitrixRetryJob, bitrixDealJob, bitrixDealInboxJob, bitrixDealReconcileJob, bitrixDealDocumentJob, bitrixQuotationJob, scanCaseQuotationsJob, invoiceFromQuotationJob, securityLogPurgeJob, scanRequestDocumentsJob, adminAuditPurgeJob, paymentOrderRecoveryJob, razorpayWebhookInboxJob, quotationAutoPublishJob, hmrQuotationDetectJob, hmrQuotationAutoPublishJob, hmrStageSyncJob, hhcQuotationDetectJob, hhcStageSyncJob, gaQuotationDetectJob, gaStageSyncJob, mvtQuotationDetectJob, mvtStageSyncJob] };

@@ -30,8 +30,8 @@ function quotationFieldsOf(fields) {
   if (!fields || typeof fields !== 'object') return null;
   const { FILE, AMOUNT, CURRENCY } = fields;
   if (typeof FILE !== 'string' || !UF_CODE.test(FILE)) return null;
-  if (typeof AMOUNT !== 'string' || !(UF_CODE.test(AMOUNT) || AMOUNT === 'OPPORTUNITY')) return null;
-  if (typeof CURRENCY !== 'string' || !(UF_CODE.test(CURRENCY) || CURRENCY === 'CURRENCY_ID')) return null;
+  if (typeof AMOUNT !== 'string' || !(UF_CODE.test(AMOUNT) || AMOUNT === 'OPPORTUNITY' || AMOUNT === 'opportunity')) return null;
+  if (typeof CURRENCY !== 'string' || !(UF_CODE.test(CURRENCY) || CURRENCY === 'CURRENCY_ID' || CURRENCY === 'currencyId')) return null;
   if (new Set([FILE, AMOUNT, CURRENCY]).size !== 3) return null;
   return { FILE, AMOUNT, CURRENCY };
 }
@@ -45,7 +45,7 @@ const FILE_ID = /^[1-9]\d{0,17}$/;
 function quotationFieldsForProfile(profile) {
   const fields = quotationFieldsOf(profile && profile.quotationFields);
   if (!fields) return null;
-  if (profile.name === 'ga') return profile.quotationFileMultiple === true ? fields : null;
+  if (profile.name === 'ga' || profile.name === 'mvt') return profile.quotationFileMultiple === true ? fields : null;
   if (profile.name !== 'test' && profile.quotationFileMultiple !== false) return null;
   if (profile.name === 'test' && profile.quotationFileMultiple !== undefined && profile.quotationFileMultiple !== false) return null;
   return fields;

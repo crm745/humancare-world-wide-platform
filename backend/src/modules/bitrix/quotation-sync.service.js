@@ -24,7 +24,7 @@
 const os = require('os');
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY } = require('./bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey, isMvtSpaKey, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY } = require('./bitrix-config');
 const { quotationCaseProblem, quotationServiceKeys } = require('../quotations/quotation-eligibility');
 const { serviceCapabilityStatus } = require('./deal-services');
 const { serviceValueProblem } = require('./deal-document-safeguards');
@@ -33,7 +33,8 @@ const { hmrTestMarkerProblem } = require('../../common/safety/hmr-test-case-allo
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { gatewayForPass } = require('./queue/dispatcher');
 const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
-const { resolveProfile, activeProfileName, HMR_PROFILE, HOMECARE_PROFILE, GA_PROFILE } = require('./bitrix-profiles');
+const { resolveProfile, activeProfileName, HMR_PROFILE, HOMECARE_PROFILE, GA_PROFILE, MVT_PROFILE } = require('./bitrix-profiles');
+const bitrixSpaApi = require('./bitrix-spa.api');
 const { linkProfileProblem, dealProblem, isClosedStage } = require('./bitrix-profile-runtime');
 const bitrixDealApi = require('./bitrix-deal.api');
 const defaultStore = require('./quotation-sync.store');
@@ -313,12 +314,16 @@ async function processQuotationEvent(ctx, claim, lane = 'default') {
   const access = { env: ctx.env, ...(direct && { serviceKey: request.serviceKey, capability: 'quotation' }) };
   if (CLOSED_CASE_STATUSES.has(caseRecord.status)) return complete(ctx, claim, 'case_closed', 'case_closed');
 
-  const read = await ctx.api.getDeal(claim.dealId, access);
+  const mvt = isMvtSpaKey(request && request.serviceKey);
+  const read = mvt
+    ? await bitrixSpaApi.getSpaItem(claim.dealId, access).then((r) => ({ status: r.status, deal: r.item && { ...r.item, STAGE_ID: r.item.stageId, OPPORTUNITY: r.item.OPPORTUNITY ?? r.item.opportunity, CURRENCY_ID: r.item.CURRENCY_ID ?? r.item.currencyId }, reason: r.reason }))
+    : await ctx.api.getDeal(claim.dealId, access);
   if (read.status === 'not_found') return failDefinitively(ctx, claim, 'deal_not_found', caseRecord);
   if (read.status !== 'ok') return retryLater(ctx, claim, 'bitrix_read_failed', caseRecord);
   const deal = read.deal;
-  // Commercial also needs the travel type's own Required Service (Stretcher 2848, Wheelchair 2850); HMR needs its own (the configured, verified option), HHC 2858.
-  const dealIssue = dealProblem(profile, deal, claim.dealId, caseRecord.referenceNumber) || (direct ? serviceValueProblem(request.serviceKey, deal, ctx.env) : null);
+  const dealIssue = mvt
+    ? (link.entityType !== 'spa' || (link.entityTypeId != null && Number(link.entityTypeId) !== MVT_PROFILE.entityTypeId) || String(deal.id) !== String(claim.dealId) || (deal.entityTypeId != null && Number(deal.entityTypeId) !== MVT_PROFILE.entityTypeId) || String(deal.categoryId) !== String(MVT_PROFILE.categoryId) ? 'mvt_identity_mismatch' : null)
+    : (dealProblem(profile, deal, claim.dealId, caseRecord.referenceNumber) || (direct ? serviceValueProblem(request.serviceKey, deal, ctx.env) : null));
   if (dealIssue) return failDefinitively(ctx, claim, dealIssue, caseRecord);
   // Private Charter: no file is read, downloaded or stored from a Deal whose identity is not verified (private-charter-identity.js).
   if (!direct) {
@@ -342,13 +347,18 @@ async function processQuotationEvent(ctx, claim, lane = 'default') {
 
   // Only now the file itself: the one extra read that carries the download link, then the download.
   // HMR and HHC: this read is separate from the identity read above, so it also asserts the Deal's own category (16 or 22) in its answer; a missing category is a refusal.
-  const fileRead = await ctx.api.getDealFileField(
-    claim.dealId,
-    quotationFields.FILE,
-    fixedLane
-      ? { ...access, expectedCategoryId: profile.categoryId, ...(profile.quotationFileMultiple && { allowMultiple: true, fileId: signature.fileId }) }
-      : access,
-  );
+  const fileRead = mvt
+    ? await bitrixSpaApi.getSpaFileField(claim.dealId, quotationFields.FILE, {
+      ...access,
+      ...(profile.quotationFileMultiple && { allowMultiple: true, fileId: signature.fileId }),
+    })
+    : await ctx.api.getDealFileField(
+      claim.dealId,
+      quotationFields.FILE,
+      fixedLane
+        ? { ...access, expectedCategoryId: profile.categoryId, ...(profile.quotationFileMultiple && { allowMultiple: true, fileId: signature.fileId }) }
+        : access,
+    );
   if (fileRead.status === 'not_found') return failDefinitively(ctx, claim, 'deal_not_found', caseRecord);
   if (fileRead.status !== 'ok') return retryLater(ctx, claim, 'bitrix_file_read_failed', caseRecord);
   if (!fileRead.file || fileRead.file.id !== signature.fileId) return retryLater(ctx, claim, 'file_changed_during_read', caseRecord);

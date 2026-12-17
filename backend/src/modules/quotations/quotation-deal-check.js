@@ -9,11 +9,13 @@ const { serviceValueProblem } = require('../bitrix/deal-document-safeguards');
 const { privateCharterReadProblem } = require('../bitrix/private-charter-identity');
 const { quotationFieldsForProfile, readQuotationSignature, sameAsHead, NO_FILE, enqueueQuotationContentCheck, isClosedHomecareDeal } = require('../bitrix/quotation-outbox');
 const { isQuotationSyncActive } = require('../bitrix/bitrix-config');
-const { resolveProfile, PROFILE_ACTUAL, HMR_PROFILE, HMR_QUOTED_STAGE_ID, HOMECARE_PROFILE, HOMECARE_QUOTED_STAGE_ID, GA_PROFILE, GA_QUOTED_STAGE_ID } = require('../bitrix/bitrix-profiles');
-const { isMortalDealKey, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY } = require('../bitrix/bitrix-config');
+const { resolveProfile, PROFILE_ACTUAL, HMR_PROFILE, HMR_QUOTED_STAGE_ID, HOMECARE_PROFILE, HOMECARE_QUOTED_STAGE_ID, GA_PROFILE, GA_QUOTED_STAGE_ID, MVT_PROFILE, MVT_QUOTED_STAGE_ID } = require('../bitrix/bitrix-profiles');
+const { isMortalDealKey, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY } = require('../bitrix/bitrix-config');
 const { homecareDealEligibilityProblem } = require('../bitrix/hhc-deal');
 const { groundDealEligibilityProblem } = require('../bitrix/ga-deal');
+const { mvtSpaEligibilityProblem } = require('../bitrix/mvt-spa');
 const bitrixDealApi = require('../bitrix/bitrix-deal.api');
+const bitrixSpaApi = require('../bitrix/bitrix-spa.api');
 const { REQUIRED_STAGE_ID } = require('./quotation-auto-publish.config');
 
 // Private Charter: the Deal of the version must be the Case's linked Deal and carry this request's identity. Resolves a short code or null.
@@ -224,6 +226,9 @@ async function checkForAutomation(ctx, profile, q, found) {
   if (found.serviceKey === GROUND_SERVICE_KEY) {
     return checkGroundDealNow(ctx, q, found.caseRecord);
   }
+  if (found.serviceKey === MVT_SERVICE_KEY) {
+    return checkMvtSpaNow(ctx, q, found.caseRecord);
+  }
   const first = await checkDeal(ctx, profile, q, found);
   if (first.problem || found.commercial) return first;
   const problem = await liveFileProblem(ctx, profile, quotationFieldsForProfile(profile), q, q.bitrixFileId);
@@ -276,4 +281,42 @@ async function checkPrivateCharterDealNow({ prisma, api, env }, q) {
   }
 }
 
-module.exports = { checkDeal, checkForAutomation, checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow, checkHomecareDealOpen, checkGroundDealNow };
+async function checkMvtSpaNow({ env }, q, caseRecord) {
+  const request = caseRecord && caseRecord.serviceRequest;
+  if (!caseRecord || !request || request.serviceKey !== MVT_SERVICE_KEY) return { problem: 'deal_identity_mismatch' };
+  const eligibility = mvtSpaEligibilityProblem(caseRecord, request, { allowClosed: true });
+  if (eligibility) return { problem: eligibility };
+  if (!Number.isInteger(request.userId) || request.userId < 1) return { problem: 'patient_missing' };
+  if (!caseRecord.referenceNumber || caseRecord.referenceNumber !== request.referenceNumber) return { problem: 'reference_mismatch' };
+  const fields = quotationFieldsForProfile(MVT_PROFILE);
+  if (!fields) return { problem: 'bitrix_unavailable' };
+  try {
+    const read = await bitrixSpaApi.getSpaItem(q.bitrixDealId, { env, serviceKey: MVT_SERVICE_KEY, capability: 'quotation' });
+    if (read.status === 'not_found') return { problem: 'deal_not_found' };
+    if (read.status !== 'ok') return { problem: 'bitrix_unavailable' };
+    const { item } = read;
+    if (String(item.id) !== String(q.bitrixDealId) || String(item.categoryId) !== String(MVT_PROFILE.categoryId)) return { problem: 'deal_mismatch' };
+    if (MVT_PROFILE.closedStageIds.includes(item.stageId)) return { problem: 'deal_closed' };
+    if (item.stageId !== MVT_QUOTED_STAGE_ID) return { problem: 'deal_stage_changed' };
+
+    const field = await bitrixSpaApi.getSpaFileField(q.bitrixDealId, fields.FILE, {
+      env, serviceKey: MVT_SERVICE_KEY, capability: 'quotation', allowMultiple: true, fileId: q.bitrixFileId,
+    });
+    if (field.status !== 'ok') return { problem: 'bitrix_file_unverified' };
+    if (!field.file || field.file.id !== q.bitrixFileId) return { problem: 'bitrix_content_differs' };
+    const download = await bitrixDealApi.downloadBitrixFile(field.file, { env, serviceKey: MVT_SERVICE_KEY, capability: 'quotation' });
+    if (download.sha256 !== q.sha256) return { problem: 'bitrix_file_changed' };
+
+    const recheck = await bitrixSpaApi.getSpaItem(q.bitrixDealId, { env, serviceKey: MVT_SERVICE_KEY, capability: 'quotation' });
+    if (recheck.status === 'not_found') return { problem: 'deal_not_found' };
+    if (recheck.status !== 'ok') return { problem: 'bitrix_unavailable' };
+    if (String(recheck.item.id) !== String(q.bitrixDealId) || String(recheck.item.categoryId) !== String(MVT_PROFILE.categoryId)) return { problem: 'deal_mismatch' };
+    if (MVT_PROFILE.closedStageIds.includes(recheck.item.stageId)) return { problem: 'deal_closed' };
+    if (recheck.item.stageId !== MVT_QUOTED_STAGE_ID) return { problem: 'deal_stage_changed' };
+    return { problem: null };
+  } catch {
+    return { problem: 'bitrix_unavailable' };
+  }
+}
+
+module.exports = { checkDeal, checkForAutomation, checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow, checkHomecareDealOpen, checkGroundDealNow, checkMvtSpaNow };

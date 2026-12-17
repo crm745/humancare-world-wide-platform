@@ -24,7 +24,7 @@ async function findDueIds(db, limit, profile = null, excluded = []) {
   const [first = '-', second = '-', third = '-'] = excluded;
   const rows = await db.$queryRaw`
     SELECT i.id AS id FROM integration_inbox i
-    LEFT JOIN bitrix_deal_links l ON l.bitrix_deal_id = i.entity_id
+    LEFT JOIN bitrix_deal_links l ON l.bitrix_deal_id = i.entity_id AND l.entity_type = 'deal'
     WHERE i.source = ${SOURCE} AND i.event_type = ${DEAL_EVENT} AND i.status = 'received'
       AND i.next_attempt_at <= UTC_TIMESTAMP(3)
       AND (i.locked_until IS NULL OR i.locked_until <= UTC_TIMESTAMP(3))

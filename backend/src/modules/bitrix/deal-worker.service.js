@@ -35,19 +35,21 @@
 const os = require('os');
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isPrivateCharterDealWorkerActive, isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey, MORTAL_SERVICE_KEY, GROUND_SERVICE_KEY, COMMERCIAL_DEAL_FLAGS } = require('./bitrix-config');
+const { isPrivateCharterDealWorkerActive, isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey, isMvtSpaKey, MORTAL_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, COMMERCIAL_DEAL_FLAGS } = require('./bitrix-config');
 const { dealServiceFor, dealServiceStatus, pipelineProfileFor } = require('./deal-services');
 const { mortalDealEligibilityProblem } = require('./hmr-deal');
 const { homecareDealEligibilityProblem, REQUIRED_SERVICE_HHC } = require('./hhc-deal');
 const { groundDealEligibilityProblem, GA_REQUIRED_SERVICE_OPTION } = require('./ga-deal');
+const { mvtSpaEligibilityProblem } = require('./mvt-spa');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { assertDealEligible, assertDealCreationAllowed } = require('./deal-outbox');
 const { testMarkerProblem, isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
 const { cutoffProblem, cutoffConfig } = require('./commercial-activation-cutoff');
 const { liveTargets, isLiveTarget } = require('../../common/safety/commercial-live-targets');
 const { DealMappingError } = require('./bitrix-deal');
-const { resolveProfile, eventProfileProblem, activeProfileName, referenceFieldOf, PROFILE_TEST, PROFILE_ACTUAL, PROFILE_HMR, PROFILE_HHC, PROFILE_GA } = require('./bitrix-profiles');
+const { resolveProfile, eventProfileProblem, activeProfileName, referenceFieldOf, PROFILE_TEST, PROFILE_ACTUAL, PROFILE_HMR, PROFILE_HHC, PROFILE_GA, PROFILE_MVT } = require('./bitrix-profiles');
 const { linkProfileProblem, dealProblem } = require('./bitrix-profile-runtime');
+const bitrixSpaApi = require('./bitrix-spa.api');
 const { serviceValueProblem } = require('./deal-document-safeguards');
 const bitrixDealApi = require('./bitrix-deal.api');
 const defaultStore = require('./deal-outbox.store');
@@ -91,7 +93,7 @@ const makeWorkerId = () => `${os.hostname()}:${process.pid}:${crypto.randomBytes
 
 function buildContext(overrides = {}) {
   const ctx = {
-    prisma: defaultPrisma, store: defaultStore, api: bitrixDealApi, env: process.env, log: console,
+    prisma: defaultPrisma, store: defaultStore, api: bitrixDealApi, spaApi: bitrixSpaApi, env: process.env, log: console,
     reportFailures: reportDealFailures, workerId: makeWorkerId(), ...overrides,
   };
   // The real worker (no overrides) shares ONE gateway with every other Bitrix worker of the process; a pass with its own env/scope (tests, guarded
@@ -197,11 +199,15 @@ async function retryLater(ctx, claim, kind, err) {
 // ---- the two flows -------------------------------------------------------------------------------------------------
 
 // What every Deal API call is made with. A Commercial call names its service, so the API checks that service's switch and not Private Charter's.
-const callOptions = (ctx, claim) => ({ env: ctx.env, ...((isCommercialDealKey(claim.serviceKey) || isMortalDealKey(claim.serviceKey) || isHomecareDealKey(claim.serviceKey) || isGroundDealKey(claim.serviceKey)) && { serviceKey: claim.serviceKey }) });
+const callOptions = (ctx, claim) => ({ env: ctx.env, ...((isCommercialDealKey(claim.serviceKey) || isMortalDealKey(claim.serviceKey) || isHomecareDealKey(claim.serviceKey) || isGroundDealKey(claim.serviceKey) || isMvtSpaKey(claim.serviceKey)) && { serviceKey: claim.serviceKey }) });
 
 // The reference lookup. The test pipeline is searched with its defaults, the other profile with its own category and reference field. Private Charter
 // searches EVERY category, so a Deal that was moved is still found.
-function lookupReference(ctx, claim, reference) {
+async function lookupReference(ctx, claim, reference) {
+  if (isMvtSpaKey(claim.serviceKey)) {
+    const found = await ctx.spaApi.findSpaItemsByTitle(reference, callOptions(ctx, claim));
+    return { status: found.status, dealIds: found.itemIds || [], stageId: found.stageId || null, reason: found.reason };
+  }
   const options = { ...callOptions(ctx, claim), ...(claim.profile.name !== PROFILE_TEST && { profile: claim.profile }), ...(claim.serviceKey === PRIVATE_CHARTER_KEY && { anyCategory: true }) };
   return ctx.api.findDealsByReference(reference, options);
 }
@@ -277,6 +283,10 @@ function groundIdentityProblem(ctx, claim, caseRecord, dealId, deal) {
 }
 
 function groundPreCreate(ctx, claim, caseRecord) {
+  return referencePreCreate(ctx, claim, caseRecord, (reason) => manualReview(ctx, claim, reason), 'dead_letter:precheck_lookup_not_conclusive');
+}
+
+function mvtPreCreate(ctx, claim, caseRecord) {
   return referencePreCreate(ctx, claim, caseRecord, (reason) => manualReview(ctx, claim, reason), 'dead_letter:precheck_lookup_not_conclusive');
 }
 
@@ -394,6 +404,10 @@ async function createFlow(ctx, claim, caseRecord) {
     const refused = await groundPreCreate(ctx, claim, caseRecord);
     if (refused) return refused.done;
   }
+  if (isMvtSpaKey(claim.serviceKey)) {
+    const refused = await mvtPreCreate(ctx, claim, caseRecord);
+    if (refused) return refused.done;
+  }
 
   // Before any call evidence: a refusal here means crm.deal.add was never sent.
   if (guarded) {
@@ -422,14 +436,19 @@ async function createFlow(ctx, claim, caseRecord) {
 
   let created;
   try {
-    created = await ctx.api.createDeal(fields, callOptions(ctx, claim));
+    if (isMvtSpaKey(claim.serviceKey)) {
+      const spaCreated = await ctx.spaApi.createSpaItem(fields, callOptions(ctx, claim));
+      created = { dealId: spaCreated.itemId };
+    } else {
+      created = await ctx.api.createDeal(fields, callOptions(ctx, claim));
+    }
   } catch (err) {
     const kind = classifyCallError(err); // the gateway has already told the breaker, once, at the API layer
     // The portal refused to execute the call (rate limit, credential) or could not be reached before sending: nothing was created, retry later.
     if (kind === 'blocking' || kind === 'unsent' || kind === 'deferred') return retryLater(ctx, claim, kind, err);
-    if (err instanceof bitrixDealApi.BitrixDealCallError && err.outcome === 'definitive') return failDefinitively(ctx, claim, err.message);
+    if ((err instanceof bitrixDealApi.BitrixDealCallError || err instanceof bitrixSpaApi.BitrixSpaCallError) && err.outcome === 'definitive') return failDefinitively(ctx, claim, err.message);
     // Anything else (timeout, lost connection, 5xx, unusable answer, unexpected error): the Deal may exist.
-    const code = err instanceof bitrixDealApi.BitrixDealCallError ? err.message : 'unexpected_error_during_call';
+    const code = (err instanceof bitrixDealApi.BitrixDealCallError || err instanceof bitrixSpaApi.BitrixSpaCallError) ? err.message : 'unexpected_error_during_call';
     return markAmbiguous(ctx, claim, code, RECONCILE_FIRST_DELAY_SECONDS);
   }
   if (claim.serviceKey === PRIVATE_CHARTER_KEY) {
@@ -606,8 +625,8 @@ async function reconcileFlow(ctx, claim, caseRecord) {
 // is left untouched (its lease runs out and it returns to its state). The profile then drives the category, the stage, the field
 // mapping and the reference lookup of every flow below.
 function profileGate(ctx, claim) {
-  // HMR runs on its own fixed Category 16 profile, whatever BITRIX_DEAL_PROFILE says; every other service on the configured one, as before.
-  const active = (isMortalDealKey(claim.serviceKey) || isHomecareDealKey(claim.serviceKey) || isGroundDealKey(claim.serviceKey)) ? pipelineProfileFor(dealServiceFor(claim.serviceKey), ctx.env) : resolveProfile(ctx.env);
+  // HMR, HHC, GA and MVT run on their own fixed profiles, whatever BITRIX_DEAL_PROFILE says; every other service on the configured one, as before.
+  const active = (isMortalDealKey(claim.serviceKey) || isHomecareDealKey(claim.serviceKey) || isGroundDealKey(claim.serviceKey) || isMvtSpaKey(claim.serviceKey)) ? pipelineProfileFor(dealServiceFor(claim.serviceKey), ctx.env) : resolveProfile(ctx.env);
   const problem = eventProfileProblem(claim.payload, active);
   if (problem) return { problem };
   // A Deal is never created or searched for without the profile's Case reference field (no fallback to the title).
@@ -661,6 +680,13 @@ async function processClaim(ctx, claim) {
       ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (${problem}).`);
       return false;
     }
+  } else if (isMvtSpaKey(claim.serviceKey)) {
+    const problem = mvtSpaEligibilityProblem(caseRecord, caseRecord && caseRecord.serviceRequest, { allowClosed: claim.fromStatus === 'ambiguous' })
+      || (caseRecord.serviceRequest.serviceKey !== claim.serviceKey ? 'service_mismatch' : null);
+    if (problem) {
+      ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (${problem}).`);
+      return false;
+    }
   } else {
     try {
       assertDealEligible(caseRecord, caseRecord && caseRecord.serviceRequest);
@@ -685,7 +711,7 @@ async function processClaim(ctx, claim) {
     // request that is not approved. Nothing is sent and nothing is written; the event is left as it is (its lease
     // runs out and it returns to pending), so it can still be sent once the request is approved.
     // Commercial requests have no review step, so there is no approval to wait for.
-    if (!commercial && !isMortalDealKey(claim.serviceKey) && !isHomecareDealKey(claim.serviceKey) && !isGroundDealKey(claim.serviceKey)) {
+    if (!commercial && !isMortalDealKey(claim.serviceKey) && !isHomecareDealKey(claim.serviceKey) && !isGroundDealKey(claim.serviceKey) && !isMvtSpaKey(claim.serviceKey)) {
       try {
         assertDealCreationAllowed(caseRecord, caseRecord.serviceRequest);
       } catch (err) {
@@ -710,6 +736,7 @@ function servicesToServe(ctx) {
     if (eventIds && isMortalDealKey(serviceKey)) return dealServiceStatus(serviceKey, ctx.env).active ? [{ serviceKey, profileName: PROFILE_HMR }] : [];
     if (eventIds && isHomecareDealKey(serviceKey)) return dealServiceStatus(serviceKey, ctx.env).active ? [{ serviceKey, profileName: PROFILE_HHC }] : [];
     if (eventIds && isGroundDealKey(serviceKey)) return dealServiceStatus(serviceKey, ctx.env).active ? [{ serviceKey, profileName: PROFILE_GA }] : [];
+    if (eventIds && isMvtSpaKey(serviceKey)) return dealServiceStatus(serviceKey, ctx.env).active ? [{ serviceKey, profileName: PROFILE_MVT }] : [];
     return eventIds && isCommercialDealKey(serviceKey) && dealServiceStatus(serviceKey, ctx.env).active ? [commercialService(serviceKey)] : [];
   }
   const services = [];
@@ -722,6 +749,7 @@ function servicesToServe(ctx) {
     if (dealServiceStatus(MORTAL_SERVICE_KEY, ctx.env).active) services.push({ serviceKey: MORTAL_SERVICE_KEY, profileName: PROFILE_HMR });
     if (dealServiceStatus('homecare', ctx.env).active) services.push({ serviceKey: 'homecare', profileName: PROFILE_HHC });
     if (dealServiceStatus(GROUND_SERVICE_KEY, ctx.env).active) services.push({ serviceKey: GROUND_SERVICE_KEY, profileName: PROFILE_GA });
+    if (dealServiceStatus(MVT_SERVICE_KEY, ctx.env).active) services.push({ serviceKey: MVT_SERVICE_KEY, profileName: PROFILE_MVT });
   }
   return services;
 }
@@ -736,7 +764,7 @@ async function serveService(ctx, { serviceKey, profileName }, counters) {
       isProductionDataEnvironment(ctx.env), expectedPatientName(ctx.env), targets, ctx.env,
     );
     for (const id of ids) {
-      if ((isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey)) && fromStatus === 'ambiguous' && lookupFailures >= MAX_CONSECUTIVE_LOOKUP_FAILURES) {
+      if ((isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey) || isMvtSpaKey(serviceKey)) && fromStatus === 'ambiguous' && lookupFailures >= MAX_CONSECUTIVE_LOOKUP_FAILURES) {
         ctx.log.warn(`[deal-worker] ${serviceKey}: reconciliation stopped for this pass after ${lookupFailures} failed lookups in a row.`);
         break;
       }

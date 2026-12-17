@@ -8,7 +8,7 @@ import { displayNameOf, countryDisplay } from '../../lib/countryNames';
 import { pickRequestCountry, pickRequestPhoneCountry } from '../../lib/requestForm';
 import { isValidMobileNumber } from '../../lib/validators';
 import {
-  AGE_MAX, CITY_MAX, GENDERS, MVT_SCOPES, cityErrorMessage, cityProblems, defaultCountryIso, freeTextProblem, isValidMvtAge, isValidMvtName, mvtStep1Problems, mvtText,
+  AGE_MAX, CITY_MAX, GENDERS, MVT_RELATIONSHIPS, MVT_SCOPES, cityErrorMessage, cityProblems, defaultCountryIso, freeTextProblem, isValidMvtAge, isValidMvtName, mvtStep1Problems, mvtText,
   textErrorMessage,
 } from '../../lib/medicalValueTravel';
 import { CountryPicker } from '../NationalityPhone';
@@ -31,6 +31,11 @@ export function MvtStep1() {
   const required = t('req_required');
   const places = cityProblems({ scope: draft.treatmentScope, countryIso: draft.countryIso, location: draft.location, originCity: draft.originCity, dest: draft.dest, destCity: draft.destCity });
   const scopeLabels = Object.fromEntries(MVT_SCOPES.map((scope) => [scope, mvtText(t, `mvt_scope_${scope}`)]));
+  const relationLabels = Object.fromEntries(MVT_RELATIONSHIPS.map((r) => {
+    const key = `rd_rel_${r.toLowerCase()}`;
+    const translated = t(key);
+    return [r, translated && translated !== key ? translated : r];
+  }));
 
   // The Country starts as the account's Nationality, else the country of its phone number; with neither it stays empty and the person picks one. Only
   // while nothing has been chosen: once a country is set (by default or by hand) it is never overwritten.
@@ -82,6 +87,15 @@ export function MvtStep1() {
             {attempted && !draft.gender ? <Text className="mt-1 text-[12px] text-danger">{required}</Text> : null}
           </View>
         </View>
+      </Anchor>
+
+      <Anchor id="relation">
+        <FieldLabel>{mvtText(t, 'mvt_relationship')}</FieldLabel>
+        <Select
+          value={draft.relation} options={MVT_RELATIONSHIPS} labels={relationLabels}
+          onChange={(relation) => updateDraft({ relation })}
+          title={mvtText(t, 'mvt_relationship')} placeholder={mvtText(t, 'mvt_relationship_placeholder')}
+        />
       </Anchor>
 
       <Anchor id="country">
