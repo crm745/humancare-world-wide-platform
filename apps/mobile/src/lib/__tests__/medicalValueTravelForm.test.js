@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  MVT_SPECIALTIES, MVT_SCOPES, MVT_OTHER_SPECIALTY, MVT_TEXT, isMvtService, mvtText, isValidMvtName, isValidMvtAge, defaultCountryIso, isValidTreatmentDate, cityProblems,
+  MVT_SPECIALTIES, MVT_SCOPES, MVT_RELATIONSHIPS, MVT_OTHER_SPECIALTY, MVT_TEXT, isMvtService, mvtText, isValidMvtName, isValidMvtAge, defaultCountryIso, isValidTreatmentDate, cityProblems,
   mvtStep1Problems, mvtStep2Problems, buildMvtPayload, contactE164, cityRef, parseMvtDescription, isNewMvtRequest, mvtFromRequest, freeTextProblem, HISTORY_MAX, OTHER_MAX, CITY_MAX,
 } = require('../medicalValueTravel');
 const backend = require('../../../../../backend/src/modules/requests/medical-value-travel.validation');
@@ -364,9 +364,14 @@ describe('the forms', () => {
     expect(read('app/request/step1.js')).toContain('if (isMvtService(draft.service)) return <MvtStep1 />;');
     expect(read('app/request/step2.js')).toContain('if (isMvtService(draft.service)) return <MvtStep2 />;');
   });
-  test('Step 1 order: scope, name, age and gender, country, contact, the two cities (the treatment is Step 2)', () => {
+  test('Step 1 order: scope, name, age and gender, relation, country, contact, the two cities (the treatment is Step 2)', () => {
     const anchors = [...step1.matchAll(/<Anchor id="(\w+)"/g)].map((m) => m[1]);
-    expect(anchors).toEqual(['scope', 'name', 'age', 'country', 'phone', 'location', 'dest']);
+    expect(anchors).toEqual(['scope', 'name', 'age', 'relation', 'country', 'phone', 'location', 'dest']);
+  });
+  test('Relationship picker includes all 10 confirmed options and buildMvtPayload sends it when chosen', () => {
+    expect(MVT_RELATIONSHIPS).toEqual(['Self', 'Father', 'Mother', 'Brother', 'Sister', 'Spouse', 'Son', 'Daughter', 'Friend', 'Other']);
+    expect(buildMvtPayload(draft({ relation: 'Mother' }), NOW).relationship).toBe('Mother');
+    expect(buildMvtPayload(draft(), NOW)).not.toHaveProperty('relationship');
   });
   test('Step 2 order: the date, the specialty, the Other text (only for Other), the Medical History, the reports; nothing transport-related and no urgency', () => {
     const anchors = [...step2.matchAll(/<Anchor id="(\w+)"/g)].map((m) => m[1]);

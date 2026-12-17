@@ -17,7 +17,8 @@ const express = require('express');
 const { prisma } = require('../../db/prisma');
 
 const SOURCE = 'bitrix24';
-const SUPPORTED_EVENTS = new Set(['ONCRMDEALUPDATE']);
+const SUPPORTED_EVENTS = new Set(['ONCRMDEALUPDATE', 'ONCRMDYNAMICITEMUPDATE']);
+const MVT_SPA_ENTITY_TYPE_ID = 1042;
 const MIN_TOKEN_LENGTH = 16;
 const DEAL_ID = /^[1-9]\d{0,17}$/;
 
@@ -55,18 +56,24 @@ function makeHandler({ db = prisma, env = process.env, log = console } = {}) {
     const event = typeof body.event === 'string' ? body.event.toUpperCase() : '';
     const fields = isObject(body.data) && isObject(body.data.FIELDS) ? body.data.FIELDS : {};
     const dealId = typeof fields.ID === 'string' || typeof fields.ID === 'number' ? String(fields.ID) : '';
+    const rawEntityTypeId = fields.ENTITY_TYPE_ID != null ? Number(fields.ENTITY_TYPE_ID) : null;
+    const isSpaEvent = event === 'ONCRMDYNAMICITEMUPDATE';
     if (!event || !DEAL_ID.test(dealId)) return res.status(400).json({ ok: false });
+    if (isSpaEvent && rawEntityTypeId !== null && rawEntityTypeId !== MVT_SPA_ENTITY_TYPE_ID) {
+      return res.status(200).json({ ok: true });
+    }
 
     const occurredAt = parseTimestamp(body.ts);
     const status = SUPPORTED_EVENTS.has(event) ? 'received' : 'ignored';
+    const entityType = isSpaEvent ? 'spa' : 'deal';
     const data = (externalEventId) => ({
           source: SOURCE,
           externalEventId,
           eventType: event.slice(0, 64),
-          entityType: 'deal',
+          entityType,
           entityId: dealId,
           externalOccurredAt: occurredAt,
-          payload: { event, dealId, ts: occurredAt ? occurredAt.toISOString() : null },
+          payload: { event, dealId, ...(isSpaEvent && { entityType, entityTypeId: MVT_SPA_ENTITY_TYPE_ID }), ts: occurredAt ? occurredAt.toISOString() : null },
           status,
           lastError: status === 'ignored' ? 'quarantined:unsupported_event' : null,
           nextAttemptAt: new Date(0), // due at once: no application clock involved

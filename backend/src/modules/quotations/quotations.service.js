@@ -24,7 +24,7 @@ const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { quotationCaseProblem } = require('./quotation-eligibility');
-const { checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow, checkHomecareDealOpen, checkGroundDealNow } = require('./quotation-deal-check');
+const { checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow, checkHomecareDealOpen, checkGroundDealNow, checkMvtSpaNow } = require('./quotation-deal-check');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { commercialProtection, PROTECTIONS } = require('./commercial-quotation-protection');
 const { privateCharterProtection, PROTECTIONS: PRIVATE_CHARTER_PROTECTIONS } = require('./private-charter-quotation-protection');
@@ -331,9 +331,11 @@ async function liveDealCheck(ctx, quotationId, revision) {
       ? await checkHomecareDealNow(ctx, q, caseRecord)
       : isGroundCase(caseRecord)
         ? await checkGroundDealNow(ctx, q, caseRecord)
-        : commercial
-          ? await checkCommercialDealNow(ctx, q, caseRecord)
-          : await checkPrivateCharterDealNow(ctx, q);
+        : caseRecord && caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey === 'medvalue'
+          ? await checkMvtSpaNow(ctx, q, caseRecord)
+          : commercial
+            ? await checkCommercialDealNow(ctx, q, caseRecord)
+            : await checkPrivateCharterDealNow(ctx, q);
   if (result.problem) throw conflict(result.problem, DEAL_REFUSALS[result.problem] || 'The Bitrix24 Deal does not match this quotation, so it was not published.');
   return { revision: q.revision, facts: result.facts };
 }

@@ -47,6 +47,7 @@ export const MVT_SPECIALTIES = [
 ];
 export const MVT_OTHER_SPECIALTY = 'Other';
 export const GENDERS = ['Male', 'Female', 'Other'];
+export const MVT_RELATIONSHIPS = ['Self', 'Father', 'Mother', 'Brother', 'Sister', 'Spouse', 'Son', 'Daughter', 'Friend', 'Other'];
 
 export const NAME_MAX = 191;
 export const AGE_MAX = 129;
@@ -84,6 +85,8 @@ export const MVT_TEXT = {
   mvt_err_too_long: 'Use at most {{max}} characters.',
   mvt_err_chars: 'This text contains characters that cannot be saved.',
   mvt_err_one_line: 'Enter this on a single line.',
+  mvt_relationship: 'Relationship to patient',
+  mvt_relationship_placeholder: 'Select relationship',
 };
 const fill = (text, values) => (values ? text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, name) => (values[name] == null ? '' : String(values[name]))) : text);
 // The text for a key: the translation when there is one, else the English default. `t` is the app's translate function (it returns the key itself when
@@ -263,6 +266,7 @@ export function buildMvtPayload(draft, now = new Date()) {
     patientName: d.name,
     patientAge: Number(String(d.age).trim()),
     patientGender: d.gender,
+    ...(d.relationship || d.relation ? { relationship: d.relationship || d.relation } : {}),
     country: d.countryIso,
     patientContact: contactE164(d.cc, d.phone),
     currentCity: cityRef(d.originCity, d.location),

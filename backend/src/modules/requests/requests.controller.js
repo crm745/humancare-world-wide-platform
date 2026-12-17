@@ -35,10 +35,11 @@ const { resolveCityRefs, getVerifiedCity } = require('../geo/geo.service');
 const { isTeleStructuredRequest, isStructuredTeleRow, validateTeleRequest } = require('./tele-consultation.validation');
 const { toPatientRequest, toPatientRequests } = require('./request-response');
 const { isMortalKey, isMortalRequestKey, OLD_MORTAL_KEYS, validateMortalRequest } = require('./mortal-remains.validation');
-const { isMortalDealKey, isGroundDealKey } = require('../bitrix/bitrix-config');
+const { isMortalDealKey, isGroundDealKey, isMvtSpaKey } = require('../bitrix/bitrix-config');
 const { afterMortalScanClean } = require('../bitrix/hmr-document-auto-share');
 const { afterHomecareUpload } = require('../bitrix/hhc-document-auto-share');
 const { afterGroundScanClean } = require('../bitrix/ga-document-auto-share');
+const { afterMvtScanClean } = require('../bitrix/mvt-document-auto-share');
 const { isHomeKey, validateHomeRequest } = require('./home-healthcare.validation');
 const { isMvtStructuredRequest, cityRefOf, validateMvtRequest } = require('./medical-value-travel.validation');
 const { isMarineStructuredRequest, cityRefOf: marineCityRefOf, validateMarineRequest } = require('./marine-medical-safety.validation');
@@ -538,6 +539,9 @@ async function uploadRequestDocument(req, res, next) {
       }
       if (isGroundDealKey(request.serviceKey)) {
         await afterGroundScanClean({ requestId: request.id, documentId: document.id }).catch(() => undefined);
+      }
+      if (isMvtSpaKey(request.serviceKey)) {
+        await afterMvtScanClean({ requestId: request.id, documentId: document.id }).catch(() => undefined);
       }
       if (request.serviceKey === 'homecare') {
         // HHC is approved only after the selected report count is present as clean Case documents. A failed scan never reaches this point.

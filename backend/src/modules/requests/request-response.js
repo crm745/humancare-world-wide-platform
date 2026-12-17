@@ -9,7 +9,8 @@
 // for what goes out in a response.
 
 const { criticalLevelList, PRIVATE_CHARTER_KEY, isCommercialAirKey, isGroundKey, isMortalRequestKey } = require('../../common/constants/request.constants');
-const { PROFILE_ACTUAL } = require('../bitrix/bitrix-profiles');
+const { PROFILE_ACTUAL, MVT_STAGES } = require('../bitrix/bitrix-profiles');
+const { MVT_SERVICE_KEY } = require('../bitrix/bitrix-config');
 const { toThousandths } = require('../payments/payment-money');
 
 // How a Private Charter request is tracked on the phone.
@@ -191,7 +192,7 @@ const REQUEST_FIELDS = [
   'id', 'referenceNumber', 'status', 'serviceType', 'serviceKey',
   'patientName', 'patientAge', 'patientGender', 'patientLocation', 'patientContact',
   'origin', 'destination', 'country', 'preferredDate', 'careLevel', 'description',
-  'deceasedRelation', 'placeOfDeath', 'dateOfDeath', 'transferScope', 'transportMode', 'careRequirement', 'caretakerTypes', 'specialty', 'otherSpecialty', 'consultationType',
+  'deceasedRelation', 'placeOfDeath', 'dateOfDeath', 'transferScope', 'transportMode', 'careRequirement', 'caretakerTypes', 'specialty', 'otherSpecialty', 'relationship', 'consultationType',
   'companyName', 'employeeCount', 'selectedProgrammes',
   'mobility', 'equipOxygen', 'equipCardiacMonitor', 'equipVentilator', 'urgency',
   'travelType', 'criticalLevel', 'oxygenRequired', 'oxygenFlowLpm',
@@ -231,6 +232,39 @@ function toPatientCase(caseRecord) {
 }
 
 // One request as the patient's phone gets it.
+const MVT_MILESTONE_KEYS = Object.freeze(['enquiry', 'quotation', 'in_progress', 'confirm', 'completed']);
+const MVT_REASON_TO_MILESTONE = Object.freeze(
+  Object.fromEntries(Object.entries(MVT_STAGES).map(([stageId, entry]) => [`bitrix:${stageId}`, entry.milestone])),
+);
+
+// Medical Value Travel: patient-facing 5-stage tracking (Enquiry, Quotation, In Progress, Confirm, Case Completed).
+// Internal operational stages are never exposed.
+function addMvtTracking(out, request, caseRecord) {
+  if (!request || request.serviceKey !== MVT_SERVICE_KEY || caseRecord === undefined) return;
+  if (!isObject(caseRecord)) {
+    out.mvtTracking = { currentStage: 'enquiry', quotationAccepted: false };
+    return;
+  }
+  const events = Array.isArray(caseRecord.stageEvents) ? caseRecord.stageEvents : [];
+  let furthest = 0;
+  for (const ev of events) {
+    if (!isObject(ev)) continue;
+    const milestone = MVT_REASON_TO_MILESTONE[ev.reasonCode];
+    const idx = milestone ? MVT_MILESTONE_KEYS.indexOf(milestone) : -1;
+    if (idx > furthest) furthest = idx;
+  }
+  if (caseRecord.status === 'scheduled') furthest = Math.max(furthest, 1);
+  if (caseRecord.status === 'in_progress') furthest = Math.max(furthest, 2);
+  if (caseRecord.status === 'completed') furthest = 4;
+  const quotations = Array.isArray(caseRecord.quotations) ? caseRecord.quotations : [];
+  const quotationAccepted = quotations.some((q) => isObject(q) && q.status === 'accepted' && q.supersededAt == null);
+  out.mvtTracking = {
+    currentStage: MVT_MILESTONE_KEYS[furthest],
+    quotationAccepted,
+    stages: MVT_MILESTONE_KEYS,
+  };
+}
+
 function toPatientRequest(request, options = {}) {
   if (!isObject(request)) return request;
   const out = pick(request, REQUEST_FIELDS);
@@ -244,6 +278,7 @@ function toPatientRequest(request, options = {}) {
   addQuotationAccepted(out, request, 'case' in request ? request.case : undefined);
   addHmrTracking(out, request, 'case' in request ? request.case : undefined);
   addHomecareTracking(out, request, 'case' in request ? request.case : undefined);
+  addMvtTracking(out, request, 'case' in request ? request.case : undefined);
   if ('requestDocuments' in request) {
     out.requestDocuments = pickEach(request.requestDocuments, REQUEST_DOCUMENT_FIELDS);
     // Phase 5: this server remembers the app's upload ids, so a document list WITHOUT an id for a file the app sent really means the server does not have it. An older server
@@ -264,6 +299,7 @@ function toPatientListRequest(request) {
   addQuotationAccepted(out, request, 'case' in request ? caseRecord : undefined);
   addHmrTracking(out, request, 'case' in request ? caseRecord : undefined);
   addHomecareTracking(out, request, 'case' in request ? caseRecord : undefined);
+  addMvtTracking(out, request, 'case' in request ? caseRecord : undefined);
   return out;
 }
 

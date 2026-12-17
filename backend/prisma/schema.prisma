@@ -595,6 +595,7 @@ model ServiceRequest {
   // and on requests made before these columns (those keep them inside the description).
   specialty         String?   @db.VarChar(191)
   otherSpecialty    String?   @map("other_specialty") @db.VarChar(191)
+  relationship      String?   @map("relationship") @db.VarChar(32)
   // Teleconsultation only (validated by the API): "online" | "house_call". A House Call's Domestic / International scope is in transfer_scope. NULL otherwise
   // and on requests made before this column (those keep it inside the description).
   consultationType  String?   @map("consultation_type") @db.VarChar(16)
@@ -1000,7 +1001,9 @@ model BitrixDealLink {
   id                 Int       @id @default(autoincrement())
   caseId             Int       @unique @map("case_id")
   case               Case      @relation(fields: [caseId], references: [id], onDelete: Restrict)
-  bitrixDealId       String?   @unique @db.VarChar(32) @map("bitrix_deal_id")
+  entityType         String    @default("deal") @db.VarChar(16) @map("entity_type") // "deal" | "spa" | "lead"
+  entityTypeId       Int?      @map("entity_type_id") // 2 for Deal, 1042 for MVT SPA
+  bitrixDealId       String?   @db.VarChar(32) @map("bitrix_deal_id")
   categoryId         String?   @db.VarChar(16) @map("category_id") // Bitrix CATEGORY_ID (the pipeline), as returned
   // The Bitrix profile this Deal belongs to: "test" (Category 38) | "actual" (Category 0). Stamped when the link is created (from BITRIX_DEAL_PROFILE) and
   // checked by every worker; NULL only where no profile was configured, which is read as "test" and NEVER as "actual".
@@ -1021,6 +1024,8 @@ model BitrixDealLink {
 
   // Phase 2: lets case_quotations reference (id, case_id), so a quotation's Deal link must belong to the quotation's own Case.
   @@unique([id, caseId])
+  @@unique([entityType, bitrixDealId])
+  @@index([bitrixDealId])
   @@index([syncStatus, lastAttemptAt])
   @@map("bitrix_deal_links")
 }

@@ -49,6 +49,18 @@ const MVT_SERVICE_TYPE = 'Medical Value Travel';
 
 const SCOPES = { domestic: 'Domestic', international: 'International' };
 const GENDERS = { male: 'Male', female: 'Female', other: 'Other' };
+const RELATIONSHIPS = {
+  self: 'Self',
+  father: 'Father',
+  mother: 'Mother',
+  brother: 'Brother',
+  sister: 'Sister',
+  spouse: 'Spouse',
+  son: 'Son',
+  daughter: 'Daughter',
+  friend: 'Friend',
+  other: 'Other',
+};
 const OTHER_SPECIALTY = 'Other';
 // The approved initial list, in the order shown. The mobile app holds the same list (lib/medicalValueTravel.js); a test fails when the two differ.
 const SPECIALTIES = [
@@ -95,7 +107,7 @@ const OFFSET_MAX = 840;
 // of them and keeps the generic rules.
 const STRUCTURED_MARKERS = ['treatmentScope', 'specialty', 'otherSpecialty', 'medicalHistory', 'currentCity', 'destinationCity'];
 const ALLOWED_FIELDS = new Set([
-  'serviceType', 'serviceKey', 'treatmentScope', 'patientName', 'patientAge', 'patientGender', 'country', 'patientContact', 'currentCity', 'destinationCity',
+  'serviceType', 'serviceKey', 'treatmentScope', 'patientName', 'patientAge', 'patientGender', 'relationship', 'country', 'patientContact', 'currentCity', 'destinationCity',
   'preferredDate', 'utcOffsetMinutes', 'specialty', 'otherSpecialty', 'medicalHistory',
 ]);
 
@@ -288,6 +300,13 @@ function validateMvtRequest(body, { now = new Date(), cities = {} } = {}) {
   const gender = typeof body.patientGender === 'string' ? GENDERS[body.patientGender.trim().toLowerCase()] : undefined;
   if (!gender) return { error: 'patientGender must be Male, Female or Other' };
 
+  let relationship = null;
+  if (!missing(body.relationship) && body.relationship !== '') {
+    const rel = typeof body.relationship === 'string' ? RELATIONSHIPS[body.relationship.trim().toLowerCase()] : undefined;
+    if (!rel) return { error: `relationship must be one of: ${Object.values(RELATIONSHIPS).join(', ')}` };
+    relationship = rel;
+  }
+
   // The country arrives as its ISO code and is stored as its name.
   const countryCode = typeof body.country === 'string' ? body.country.trim().toUpperCase() : '';
   if (!/^[A-Z]{2}$/.test(countryCode) || !COUNTRY_NAME.has(countryCode)) return { error: 'country must be a two-letter ISO 3166-1 country code, for example "IN"' };
@@ -357,6 +376,7 @@ function validateMvtRequest(body, { now = new Date(), cities = {} } = {}) {
     patientName: name,
     patientAge: age,
     patientGender: gender,
+    ...(relationship !== null && { relationship }),
     country: COUNTRY_NAME.get(countryCode),
     patientContact: phone.number,
     origin: currentCity.text,
@@ -383,7 +403,7 @@ function validateMvtRequest(body, { now = new Date(), cities = {} } = {}) {
 }
 
 module.exports = {
-  MVT_SERVICE_KEY, MVT_SERVICE_TYPE, SCOPES, SPECIALTIES, OTHER_SPECIALTY, NAME_MAX, OTHER_MAX, HISTORY_MAX, AGE_MAX,
+  MVT_SERVICE_KEY, MVT_SERVICE_TYPE, SCOPES, RELATIONSHIPS, SPECIALTIES, OTHER_SPECIALTY, NAME_MAX, OTHER_MAX, HISTORY_MAX, AGE_MAX,
   isMvtStructuredRequest, isNewMvtFormat, mvtFieldsOf, cityRefOf, validateMvtRequest, composeMvtDescription, parseMvtDescription,
   hasDisallowedControl, hasUnpairedSurrogate, calendarDate, patientToday,
 };
