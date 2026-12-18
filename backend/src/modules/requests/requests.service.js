@@ -366,7 +366,7 @@ async function listRequestsForUser(userId, { status } = {}) {
   const requests = await prisma.serviceRequest.findMany({
     where,
     orderBy: { createdAt: 'desc' },
-    include: { case: { select: { status: true, bitrixDealLink: { select: { profile: true } }, stageEvents: { select: { stage: true } }, quotations: ACCEPTED_QUOTATION } } },
+    include: { case: { select: { status: true, bitrixDealLink: { select: { profile: true } }, stageEvents: { select: { stage: true, reasonCode: true } }, quotations: ACCEPTED_QUOTATION } } },
   });
   return attachHmrTrackingContext(prisma, requests);
 }

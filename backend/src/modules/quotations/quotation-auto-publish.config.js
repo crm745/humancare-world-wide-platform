@@ -25,12 +25,12 @@
 //   Commercial       the same development databases (E2E-TEST records only), or EXPLICITLY configured production (common/safety/test-data-marker.js:
 //                    NODE_ENV, BITRIX_PRODUCTION_DATA_ENABLED and a non-development database together; NODE_ENV alone is refused)
 const { isQuotationSyncActive, isPrivateCharterAutoPublishRequested, bitrixHostProblem } = require('../bitrix/bitrix-config');
-const { commercialQuotationKeys, homecareQuotationOn, groundQuotationOn } = require('./quotation-eligibility');
+const { commercialQuotationKeys, homecareQuotationOn, groundQuotationOn, mvtQuotationOn } = require('./quotation-eligibility');
 const { DEVELOPMENT_DATABASES, isDevelopmentDatabase } = require('../../common/safety/development-databases');
 const { isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
 const { NON_PRODUCTION_NAME } = require('../../common/safety/case-reference');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
-const { resolveProfile, PROFILE_ACTUAL, HOMECARE_PROFILE, GA_PROFILE } = require('../bitrix/bitrix-profiles');
+const { resolveProfile, PROFILE_ACTUAL, HOMECARE_PROFILE, GA_PROFILE, MVT_PROFILE } = require('../bitrix/bitrix-profiles');
 const { quotationFieldsForProfile } = require('../bitrix/quotation-outbox');
 
 // The Bitrix Category 0 stage the Deal must be in ("Quoted"). Fixed here on purpose: it is not configurable.
@@ -131,7 +131,8 @@ function readSettings(env = process.env) {
   // own: it never needs, and never enables, Private Charter or Commercial, and their gates never depend on it.
   const homecareOn = homecareQuotationOn(env);
   const groundOn = groundQuotationOn(env);
-  if (production && !((commercial.length || homecareOn || groundOn || isPrivateCharterAutoPublishRequested(env)) && isProductionDataEnvironment(env))) return { problem: 'refused_in_production' };
+  const mvtOn = mvtQuotationOn(env);
+  if (production && !((commercial.length || homecareOn || groundOn || mvtOn || isPrivateCharterAutoPublishRequested(env)) && isProductionDataEnvironment(env))) return { problem: 'refused_in_production' };
   const from = isUtcText(env.QUOTATION_AUTO_PUBLISH_FROM) ? new Date(env.QUOTATION_AUTO_PUBLISH_FROM) : null;
   // Only production Private Charter can run without the shared cutoff (it has its own).
   if (!from && !(production && isPrivateCharterAutoPublishRequested(env))) return { problem: 'cutoff_missing_or_invalid' };
@@ -156,11 +157,12 @@ function readSettings(env = process.env) {
   if (needsActualProfile && !quotationFieldsForProfile(profile)) return { problem: 'quotation_fields_not_configured' };
   const homecareFieldsProblem = homecareOn && !quotationFieldsForProfile(HOMECARE_PROFILE) ? 'homecare_quotation_fields_not_configured' : null;
   const groundFieldsProblem = groundOn && !quotationFieldsForProfile(GA_PROFILE) ? 'ga_quotation_fields_not_configured' : null;
+  const mvtFieldsProblem = mvtOn && !quotationFieldsForProfile(MVT_PROFILE) ? 'mvt_quotation_fields_not_configured' : null;
   // Each service stands on its own: a Private Charter problem never removes a Commercial service.
   let privateCharterProblem = isQuotationSyncActive(env) ? null : 'quotation_sync_inactive';
   if (production) privateCharterProblem = privateCharterProductionProblem(env);
-  const serviceKeys = [...(privateCharterProblem ? [] : [PRIVATE_CHARTER_KEY]), ...(from ? commercial : []), ...(homecareOn && !homecareFieldsProblem && from ? ['homecare'] : []), ...(groundOn && !groundFieldsProblem && from ? ['ground'] : [])];
-  if (!serviceKeys.length) return { problem: homecareFieldsProblem || groundFieldsProblem || ((commercial.length || homecareOn || groundOn) && !from ? 'cutoff_missing_or_invalid' : privateCharterProblem) };
+  const serviceKeys = [...(privateCharterProblem ? [] : [PRIVATE_CHARTER_KEY]), ...(from ? commercial : []), ...(homecareOn && !homecareFieldsProblem && from ? ['homecare'] : []), ...(groundOn && !groundFieldsProblem && from ? ['ground'] : []), ...(mvtOn && !mvtFieldsProblem && from ? ['medvalue'] : [])];
+  if (!serviceKeys.length) return { problem: homecareFieldsProblem || groundFieldsProblem || mvtFieldsProblem || ((commercial.length || homecareOn || groundOn || mvtOn) && !from ? 'cutoff_missing_or_invalid' : privateCharterProblem) };
   const privateCharterFrom = production && !privateCharterProblem ? strictUtc(env.BITRIX_PRIVATE_CHARTER_AUTO_PUBLISH_FROM) : null;
   return { settings: { from, ...(privateCharterFrom && { privateCharterFrom }), adminId: Number(adminText), settleSeconds, profile, serviceKeys, developmentOnly: !production } };
 }

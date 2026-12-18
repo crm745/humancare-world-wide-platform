@@ -71,6 +71,7 @@ async function detectMvtQuotations(overrides = {}) {
     // Pass item directly (already uses standard SPA opportunity & currencyId fields).
     const normalized = {
       ...item,
+      ID: item.id,
       STAGE_ID: item.stageId,
       opportunity: item.opportunity ?? item.OPPORTUNITY,
       currencyId: item.currencyId ?? item.CURRENCY_ID,

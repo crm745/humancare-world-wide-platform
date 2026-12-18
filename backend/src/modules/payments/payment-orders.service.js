@@ -22,6 +22,7 @@ const {
   isCommercialDealKey,
   isMortalDealKey,
   isGroundDealKey,
+  isMvtSpaKey,
   HOMECARE_SERVICE_KEY,
 } = require('../bitrix/bitrix-config');
 const { quotationCaseProblem } = require('../quotations/quotation-eligibility');
@@ -125,6 +126,7 @@ const payableService = (caseRecord, request, env = process.env) => request.servi
       || isMortalDealKey(request.serviceKey)
       || request.serviceKey === HOMECARE_SERVICE_KEY
       || isGroundDealKey(request.serviceKey)
+      || isMvtSpaKey(request.serviceKey)
     )
     && !quotationCaseProblem(caseRecord, request, env)
   );

@@ -281,6 +281,22 @@ async function checkPrivateCharterDealNow({ prisma, api, env }, q) {
   }
 }
 
+function verifyMvtSpaSnapshot(item, fields, q) {
+  if (String(item.id) !== String(q.bitrixDealId) || String(item.categoryId) !== String(MVT_PROFILE.categoryId)) return { problem: 'deal_mismatch' };
+  if (MVT_PROFILE.closedStageIds.includes(item.stageId)) return { problem: 'deal_closed' };
+  if (item.stageId !== MVT_QUOTED_STAGE_ID) return { problem: 'deal_stage_changed' };
+  const normalized = {
+    ...item,
+    opportunity: item.opportunity ?? item.OPPORTUNITY,
+    currencyId: item.currencyId ?? item.CURRENCY_ID,
+  };
+  const signature = readQuotationSignature(normalized, fields, MVT_PROFILE);
+  if (signature.fileId === NO_FILE || signature.fileId === 'invalid' || !sameAsHead(signature, q)) {
+    return { problem: 'bitrix_content_differs' };
+  }
+  return { problem: null };
+}
+
 async function checkMvtSpaNow({ env }, q, caseRecord) {
   const request = caseRecord && caseRecord.serviceRequest;
   if (!caseRecord || !request || request.serviceKey !== MVT_SERVICE_KEY) return { problem: 'deal_identity_mismatch' };
@@ -294,10 +310,8 @@ async function checkMvtSpaNow({ env }, q, caseRecord) {
     const read = await bitrixSpaApi.getSpaItem(q.bitrixDealId, { env, serviceKey: MVT_SERVICE_KEY, capability: 'quotation' });
     if (read.status === 'not_found') return { problem: 'deal_not_found' };
     if (read.status !== 'ok') return { problem: 'bitrix_unavailable' };
-    const { item } = read;
-    if (String(item.id) !== String(q.bitrixDealId) || String(item.categoryId) !== String(MVT_PROFILE.categoryId)) return { problem: 'deal_mismatch' };
-    if (MVT_PROFILE.closedStageIds.includes(item.stageId)) return { problem: 'deal_closed' };
-    if (item.stageId !== MVT_QUOTED_STAGE_ID) return { problem: 'deal_stage_changed' };
+    const first = verifyMvtSpaSnapshot(read.item, fields, q);
+    if (first.problem) return first;
 
     const field = await bitrixSpaApi.getSpaFileField(q.bitrixDealId, fields.FILE, {
       env, serviceKey: MVT_SERVICE_KEY, capability: 'quotation', allowMultiple: true, fileId: q.bitrixFileId,
@@ -310,9 +324,8 @@ async function checkMvtSpaNow({ env }, q, caseRecord) {
     const recheck = await bitrixSpaApi.getSpaItem(q.bitrixDealId, { env, serviceKey: MVT_SERVICE_KEY, capability: 'quotation' });
     if (recheck.status === 'not_found') return { problem: 'deal_not_found' };
     if (recheck.status !== 'ok') return { problem: 'bitrix_unavailable' };
-    if (String(recheck.item.id) !== String(q.bitrixDealId) || String(recheck.item.categoryId) !== String(MVT_PROFILE.categoryId)) return { problem: 'deal_mismatch' };
-    if (MVT_PROFILE.closedStageIds.includes(recheck.item.stageId)) return { problem: 'deal_closed' };
-    if (recheck.item.stageId !== MVT_QUOTED_STAGE_ID) return { problem: 'deal_stage_changed' };
+    const second = verifyMvtSpaSnapshot(recheck.item, fields, q);
+    if (second.problem) return second;
     return { problem: null };
   } catch {
     return { problem: 'bitrix_unavailable' };

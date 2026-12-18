@@ -64,17 +64,17 @@ class ConcurrentChangeError extends Error {
 // HMR (mortal) and HHC (homecare) are synchronized exactly like Commercial in everything that matters here: no review step, no Private Charter identity binding and no "replaced under the
 // same file id" hold (so the unpublished-version rules are the plain ones), the accepted-quotation / invoice protection applies, and the downloaded file's checksum is
 // named in the audit trail. Private Charter is the only service that is not "direct".
-const isDirectQuotationKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey);
+const isDirectQuotationKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey) || isMvtSpaKey(serviceKey);
 
 // Services with a Bitrix24 pipeline of their own run in a lane of their own, on a FIXED profile. Every other service is in the 'default' lane.
-const FIXED_LANE_PROFILES = Object.freeze({ hmr: HMR_PROFILE, hhc: HOMECARE_PROFILE, ga: GA_PROFILE });
-const laneOf = (serviceKey) => (isMortalDealKey(serviceKey) ? 'hmr' : isHomecareDealKey(serviceKey) ? 'hhc' : isGroundDealKey(serviceKey) ? 'ga' : 'default');
+const FIXED_LANE_PROFILES = Object.freeze({ hmr: HMR_PROFILE, hhc: HOMECARE_PROFILE, ga: GA_PROFILE, mvt: MVT_PROFILE });
+const laneOf = (serviceKey) => (isMortalDealKey(serviceKey) ? 'hmr' : isHomecareDealKey(serviceKey) ? 'hhc' : isGroundDealKey(serviceKey) ? 'ga' : isMvtSpaKey(serviceKey) ? 'mvt' : 'default');
 
 const makeWorkerId = () => `${os.hostname()}:${process.pid}:${crypto.randomBytes(4).toString('hex')}`.slice(0, 64);
 
 function buildContext(overrides = {}) {
   return {
-    prisma: defaultPrisma, store: defaultStore, api: bitrixDealApi, env: process.env, log: console, storage: null,
+    prisma: defaultPrisma, store: defaultStore, api: bitrixDealApi, spaApi: bitrixSpaApi, env: process.env, log: console, storage: null,
     workerId: makeWorkerId(), now: () => new Date(), ...overrides,
   };
 }
@@ -315,8 +315,9 @@ async function processQuotationEvent(ctx, claim, lane = 'default') {
   if (CLOSED_CASE_STATUSES.has(caseRecord.status)) return complete(ctx, claim, 'case_closed', 'case_closed');
 
   const mvt = isMvtSpaKey(request && request.serviceKey);
+  const spaApi = ctx.spaApi || bitrixSpaApi;
   const read = mvt
-    ? await bitrixSpaApi.getSpaItem(claim.dealId, access).then((r) => ({ status: r.status, deal: r.item && { ...r.item, STAGE_ID: r.item.stageId, OPPORTUNITY: r.item.OPPORTUNITY ?? r.item.opportunity, CURRENCY_ID: r.item.CURRENCY_ID ?? r.item.currencyId }, reason: r.reason }))
+    ? await spaApi.getSpaItem(claim.dealId, access).then((r) => ({ status: r.status, deal: r.item && { ...r.item, STAGE_ID: r.item.stageId, OPPORTUNITY: r.item.OPPORTUNITY ?? r.item.opportunity, CURRENCY_ID: r.item.CURRENCY_ID ?? r.item.currencyId }, reason: r.reason }))
     : await ctx.api.getDeal(claim.dealId, access);
   if (read.status === 'not_found') return failDefinitively(ctx, claim, 'deal_not_found', caseRecord);
   if (read.status !== 'ok') return retryLater(ctx, claim, 'bitrix_read_failed', caseRecord);
@@ -348,7 +349,7 @@ async function processQuotationEvent(ctx, claim, lane = 'default') {
   // Only now the file itself: the one extra read that carries the download link, then the download.
   // HMR and HHC: this read is separate from the identity read above, so it also asserts the Deal's own category (16 or 22) in its answer; a missing category is a refusal.
   const fileRead = mvt
-    ? await bitrixSpaApi.getSpaFileField(claim.dealId, quotationFields.FILE, {
+    ? await spaApi.getSpaFileField(claim.dealId, quotationFields.FILE, {
       ...access,
       ...(profile.quotationFileMultiple && { allowMultiple: true, fileId: signature.fileId }),
     })
@@ -423,12 +424,14 @@ async function runQuotationSync(overrides = {}) {
   const ids = [];
   const fixedLaneIds = new Map(); // event id -> lane, for events found by the HMR or HHC finder: processed in that lane only
   for (const serviceKey of services) {
-    if (serviceKey === MORTAL_SERVICE_KEY || serviceKey === HOMECARE_SERVICE_KEY || serviceKey === GROUND_SERVICE_KEY) {
+    if (serviceKey === MORTAL_SERVICE_KEY || serviceKey === HOMECARE_SERVICE_KEY || serviceKey === GROUND_SERVICE_KEY || serviceKey === MVT_SERVICE_KEY) {
       const found = serviceKey === MORTAL_SERVICE_KEY
         ? await ctx.store.findHmrCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env), ctx.env)
         : serviceKey === HOMECARE_SERVICE_KEY
           ? await ctx.store.findHomecareCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env))
-          : await ctx.store.findGroundCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env));
+          : serviceKey === GROUND_SERVICE_KEY
+            ? await ctx.store.findGroundCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env))
+            : await ctx.store.findMvtCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env));
       for (const id of found) fixedLaneIds.set(id, laneOf(serviceKey));
       ids.push(...found);
       continue;
