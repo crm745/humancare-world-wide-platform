@@ -483,7 +483,7 @@ function lookupActualStage(stageId, stages = ACTUAL_STAGES) {
 // What a Deal-file call needs for a profile: the Documents field and whether it holds one file or several. null when the profile's
 // metadata is missing or invalid (the caller then refuses; nothing is assumed).
 function documentsConfig(profile) {
-  if (!profile || typeof profile.documentsField !== 'string' || !/^UF_CRM_[A-Za-z0-9]{1,60}$/.test(profile.documentsField)) return null;
+  if (!profile || typeof profile.documentsField !== 'string' || !/^UF_CRM_[A-Za-z0-9_]{1,60}$/.test(profile.documentsField)) return null;
   if (typeof profile.documentsMultiple !== 'boolean') return null;
   return { documentsField: profile.documentsField, documentsMultiple: profile.documentsMultiple };
 }
