@@ -8,6 +8,7 @@ const { mvtFieldsOf, OTHER_SPECIALTY } = require('../requests/medical-value-trav
 const { COUNTRIES } = require('../../common/constants/countries');
 
 const COUNTRY_NAME = new Map(COUNTRIES.map((c) => [c.code, c.name]));
+const COUNTRY_CODE_BY_NAME = new Map(COUNTRIES.map((c) => [c.name.toLowerCase(), c.code]));
 const CLOSED_STATUSES = Object.freeze(['completed', 'cancelled']);
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const text = (value) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined);
@@ -41,9 +42,16 @@ function destinationCountryOf(request) {
   return undefined;
 }
 
+function patientCountryCodeOf(request) {
+  const name = text(request.country);
+  if (!name) return undefined;
+  const isoCode = COUNTRY_CODE_BY_NAME.get(name.toLowerCase());
+  return isoCode && own(MVT_OPTIONS.COUNTRY_CODE, isoCode) ? MVT_OPTIONS.COUNTRY_CODE[isoCode] : undefined;
+}
+
 // Maps an MVT Case + ServiceRequest to Bitrix24 SPA 1042 fields.
-// Never writes UF_CRM_6_1797512824 (duplicate contact field), never touches Bitrix's auto-generated Reference ID,
-// and never attaches Medical Reports (UF_CRM_6_1790046997770) or Quotation PDF (UF_CRM_6_1790046633394) at creation time.
+// Preserves legacy fields during transition while populating SPA application fields; never touches Bitrix's auto-generated
+// Reference ID, and never attaches Medical Reports (UF_CRM_6_1790046997770) or Quotation PDF (UF_CRM_6_1790046633394) at creation time.
 function buildMvtSpaFields(caseRecord, request, config = {}) {
   if (!caseRecord || !request) throw new DealMappingError('missing_input', 'A Case and its request are required.');
   if (!isMvtSpaKey(request.serviceKey)) throw new DealMappingError('service_not_mapped', 'Only Medical Value Travel requests are mapped here.');
@@ -61,20 +69,28 @@ function buildMvtSpaFields(caseRecord, request, config = {}) {
   const medicalHistory = parsedMvt.ok ? text(parsedMvt.history) : text(request.description);
   const relationship = option(MVT_OPTIONS.RELATIONSHIP, request.relationship || request.deceasedRelation);
 
+  const contact = phoneE164(request.patientContact);
   const age = Number.isInteger(request.patientAge) && request.patientAge >= 0 && request.patientAge <= 129
     ? request.patientAge
     : undefined;
   const genderMap = (config && config.genderOptions) || MVT_OPTIONS.GENDER;
   const gender = option(genderMap, request.patientGender);
+  const legacyGender = option(MVT_OPTIONS.LEGACY_GENDER, request.patientGender);
 
   const fields = {
     categoryId: MVT_PROFILE.categoryId,
     stageId: MVT_PROFILE.newStageId,
     [MVT_FIELD.PATIENT_NAME]: patientName,
     [MVT_FIELD.PATIENT_AGE]: age,
-    [MVT_FIELD.PATIENT_GENDER]: gender,
-    [MVT_FIELD.PATIENT_CONTACT]: phoneE164(request.patientContact),
+    [MVT_FIELD.PATIENT_GENDER]: legacyGender,
+    [MVT_FIELD.PATIENT_CONTACT]: contact,
+    [MVT_FIELD.APP_PATIENT_NAME]: patientName,
+    [MVT_FIELD.APP_PATIENT_AGE]: age,
+    [MVT_FIELD.APP_PATIENT_GENDER]: gender,
     [MVT_FIELD.PATIENT_LOCATION]: text(request.patientLocation),
+    [MVT_FIELD.COUNTRY_CODE]: patientCountryCodeOf(request),
+    [MVT_FIELD.SERVICE_CODE]: MVT_OPTIONS.SERVICE_CODE.mvt,
+    [MVT_FIELD.APP_CONTACT_NUMBER]: contact,
     [MVT_FIELD.RELATIONSHIP]: relationship,
     [MVT_FIELD.TREATMENT_SCOPE]: scope,
     [MVT_FIELD.DESTINATION_COUNTRY]: destinationCountryOf(request),

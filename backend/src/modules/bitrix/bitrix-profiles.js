@@ -339,7 +339,13 @@ const MVT_FIELD = Object.freeze({
   PATIENT_AGE: 'UF_CRM_1768195253912',
   PATIENT_GENDER: 'UF_CRM_1775813710026',
   PATIENT_CONTACT: 'UF_CRM_PHONE_MOBILE',
+  APP_PATIENT_NAME: 'UF_CRM_6_1790046283987',
+  APP_PATIENT_AGE: 'UF_CRM_6_1790046389978',
+  APP_PATIENT_GENDER: 'UF_CRM_6_1790046434490',
   PATIENT_LOCATION: 'UF_CRM_6_1790046665866',
+  COUNTRY_CODE: 'UF_CRM_6_1790046349851',
+  SERVICE_CODE: 'UF_CRM_6_1790046370331',
+  APP_CONTACT_NUMBER: 'UF_CRM_6_1797512824',
   RELATIONSHIP: 'UF_CRM_6_1797512134',
   TREATMENT_SCOPE: 'UF_CRM_6_1797511072',
   DESTINATION_COUNTRY: 'UF_CRM_6_1797511628',
@@ -351,7 +357,18 @@ const MVT_FIELD = Object.freeze({
   QUOTATION_PDF: 'UF_CRM_6_1790046633394',
 });
 const MVT_OPTIONS = Object.freeze({
-  GENDER: Object.freeze({ male: 5218, female: 5220, other: 5222 }),
+  GENDER: Object.freeze({ female: 4850, male: 4852, other: 4854 }),
+  LEGACY_GENDER: Object.freeze({ male: 5218, female: 5220, other: 5222 }),
+  COUNTRY_CODE: Object.freeze({
+    IN: 4834,
+    AE: 4836,
+    OM: 4838,
+    GB: 4840,
+    US: 4842,
+    SA: 4844,
+    BD: 4962,
+  }),
+  SERVICE_CODE: Object.freeze({ mvt: 4902 }),
   TREATMENT_SCOPE: Object.freeze({ domestic: 7546, international: 7548 }),
   SPECIALTY_REQUIRED: Object.freeze({
     'Cardiology and Cardiac Surgery': 7550,
