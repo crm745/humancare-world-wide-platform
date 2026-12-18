@@ -38,7 +38,6 @@ function destinationCountryOf(request) {
     const name = COUNTRY_NAME.get(String(request.destinationCountryCode).toUpperCase());
     if (name) return name;
   }
-  if (request.transferScope === 'domestic') return text(request.country);
   return undefined;
 }
 
@@ -75,6 +74,7 @@ function buildMvtSpaFields(caseRecord, request, config = {}) {
     [MVT_FIELD.PATIENT_AGE]: age,
     [MVT_FIELD.PATIENT_GENDER]: gender,
     [MVT_FIELD.PATIENT_CONTACT]: phoneE164(request.patientContact),
+    [MVT_FIELD.PATIENT_LOCATION]: text(request.patientLocation),
     [MVT_FIELD.RELATIONSHIP]: relationship,
     [MVT_FIELD.TREATMENT_SCOPE]: scope,
     [MVT_FIELD.DESTINATION_COUNTRY]: destinationCountryOf(request),

@@ -50,7 +50,8 @@ const { DealMappingError } = require('./bitrix-deal');
 const { resolveProfile, eventProfileProblem, activeProfileName, referenceFieldOf, PROFILE_TEST, PROFILE_ACTUAL, PROFILE_HMR, PROFILE_HHC, PROFILE_GA, PROFILE_MVT } = require('./bitrix-profiles');
 const { linkProfileProblem, dealProblem } = require('./bitrix-profile-runtime');
 const bitrixSpaApi = require('./bitrix-spa.api');
-const { serviceValueProblem } = require('./deal-document-safeguards');
+const { serviceValueProblem, MEDICAL_REPORT_TYPE } = require('./deal-document-safeguards');
+const { autoShareMvtDocument } = require('./mvt-document-auto-share');
 const bitrixDealApi = require('./bitrix-deal.api');
 const defaultStore = require('./deal-outbox.store');
 const { commercialDealEligibilityProblem } = defaultStore;
@@ -148,15 +149,52 @@ function completion(claim, caseRecord, dealId, stageId, adopted) {
   };
 }
 
-async function complete(ctx, claim, caseRecord, dealId, stageId, adopted) {
+async function recoverMvtMedicalReportShares(ctx, claim) {
+  if (!ctx.prisma || !ctx.prisma.document || typeof ctx.prisma.document.findMany !== 'function') return;
   try {
-    return await safeRecord(ctx, claim, completion(claim, caseRecord, dealId, stageId, adopted));
+    const documents = await ctx.prisma.document.findMany({
+      where: {
+        caseId: claim.caseId,
+        type: MEDICAL_REPORT_TYPE,
+        scanStatus: 'clean',
+        sha256: { not: null },
+        uploadedByUserId: { not: null },
+      },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+    for (const doc of documents) {
+      try {
+        const result = await autoShareMvtDocument(
+          { documentId: doc.id },
+          { prisma: ctx.prisma, env: ctx.env, log: ctx.log },
+        );
+        if (result && !['shared', 'already_shared', 'revoked_by_admin'].includes(result.outcome)) {
+          ctx.log.warn(`[deal-worker] MVT report auto-share recovery for case ${claim.caseId} document ${doc.id}: ${result.outcome}${result.code ? ` (${result.code})` : ''}`);
+        }
+      } catch (err) {
+        ctx.log.warn(`[deal-worker] MVT report auto-share recovery error for case ${claim.caseId} document ${doc.id}: ${err && err.name ? err.name : 'Error'}`);
+      }
+    }
+  } catch (err) {
+    ctx.log.warn(`[deal-worker] MVT report auto-share recovery query failed for case ${claim.caseId}: ${err && err.name ? err.name : 'Error'}`);
+  }
+}
+
+async function complete(ctx, claim, caseRecord, dealId, stageId, adopted) {
+  let recorded;
+  try {
+    recorded = await safeRecord(ctx, claim, completion(claim, caseRecord, dealId, stageId, adopted));
   } catch (err) {
     // The Deal ID is already linked to another Case (unique), or another write failed: do not guess. The event is
     // left for a person; nothing is created and nothing is deleted.
     if (err && err.code === 'P2002') return manualReview(ctx, claim, 'deal_id_already_linked');
     throw err;
   }
+  if (recorded && isMvtSpaKey(claim.serviceKey)) {
+    await recoverMvtMedicalReportShares(ctx, claim);
+  }
+  return recorded;
 }
 
 async function failDefinitively(ctx, claim, reason) {
