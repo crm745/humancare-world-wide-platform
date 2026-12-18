@@ -15,6 +15,7 @@ const MAX_CONSECUTIVE_FAILURES = 3;
 const OPEN_CASE_STATUSES = ['submitted', 'scheduled', 'in_progress'];
 const CLOSED_STATUSES = new Set(['completed', 'cancelled']);
 const STATUS_RANK = { submitted: 0, scheduled: 1, in_progress: 2, completed: 3 };
+const SAFE_GATE_REASONS = new Set(['circuit_open', 'rate_limited', 'unknown']);
 
 const isMvtStageSyncActive = (env = process.env) =>
   dealFlagState(MVT_STAGE_SYNC_FLAG, env) === 'on' && dealServiceStatus(MVT_SERVICE_KEY, env).active;
@@ -137,7 +138,9 @@ async function syncMvtStages(overrides = {}) {
     const read = await ctx.api.getSpaItem(link.bitrixDealId, { env: ctx.env, serviceKey: MVT_SERVICE_KEY, capability: 'stage_sync' });
     if (read.status !== 'ok') {
       failures += read.status === 'uncertain' ? 1 : 0;
-      ctx.log.warn(`[mvt-stage-sync] item ${link.bitrixDealId}: ${read.status}${read.reason ? ` (${read.reason})` : ''}`);
+      const gateReason = read.gateReason ? (SAFE_GATE_REASONS.has(read.gateReason) ? read.gateReason : 'unknown') : '';
+      const detail = [read.reason, gateReason].filter(Boolean).join(': ');
+      ctx.log.warn(`[mvt-stage-sync] item ${link.bitrixDealId}: ${read.status}${detail ? ` (${detail})` : ''}`);
       continue;
     }
     failures = 0;

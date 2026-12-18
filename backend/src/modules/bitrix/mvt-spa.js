@@ -94,6 +94,7 @@ function buildMvtSpaFields(caseRecord, request, config = {}) {
     [MVT_FIELD.RELATIONSHIP]: relationship,
     [MVT_FIELD.TREATMENT_SCOPE]: scope,
     [MVT_FIELD.DESTINATION_COUNTRY]: destinationCountryOf(request),
+    [MVT_FIELD.DESTINATION_CITY]: text(request.destination),
     [MVT_FIELD.SPECIALTY_REQUIRED]: specialty,
     [MVT_FIELD.OTHER_SPECIALTY]: otherSpecialty,
     [MVT_FIELD.PREFERRED_TREATMENT_DATE]: optionalDate(request.preferredDate),

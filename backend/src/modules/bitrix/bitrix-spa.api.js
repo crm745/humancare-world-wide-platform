@@ -14,13 +14,19 @@ const MAX_DETAIL = 200;
 
 const NOT_SENT_CODES = new Set(['ENOTFOUND', 'ECONNREFUSED', 'EAI_AGAIN']);
 const UF_FIELD_NAME = /^UF_CRM_[A-Za-z0-9_]{1,60}$/;
+const KNOWN_GATE_REASONS = new Set(['circuit_open', 'rate_limited']);
+
+function normalizeGateReason(reason) {
+  return typeof reason === 'string' && KNOWN_GATE_REASONS.has(reason) ? reason : 'unknown';
+}
 
 class BitrixSpaCallError extends Error {
-  constructor(outcome, code, detail) {
+  constructor(outcome, code, detail, gateReason) {
     super(detail ? `Bitrix24 SPA call: ${code} (${detail})` : `Bitrix24 SPA call: ${code}`);
     this.name = 'BitrixSpaCallError';
     this.outcome = outcome; // 'definitive' | 'ambiguous'
     this.code = code;
+    if (gateReason !== undefined) this.gateReason = gateReason;
   }
 }
 
@@ -29,7 +35,22 @@ function safeDetail(text) {
   return text.replace(/https?:\/\/\S+/gi, '[url]').replace(/\s+/g, ' ').trim().slice(0, MAX_DETAIL);
 }
 
-const gateRefusal = (reason) => new BitrixSpaCallError('ambiguous', 'gate_closed', reason);
+const gateRefusal = (reason) => {
+  const gateReason = normalizeGateReason(reason);
+  return new BitrixSpaCallError('ambiguous', 'gate_closed', gateReason, gateReason);
+};
+
+function uncertainResultFromError(err) {
+  const reason = (err && err.code) || 'lookup_failed';
+  if (reason === 'gate_closed') {
+    return {
+      status: 'uncertain',
+      reason,
+      gateReason: normalizeGateReason(err && (err.gateReason ?? err.reason)),
+    };
+  }
+  return { status: 'uncertain', reason };
+}
 
 function exactItemId(result) {
   if (typeof result === 'number') return Number.isSafeInteger(result) && result > 0 ? String(result) : null;
@@ -141,7 +162,7 @@ async function getSpaItem(itemId, options = {}) {
     return { status: 'ok', item };
   } catch (err) {
     if (err instanceof BitrixSpaCallError && err.outcome === 'definitive' && /NOT_FOUND/i.test(err.message)) return { status: 'not_found' };
-    return { status: 'uncertain', reason: (err && err.code) || 'lookup_failed' };
+    return uncertainResultFromError(err);
   }
 }
 
@@ -161,7 +182,7 @@ async function listSpaItems({ filter = {}, select, order = { id: 'ASC' }, start 
     if (!Array.isArray(items)) return { status: 'uncertain', reason: 'unexpected_shape' };
     return { status: 'ok', items, total: data.total, next: data.next };
   } catch (err) {
-    return { status: 'uncertain', reason: (err && err.code) || 'lookup_failed' };
+    return uncertainResultFromError(err);
   }
 }
 

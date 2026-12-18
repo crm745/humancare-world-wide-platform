@@ -14,6 +14,7 @@ const BATCH_SIZE = 10;
 const MIN_RECHECK_MINUTES = 5;
 const MAX_CONSECUTIVE_FAILURES = 3;
 const CLOSED_CASE_STATUSES = ['completed', 'cancelled'];
+const SAFE_GATE_REASONS = new Set(['circuit_open', 'rate_limited', 'unknown']);
 
 async function detectMvtQuotations(overrides = {}) {
   const ctx = { prisma: defaultPrisma, api: bitrixSpaApi, env: process.env, log: console, now: () => Date.now(), ...overrides };
@@ -53,7 +54,9 @@ async function detectMvtQuotations(overrides = {}) {
     const read = await ctx.api.getSpaItem(link.bitrixDealId, { env: ctx.env, serviceKey: MVT_SERVICE_KEY, capability: 'quotation' });
     if (read.status !== 'ok') {
       failures += read.status === 'uncertain' ? 1 : 0;
-      ctx.log.warn(`[mvt-quotation-detect] item ${link.bitrixDealId}: ${read.status}${read.reason ? ` (${read.reason})` : ''}`);
+      const gateReason = read.gateReason ? (SAFE_GATE_REASONS.has(read.gateReason) ? read.gateReason : 'unknown') : '';
+      const detail = [read.reason, gateReason].filter(Boolean).join(': ');
+      ctx.log.warn(`[mvt-quotation-detect] item ${link.bitrixDealId}: ${read.status}${detail ? ` (${detail})` : ''}`);
       continue;
     }
     failures = 0;
