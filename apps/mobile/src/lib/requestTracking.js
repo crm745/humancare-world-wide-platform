@@ -17,6 +17,7 @@ export const TRACKING_STEPS = [
 
 export const COMMERCIAL_STEPS = TRACKING_STEPS.filter((s) => s.key !== 'scheduled');
 export const GROUND_STEPS = TRACKING_STEPS.filter((s) => s.key !== 'scheduled');
+export const MVT_STEPS = TRACKING_STEPS.filter((s) => s.key !== 'scheduled');
 export const HMR_STEPS = [
   { key: 'submitted', title: 'trk_received', sub: 'trk_received_sub', chip: 'trk_chip_received' },
   { key: 'scheduled', title: 'trk_medical', sub: 'trk_medical_sub', chip: 'trk_chip_medical' },
@@ -29,12 +30,14 @@ const QUOTE_STEP = 'payment'; // the key of "Quote approved"
 
 export const isCommercialAirRequest = (request) => /^commercialair(_|$)/.test(request?.serviceKey || '');
 export const isGroundRequest = (request) => /^ground(_|$)/.test(request?.serviceKey || '');
+export const isMvtRequest = (request) => /^medvalue(_|$)/.test(request?.serviceKey || '');
 export const isHmrRequest = (request) => /^mortal(_|$)/.test(request?.serviceKey || '');
 export const stepsFor = (request) => (
   isCommercialAirRequest(request) ? COMMERCIAL_STEPS
     : isGroundRequest(request) ? GROUND_STEPS
-      : isHmrRequest(request) ? HMR_STEPS
-        : TRACKING_STEPS
+      : isMvtRequest(request) ? MVT_STEPS
+        : isHmrRequest(request) ? HMR_STEPS
+          : TRACKING_STEPS
 );
 // Home Healthcare: the backend's cumulative stage (request-response.js). The five steps stay; reaching a stage marks every earlier one done.
 // Absent (an older backend, or still "Request Received") the generic model below applies unchanged.
@@ -44,7 +47,10 @@ export const homecareStageIndex = (request) => (
     ? HOMECARE_STAGE_INDEX[request.homecareTracking.stage]
     : null
 );
-const quoteAccepted = (request) => (isCommercialAirRequest(request) || isGroundRequest(request)) && request.quotationAccepted === true;
+const quoteAccepted = (request) => (
+  ((isCommercialAirRequest(request) || isGroundRequest(request)) && request.quotationAccepted === true)
+  || (isMvtRequest(request) && request.mvtTracking?.quotationAccepted === true)
+);
 
 const dateTime = (iso) => {
   const day = formatDayMonth(iso);
@@ -157,10 +163,16 @@ export function trackingPosition(request) {
   const events = request?.case?.stageEvents || [];
   if (request?.status === 'cancelled') {
     const reached = events.map((e) => indexOfStage(e.stage)).filter((i) => i >= 0);
-    const index = reached.length ? Math.max(...reached) : 0;
+    const mvtStage = isMvtRequest(request) ? request.mvtTracking?.currentStage : null;
+    const mvtFloor = mvtStage === 'in_progress' || mvtStage === 'confirm' ? indexOfStage('in_progress') : 0;
+    const index = Math.max(reached.length ? Math.max(...reached) : 0, mvtFloor);
     return { index: accepted ? Math.max(index, indexOfStage(QUOTE_STEP) + 1) : index, cancelled: true };
   }
-  const index = Math.max(0, indexOfStage(request?.status));
+  const mvtStage = isMvtRequest(request) ? request.mvtTracking?.currentStage : null;
+  const mvtIndex = mvtStage === 'completed' ? indexOfStage('completed')
+    : mvtStage === 'in_progress' || mvtStage === 'confirm' ? indexOfStage('in_progress')
+      : 0;
+  const index = Math.max(0, indexOfStage(request?.status), mvtIndex);
   return { index: accepted ? Math.max(index, indexOfStage(QUOTE_STEP)) : index, cancelled: false };
 }
 
@@ -202,11 +214,12 @@ export function trackingView(request) {
   };
   const commercial = isCommercialAirRequest(request);
   const ground = isGroundRequest(request);
+  const mvt = isMvtRequest(request);
   const defined = stepsFor(request);
   const steps = defined.map((step, i) => {
     let state = 'todo';
-    // Commercial and Ground "Quote approved" follows the acceptance alone: never the position, Bitrix Confirmed (scheduled) or the Case being completed.
-    if ((commercial || ground) && step.key === QUOTE_STEP) {
+    // Commercial, Ground and MVT "Quote approved" follows the acceptance alone: never the position, Bitrix Quoted (scheduled) or the Case being completed.
+    if ((commercial || ground || mvt) && step.key === QUOTE_STEP) {
       if (quoteAccepted(request)) state = 'done';
       else if (i === index) state = cancelled ? 'bad' : 'now';
     } else if (done || i < index) state = 'done';

@@ -7,7 +7,7 @@
 import SERVICES from '../data/services.json';
 import { SERVICE_TILES } from '../data/mock';
 import { isMortalRequest, serviceKeyFromTitle, storedServiceName } from './requestShape';
-import { TRACKING_STEPS, cityName, isCommercialAirRequest, isGroundRequest, isHmrRequest, stepsFor, trackingPosition } from './requestTracking';
+import { TRACKING_STEPS, cityName, isCommercialAirRequest, isGroundRequest, isMvtRequest, isHmrRequest, stepsFor, trackingPosition } from './requestTracking';
 import { ACTUAL_STAGE_KEYS, TRACKING_FLOW_FIVE_STAGE } from './tracking/privateCharterTracking';
 import { isNewTeleRequest } from './teleConsultation';
 import { corporateText } from './corporateMedical';
@@ -60,7 +60,7 @@ export const shortPlace = (place) => cityName(place);
 // A Commercial Airlines item has its own steps (lib/requestTracking.js) and says how many with `total`; no other result carries it (STEP_COUNT applies).
 export function progressOf(rawStatus, tracking = null) {
   const steps = stepsFor(tracking);
-  const count = isCommercialAirRequest(tracking) || isGroundRequest(tracking) || isHmrRequest(tracking) ? { total: steps.length } : {};
+  const count = isCommercialAirRequest(tracking) || isGroundRequest(tracking) || isMvtRequest(tracking) || isHmrRequest(tracking) ? { total: steps.length } : {};
   if (rawStatus === 'cancelled') return { kind: 'cancelled', filled: 0, color: SEGMENT_TODO, ...count };
   const stage = tracking && tracking.trackingFlow === TRACKING_FLOW_FIVE_STAGE ? ACTUAL_STAGE_KEYS.indexOf(tracking.trackingStage) : -1;
   if (tracking && tracking.trackingFlow === TRACKING_FLOW_FIVE_STAGE) {
@@ -77,6 +77,7 @@ export function progressOf(rawStatus, tracking = null) {
     reviewStatus: tracking?.reviewStatus,
     hmrTracking: tracking?.hmrTracking,
     homecareTracking: tracking?.homecareTracking,
+    mvtTracking: tracking?.mvtTracking,
     case: tracking?.raw?.case || tracking?.case,
   });
   return { kind: 'step', step: index + 1, filled: index + 1, color: SEGMENT_DONE, stageKey: steps[index].title, ...count };
