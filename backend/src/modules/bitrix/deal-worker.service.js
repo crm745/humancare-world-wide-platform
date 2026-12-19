@@ -807,7 +807,7 @@ async function serveService(ctx, { serviceKey, profileName }, counters) {
         break;
       }
       // The shared gateway is asked BEFORE anything is claimed: an open circuit means "wait for the next pass", and no delivery attempt is used up.
-      const start = ctx.gateway.canStart(SERVICE_KEY);
+      const start = ctx.gateway.canStartPortal();
       if (!start.ok) return start.reason;
       let claim = null;
       try {

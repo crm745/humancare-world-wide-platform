@@ -7,7 +7,6 @@ const { linkProfileProblem } = require('./bitrix-profile-runtime');
 const { detectAndEnqueueQuotationSync } = require('./quotation-outbox');
 const { quotationCaseProblem } = require('../quotations/quotation-eligibility');
 const { gatewayForPass } = require('./queue/dispatcher');
-const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
 const bitrixSpaApi = require('./bitrix-spa.api');
 
 const BATCH_SIZE = 10;
@@ -20,7 +19,7 @@ async function detectMvtQuotations(overrides = {}) {
   const ctx = { prisma: defaultPrisma, api: bitrixSpaApi, env: process.env, log: console, now: () => Date.now(), ...overrides };
   if (!serviceCapabilityStatus(MVT_SERVICE_KEY, 'quotation', ctx.env).allowed) return { active: false, checked: 0, queued: 0 };
   ctx.gateway = ctx.gateway || gatewayForPass(overrides);
-  const start = ctx.gateway.canStart(PRIVATE_CHARTER_QUEUE);
+  const start = ctx.gateway.canStartPortal();
   if (!start.ok) return { active: true, checked: 0, queued: 0, paused: start.reason };
 
   const cutoff = new Date(ctx.now() - MIN_RECHECK_MINUTES * 60 * 1000);

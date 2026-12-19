@@ -7,7 +7,6 @@ const { dealServiceStatus } = require('./deal-services');
 const { MVT_PROFILE, MVT_STAGES, PROFILE_MVT } = require('./bitrix-profiles');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { gatewayForPass } = require('./queue/dispatcher');
-const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
 const bitrixSpaApi = require('./bitrix-spa.api');
 
 const BATCH_SIZE = 10;
@@ -109,7 +108,7 @@ async function syncMvtStages(overrides = {}) {
   const ctx = { prisma: defaultPrisma, api: bitrixSpaApi, env: process.env, log: console, ...overrides };
   if (!isMvtStageSyncActive(ctx.env)) return { active: false, checked: 0, applied: 0 };
   ctx.gateway = ctx.gateway || gatewayForPass(overrides);
-  const start = ctx.gateway.canStart(PRIVATE_CHARTER_QUEUE);
+  const start = ctx.gateway.canStartPortal();
   if (!start.ok) return { active: true, checked: 0, applied: 0, paused: start.reason };
 
   const links = await ctx.prisma.bitrixDealLink.findMany({

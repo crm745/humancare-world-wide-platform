@@ -68,6 +68,12 @@ function createDispatcher({ limiter = createRateLimiter(), breaker = createCircu
     return { ok: true };
   }
 
+  // Portal-level readiness check: ignores service-registry entries and checks only the shared circuit breaker.
+  function canStartPortal() {
+    if (!breaker.isClosedOrProbeDue()) return { ok: false, reason: 'circuit_open' };
+    return { ok: true };
+  }
+
   function report(kind) {
     if (kind === 'success') { calls.success += 1; breaker.recordSuccess(); return; }
     if (kind === 'unsent') { calls.unsent += 1; breaker.recordFailure('transient'); return; } // the portal was unreachable
@@ -105,7 +111,7 @@ function createDispatcher({ limiter = createRateLimiter(), breaker = createCircu
     services: Object.fromEntries(Object.keys(registry).map((key) => [key, { active: registry[key].active, deferredPasses: deferredBy[key] || 0 }])),
   });
 
-  return { canStart, run, report, snapshot };
+  return { canStart, canStartPortal, run, report, snapshot };
 }
 
 // The ONE limiter of the process is sized from BITRIX_RATE_LIMIT_PER_SECOND / BITRIX_RATE_LIMIT_BURST / BITRIX_MAX_CONCURRENT_REQUESTS (bitrix-config.js;

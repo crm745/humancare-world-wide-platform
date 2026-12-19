@@ -49,7 +49,6 @@ const { recoverHomecareShares } = require('./hhc-document-recovery');
 const { adminProblem } = require('./deal-document-auto-share');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { gatewayForPass } = require('./queue/dispatcher');
-const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
 const bitrixDealApi = require('./bitrix-deal.api');
 const { profileForCategory, documentsConfig, TEST_PROFILE, PROFILE_TEST } = require('./bitrix-profiles');
 const defaultStore = require('./deal-document.store');
@@ -663,7 +662,7 @@ async function runDealDocumentWorker(overrides = {}) {
   // Not in a scoped one-Case run. Inert while HHC is switched off or its Documents field is unset.
   if (!ctx.scope && revokeKeys.includes(HOMECARE_SERVICE_KEY)) await recoverHomecareShares(ctx, { canAttach: commercialKeys('documents_share').includes(HOMECARE_SERVICE_KEY) });
   ctx.gateway = ctx.gateway || gatewayForPass(overrides);
-  const start = ctx.gateway.canStart(PRIVATE_CHARTER_QUEUE);
+  const start = ctx.gateway.canStartPortal();
   if (!start.ok) return { active: true, claimed: 0, paused: start.reason };
 
   // Only what this pass searches for (the same selections) is recovered; an expired event of a switched-off service or event type is left exactly as it is.

@@ -32,7 +32,6 @@ const { testMarkerProblem, isProductionDataEnvironment } = require('../../common
 const { hmrTestMarkerProblem } = require('../../common/safety/hmr-test-case-allowlist');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { gatewayForPass } = require('./queue/dispatcher');
-const { PRIVATE_CHARTER_QUEUE } = require('./queue/service-registry');
 const { resolveProfile, activeProfileName, HMR_PROFILE, HOMECARE_PROFILE, GA_PROFILE, MVT_PROFILE } = require('./bitrix-profiles');
 const bitrixSpaApi = require('./bitrix-spa.api');
 const { linkProfileProblem, dealProblem, isClosedStage } = require('./bitrix-profile-runtime');
@@ -414,7 +413,7 @@ async function runQuotationSync(overrides = {}) {
   // Every Bitrix call of this worker passes the shared gateway at the API layer; here it is only asked BEFORE anything is claimed, so an open circuit
   // pauses the pass without using up a single delivery attempt.
   ctx.gateway = ctx.gateway || gatewayForPass(overrides);
-  const start = ctx.gateway.canStart(PRIVATE_CHARTER_QUEUE);
+  const start = ctx.gateway.canStartPortal();
   if (!start.ok) return { active: true, claimed: 0, results: [], paused: start.reason };
   const scope = ctx.scope;
   await ctx.store.recoverExpiredLeases(ctx.prisma, { maxClaims: MAX_CLAIMS_RECOVERY, ...(scope && { caseIds: scope.caseIds }) });
