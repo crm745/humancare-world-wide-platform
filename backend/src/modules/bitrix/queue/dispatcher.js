@@ -38,7 +38,7 @@ function classifyCallError(err) {
   if (err.name === 'GateRefusedError' || err.code === GATE_CODE) return 'deferred';
   if (err.httpStatus === 429 || err.httpStatus === 401 || err.httpStatus === 403) return 'blocking';
   if (err.bitrixCode && BLOCKING_BITRIX_CODES.has(String(err.bitrixCode).toUpperCase())) return 'blocking';
-  if (err.name !== 'BitrixDealCallError') return 'transient'; // an unknown failure during a call
+  if (err.name !== 'BitrixDealCallError' && err.name !== 'BitrixSpaCallError') return 'transient'; // an unknown failure during a call
   if (TRANSIENT_CODES.has(err.code)) return 'transient';
   if (err.code === 'not_sent') return 'unsent';
   if (CONFIG_CODES.has(err.code)) return 'config';
