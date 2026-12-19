@@ -1,6 +1,8 @@
 /* global describe, test, expect */
 // Pure rules: the quotation's money, the deterministic fingerprint and the versioning decision. No database, no network.
-const { parseQuotationMoney, rawText } = require('../../src/modules/bitrix/quotation-money');
+const { parseQuotationMoney, splitBitrixMoney, rawText } = require('../../src/modules/bitrix/quotation-money');
+const { readQuotationSignature, quotationFieldsForProfile } = require('../../src/modules/bitrix/quotation-outbox');
+const { MVT_PROFILE } = require('../../src/modules/bitrix/bitrix-profiles');
 const { contentFingerprint, decideVersion } = require('../../src/modules/bitrix/quotation-versioning');
 
 const PDF = 'a'.repeat(64);
@@ -35,6 +37,58 @@ describe('parseQuotationMoney', () => {
     expect(rawText('x'.repeat(200), 64)).toHaveLength(64);
     expect(rawText({}, 64)).toBe('invalid:object');
     expect(parseQuotationMoney('9'.repeat(100), 'INR').amountRaw).toHaveLength(64);
+  });
+});
+
+describe('splitBitrixMoney and MVT readQuotationSignature', () => {
+  test('splits "100|INR" into amountRaw "100" and currencyRaw "INR"', () => {
+    expect(splitBitrixMoney('100|INR')).toEqual({ amountRaw: '100', currencyRaw: 'INR' });
+    expect(splitBitrixMoney(' 100.50 | USD ')).toEqual({ amountRaw: '100.50', currencyRaw: 'USD' });
+  });
+
+  test('missing, malformed, and extra-separator money values fail safely', () => {
+    expect(splitBitrixMoney(null)).toEqual({ amountRaw: null, currencyRaw: null });
+    expect(splitBitrixMoney('')).toEqual({ amountRaw: '', currencyRaw: null });
+    expect(splitBitrixMoney('|INR')).toEqual({ amountRaw: null, currencyRaw: 'INR' });
+    expect(splitBitrixMoney('100|')).toEqual({ amountRaw: '100', currencyRaw: null });
+    expect(splitBitrixMoney('|')).toEqual({ amountRaw: null, currencyRaw: null });
+    expect(splitBitrixMoney('100')).toEqual({ amountRaw: '100', currencyRaw: null });
+    expect(splitBitrixMoney('100|INR|extra')).toEqual({ amountRaw: '100|INR|extra', currencyRaw: null });
+
+    for (const raw of [null, '|INR', '100|', '100', '100|INR|extra']) {
+      const { amountRaw, currencyRaw } = splitBitrixMoney(raw);
+      expect(parseQuotationMoney(amountRaw, currencyRaw)).toMatchObject({ amount: null, currency: null, error: expect.any(String) });
+    }
+  });
+
+  test('readQuotationSignature with MVT_PROFILE reads UF_CRM_6_1790046609234 and UF_CRM_6_1790046633394 without fallback', () => {
+    const fields = quotationFieldsForProfile(MVT_PROFILE);
+    expect(fields).toEqual({
+      FILE: 'UF_CRM_6_1790046633394',
+      AMOUNT: 'UF_CRM_6_1790046609234',
+      CURRENCY: 'currencyId',
+    });
+
+    const sig = readQuotationSignature({
+      UF_CRM_6_1790046633394: [{ id: 70830 }],
+      UF_CRM_6_1790046609234: '100|INR',
+      opportunity: 0,
+      currencyId: 'USD',
+    }, fields, MVT_PROFILE);
+    expect(sig).toEqual({ fileId: '70830', amountRaw: '100', currencyRaw: 'INR' });
+    expect(parseQuotationMoney(sig.amountRaw, sig.currencyRaw)).toMatchObject({
+      amount: '100.00',
+      currency: 'INR',
+      error: null,
+    });
+
+    const missing = readQuotationSignature({
+      UF_CRM_6_1790046633394: [{ id: 70830 }],
+      UF_CRM_6_1790046609234: null,
+      opportunity: 0,
+      currencyId: 'INR',
+    }, fields, MVT_PROFILE);
+    expect(missing).toEqual({ fileId: '70830', amountRaw: null, currencyRaw: null });
   });
 });
 

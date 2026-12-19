@@ -13,7 +13,7 @@
 // STALE EVENTS: an event carries identifiers only; the processor re-reads the live Deal and compares it with the head, so an old event can never
 // write older content over newer content.
 const crypto = require('crypto');
-const { rawText } = require('./quotation-money');
+const { rawText, splitBitrixMoney } = require('./quotation-money');
 
 const QUOTATION_SYNC_EVENT = 'bitrix.quotation.sync';
 const QUOTATION_ENTITY_TYPE = 'bitrix_deal_quotation';
@@ -65,6 +65,11 @@ function readQuotationSignature(deal, fields = QUOTATION_FIELD, profile = null) 
   if (value === undefined || value === null || value === false || value === '' || (Array.isArray(value) && value.length === 0)) fileId = NO_FILE;
   else if (Array.isArray(value)) fileId = profile && profile.quotationFileMultiple === true ? fileIdOf(value[value.length - 1]) : 'invalid';
   else fileId = fileIdOf(value);
+
+  if (profile && profile.name === 'mvt') {
+    const { amountRaw, currencyRaw } = splitBitrixMoney(rawText(deal && deal[fields.AMOUNT], 64));
+    return { fileId, amountRaw, currencyRaw };
+  }
 
   const rawCurrency = rawText(deal && deal[fields.CURRENCY], 32);
   const currencyMap = profile && profile.quotationCurrencyOptions;

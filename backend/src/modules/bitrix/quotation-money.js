@@ -47,4 +47,17 @@ function parseQuotationMoney(rawAmount, rawCurrency) {
   return { amount: text, currency: currencyRaw, error: null, amountRaw, currencyRaw };
 }
 
-module.exports = { parseQuotationMoney, rawText, AMOUNT_RAW_MAX, CURRENCY_RAW_MAX };
+// Splits a Bitrix "money" field value ("100|INR") into { amountRaw, currencyRaw } without falling back to another field.
+function splitBitrixMoney(rawAmount) {
+  if (rawAmount === null) return { amountRaw: null, currencyRaw: null };
+  const parts = rawAmount.split('|');
+  if (parts.length !== 2) return { amountRaw: rawAmount, currencyRaw: null };
+  const amountPart = parts[0].trim();
+  const currencyPart = parts[1].trim();
+  return {
+    amountRaw: amountPart === '' ? null : amountPart,
+    currencyRaw: currencyPart === '' ? null : currencyPart,
+  };
+}
+
+module.exports = { parseQuotationMoney, splitBitrixMoney, rawText, AMOUNT_RAW_MAX, CURRENCY_RAW_MAX };
