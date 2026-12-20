@@ -33,3 +33,22 @@ export function caseActionError(err) {
   if (err?.status === 0) return 'Unable to reach the server. Check your connection and try again.';
   return err?.message || 'Something went wrong. Please try again.';
 }
+
+export function teleMedicalReviewState(caseRecord, serviceKey) {
+  if (serviceKey !== 'tele' || !caseRecord) return null;
+  const events = Array.isArray(caseRecord.stageEvents) ? caseRecord.stageEvents : [];
+  const clearedEvent = events.find((e) => e && e.stage === 'medical_review_cleared') || null;
+  const cleared = Boolean(clearedEvent);
+  return {
+    cleared,
+    canClear: !cleared && !CLOSED.has(caseRecord.status),
+    clearedAt: clearedEvent?.occurredAt || null,
+    clearedByAdminId: clearedEvent?.actorId || null,
+  };
+}
+
+export function teleMedicalReviewError(err) {
+  if (err?.status === 401 || err?.status === 403) return 'Only an authorized Admin can clear medical review.';
+  if (err?.status === 0) return 'Unable to reach the server. Check your connection and try again.';
+  return err?.message || 'Something went wrong. Please try again.';
+}

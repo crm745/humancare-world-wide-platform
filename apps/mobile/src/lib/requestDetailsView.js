@@ -12,7 +12,7 @@ import SERVICES from '../data/services.json';
 import { getDateLocale, formatDate, formatDayMonth, formatTime } from './dateFormat';
 import { displayNameOf } from './countryNames';
 import { careLevelText, storedServiceName, toUiStatus } from './requestShape';
-import { TRACKING_STEPS, isCommercialAirRequest, isMvtRequest, stepsFor, trackingPosition } from './requestTracking';
+import { TRACKING_STEPS, isCommercialAirRequest, isMvtRequest, isTeleRequest, stepsFor, trackingPosition } from './requestTracking';
 import { documentHistory, reviewBanner, reviewState } from './requestDocuments';
 import { formatSize } from './documentHistoryView';
 import { badgeFor, serviceKeyOf, serviceTitleKey } from './myRequestsView';
@@ -56,11 +56,12 @@ export function statusBadge(request, t) {
   // Commercial Airlines and MVT: an accepted quotation on a request that is still "submitted" (or "scheduled" for MVT) reads "Quote approved". Display only: the request's status is untouched.
   const commercialQuote = status === 'submitted' && isCommercialAirRequest(request) && request.quotationAccepted === true;
   const mvtQuote = (status === 'submitted' || status === 'scheduled') && isMvtRequest(request) && request.mvtTracking?.quotationAccepted === true;
+  const teleQuote = (status === 'submitted' || status === 'scheduled') && isTeleRequest(request) && request.teleTracking?.quotationAccepted === true;
   // HMR only: while request status stays "submitted", surface verified payment confirmation or quotation acceptance without changing request status.
   const hmr = isMortalKey(request) && request && request.hmrTracking;
   const hmrPaid = status === 'submitted' && Boolean(hmr && hmr.paymentConfirmed === true);
   const hmrQuote = status === 'submitted' && !hmrPaid && Boolean(hmr && hmr.quotationAccepted === true);
-  const key = hmrPaid ? 'acs_payment_confirmed' : (commercialQuote || mvtQuote || hmrQuote) ? 'trk_chip_quote' : STATUS_I18N[status];
+  const key = hmrPaid ? 'acs_payment_confirmed' : (commercialQuote || mvtQuote || teleQuote || hmrQuote) ? 'trk_chip_quote' : STATUS_I18N[status];
   return { bg, fg, label: key ? t(key) : textOf(status) };
 }
 

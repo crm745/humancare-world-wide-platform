@@ -28,6 +28,7 @@ import { useHomecareShares } from '../useHomecareShares';
 import { homecareDocumentSharing } from '../homecareShares.mjs';
 import { HomecareSharing } from '../components/HomecareSharing';
 import CaseActions from '../components/CaseActions';
+import TeleMedicalReview from '../components/TeleMedicalReview';
 
 // One operational Case (GET /admin/cases/:id). The only change offered here is Cancel / Complete (CaseActions). Case documents are downloaded through the
 // request they came from, with the same rules as on the request page (clean and current). Commercial Stretcher / Wheelchair requests are not in that workflow:
@@ -385,6 +386,7 @@ export default function CaseDetailsPage() {
           </DetailSection>
 
           <CaseActions key={c.id} caseRecord={c} serviceKey={sourceRequest?.serviceKey} onChanged={reload} />
+          <TeleMedicalReview key={`tele-mr-${c.id}`} caseRecord={c} serviceKey={serviceKey} onChanged={reload} />
 
           <DetailSection title="Patient information">
             <FieldList>

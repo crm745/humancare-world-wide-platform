@@ -28,6 +28,7 @@ const {
 const { passwordProblem } = require('../auth/auth.service');
 const { recordAuditEvent, ACTOR } = require('../../common/audit/audit-log');
 const { updateCaseStage, getCaseById, VALID_CASE_STATUSES } = require('../cases/cases.service');
+const { clearTeleMedicalReview } = require('../cases/tele-medical-review.service');
 const { adminCaseView, resolveAdminCaseDownload } = require('../cases/commercial-case-documents');
 const { prisma } = require('../../db/prisma');
 const { keyFromStoredReference } = require('../../storage/keys');
@@ -343,6 +344,19 @@ async function patchTicketStatus(req, res, next) {
   }
 }
 
+async function postTeleMedicalReviewClear(req, res, next) {
+  try {
+    const result = await clearTeleMedicalReview({
+      caseId: req.params.id,
+      adminId: req.admin && req.admin.id,
+      adminRole: req.admin && req.admin.role,
+    });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   login,
   me,
@@ -366,6 +380,7 @@ module.exports = {
   patchCaseBilling,
   getPatients,
   patchCaseStage,
+  postTeleMedicalReviewClear,
   getTickets,
   getTicket,
   postTicketReply,

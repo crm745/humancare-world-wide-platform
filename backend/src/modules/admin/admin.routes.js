@@ -30,6 +30,7 @@ const {
   patchCaseBilling,
   getPatients,
   patchCaseStage,
+  postTeleMedicalReviewClear,
   getTickets,
   getTicket,
   postTicketReply,
@@ -140,6 +141,7 @@ adminRouter.post('/quotations/:id/invoice', quotations.postEnsureInvoice);
 adminRouter.post('/invoices/:id/partial-payment', quotations.postPartialPayment);
 adminRouter.patch('/cases/:id/assign', patchCaseAssign);
 adminRouter.patch('/cases/:id/stage', patchCaseStage);
+adminRouter.post('/cases/:id/medical-review-clear', postTeleMedicalReviewClear);
 // Safe manual recovery of a Private Charter Bitrix Deal event that failed or needs manual review. Superadmin only:
 // it can authorise a new Deal-creation event. See modules/bitrix/deal-recovery.service.js.
 adminRouter.post('/cases/:id/deal-recovery', requireSuperAdmin, postDealRecovery);

@@ -19,12 +19,14 @@ const {
   GROUND_SERVICE_KEY, GROUND_DEAL_FLAG, GROUND_QUOTATION_FLAG, isGroundDealKey, isGroundDealRequested, GROUND_DOCUMENT_AUTO_SHARE_FLAG,
   MVT_SERVICE_KEY, MVT_SPA_FLAG, MVT_QUOTATION_FLAG, MVT_STAGE_SYNC_FLAG, MVT_DOCUMENT_AUTO_SHARE_FLAG, MVT_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE,
   isMvtSpaKey, isMvtSpaRequested, isMvtDocumentAutoShareRequested, mvtDocumentAutoShareAdminId,
+  TELE_SERVICE_KEY, TELE_SPA_FLAG, TELE_QUOTATION_FLAG, TELE_STAGE_SYNC_FLAG, isTeleSpaKey,
 } = require('./bitrix-config');
-const { resolveProfile, PROFILE_ACTUAL, PROFILE_TEST, HMR_PROFILE, PROFILE_HMR, HOMECARE_PROFILE, PROFILE_HHC, GA_PROFILE, PROFILE_GA, MVT_PROFILE, PROFILE_MVT, documentsConfig } = require('./bitrix-profiles');
+const { resolveProfile, PROFILE_ACTUAL, PROFILE_TEST, HMR_PROFILE, PROFILE_HMR, HOMECARE_PROFILE, PROFILE_HHC, GA_PROFILE, PROFILE_GA, MVT_PROFILE, PROFILE_MVT, TELE_PROFILE, PROFILE_TELE, documentsConfig } = require('./bitrix-profiles');
 const { buildHmrDealFields } = require('./hmr-deal');
 const { buildHomecareDealFields } = require('./hhc-deal');
 const { buildGroundDealFields } = require('./ga-deal');
 const { buildMvtSpaFields } = require('./mvt-spa');
+const { buildTeleSpaFields } = require('./tele-spa');
 const { buildProfileDealFields } = require('./bitrix-profile-runtime');
 const { buildActualCommercialFields } = require('./bitrix-deal-commercial');
 const { DealMappingError } = require('./bitrix-deal');
@@ -89,6 +91,20 @@ const mvt = () => definition({
   },
 });
 
+// Teleconsultation: SPA Entity Type 1066, Category 42 on its own fixed profile.
+const tele = () => definition({
+  entityType: 'spa',
+  entityTypeId: 1066,
+  serviceKey: TELE_SERVICE_KEY,
+  queue: PRIVATE_CHARTER_QUEUE,
+  flag: TELE_SPA_FLAG,
+  pipeline: { supportedProfiles: [PROFILE_TELE], fixedProfile: TELE_PROFILE },
+  buildFields: (profile, caseRecord, request) => {
+    if (!profile || profile.name !== PROFILE_TELE) throw new DealMappingError('profile_unsupported', 'Teleconsultation is mapped for its own SPA 1066 Category 42 profile only.');
+    return buildTeleSpaFields(caseRecord, request);
+  },
+});
+
 // Commercial Stretcher and Wheelchair are Air Ambulance request kinds (same queue, limiter and circuit breaker), on the actual pipeline only.
 const commercial = (serviceKey) => definition({
   serviceKey,
@@ -115,7 +131,7 @@ const DEAL_SERVICES = Object.freeze({
 
 // Services that run on fixed profiles of their own (HMR and HHC). Kept apart from DEAL_SERVICES on purpose: that table is the set the Private Charter / Commercial paths
 // iterate (inbound stage synchronization, batches and exclusions), and neither HMR nor HHC is picked up by those paths.
-const OWN_PROFILE_SERVICES = Object.freeze({ [MORTAL_SERVICE_KEY]: mortal(), [HOMECARE_SERVICE_KEY]: homecare(), [GROUND_SERVICE_KEY]: ground(), [MVT_SERVICE_KEY]: mvt() });
+const OWN_PROFILE_SERVICES = Object.freeze({ [MORTAL_SERVICE_KEY]: mortal(), [HOMECARE_SERVICE_KEY]: homecare(), [GROUND_SERVICE_KEY]: ground(), [MVT_SERVICE_KEY]: mvt(), [TELE_SERVICE_KEY]: tele() });
 
 const own = (object, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(object, key);
 const dealServiceFor = (serviceKey) => (own(DEAL_SERVICES, serviceKey) ? DEAL_SERVICES[serviceKey] : own(OWN_PROFILE_SERVICES, serviceKey) ? OWN_PROFILE_SERVICES[serviceKey] : null);
@@ -217,6 +233,21 @@ function serviceCapabilityStatus(serviceKey, capability, env = process.env) {
     }
     if (capability === 'stage_sync') {
       const state = dealFlagState(MVT_STAGE_SYNC_FLAG, env);
+      if (state === 'off') return verdict('switched_off');
+      if (state === 'invalid') return verdict('configuration_invalid');
+      return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
+    }
+    return verdict('capability_not_supported');
+  }
+  if (isTeleSpaKey(serviceKey)) {
+    if (capability === 'quotation') {
+      const state = dealFlagState(TELE_QUOTATION_FLAG, env);
+      if (state === 'off') return verdict('switched_off');
+      if (state === 'invalid') return verdict('configuration_invalid');
+      return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
+    }
+    if (capability === 'stage_sync') {
+      const state = dealFlagState(TELE_STAGE_SYNC_FLAG, env);
       if (state === 'off') return verdict('switched_off');
       if (state === 'invalid') return verdict('configuration_invalid');
       return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');

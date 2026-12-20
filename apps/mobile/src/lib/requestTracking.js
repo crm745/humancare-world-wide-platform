@@ -31,6 +31,7 @@ const QUOTE_STEP = 'payment'; // the key of "Quote approved"
 export const isCommercialAirRequest = (request) => /^commercialair(_|$)/.test(request?.serviceKey || '');
 export const isGroundRequest = (request) => /^ground(_|$)/.test(request?.serviceKey || '');
 export const isMvtRequest = (request) => /^medvalue(_|$)/.test(request?.serviceKey || '');
+export const isTeleRequest = (request) => /^tele(_|$)/.test(request?.serviceKey || '');
 export const isHmrRequest = (request) => /^mortal(_|$)/.test(request?.serviceKey || '');
 export const stepsFor = (request) => (
   isCommercialAirRequest(request) ? COMMERCIAL_STEPS
@@ -50,6 +51,7 @@ export const homecareStageIndex = (request) => (
 const quoteAccepted = (request) => (
   ((isCommercialAirRequest(request) || isGroundRequest(request)) && request.quotationAccepted === true)
   || (isMvtRequest(request) && request.mvtTracking?.quotationAccepted === true)
+  || (isTeleRequest(request) && request.teleTracking?.quotationAccepted === true)
 );
 
 const dateTime = (iso) => {
@@ -150,7 +152,55 @@ function hmrTrackingView(request) {
 
 // Where a request stands: the index of the step it is on (in stepsFor(request)) and whether it was cancelled there. An accepted Commercial quotation puts
 // the request at least at "Quote approved"; one cancelled after the acceptance keeps that step done and stops at the next one.
+export function teleTrackingPosition(request) {
+  const tele = request && typeof request.teleTracking === 'object' && request.teleTracking !== null ? request.teleTracking : null;
+  const cancelled = request?.status === 'cancelled' || request?.case?.status === 'cancelled';
+  const medicalCleared = Boolean(tele && tele.medicalReviewCleared === true);
+  const accepted = Boolean(tele && tele.quotationAccepted === true);
+  const completed = !cancelled && Boolean((tele && tele.completed) || request?.status === 'completed' || request?.case?.status === 'completed');
+  const inProgress = !cancelled && !completed && Boolean((tele && tele.inProgress) || request?.status === 'in_progress' || request?.case?.status === 'in_progress');
+  let index = 0;
+  if (completed) index = 4;
+  else if (inProgress) index = 3;
+  else if (accepted) index = 2;
+  else if (medicalCleared) index = 1;
+  return { index, cancelled };
+}
+
+function teleTrackingView(request) {
+  const { index, cancelled } = teleTrackingPosition(request);
+  const tele = request?.teleTracking || {};
+  const events = request?.case?.stageEvents || [];
+  const latestEventAt = (stage) => [...events].reverse().find((e) => e.stage === stage)?.occurredAt || null;
+  const steps = TRACKING_STEPS.map((step, i) => {
+    let state = 'todo';
+    if (step.key === 'submitted') state = 'done';
+    else if (step.key === 'scheduled') state = tele.medicalReviewCleared ? 'done' : (cancelled && index === 1 ? 'bad' : i === index ? 'now' : 'todo');
+    else if (step.key === 'payment') state = tele.quotationAccepted ? 'done' : (cancelled && index === 2 ? 'bad' : i === index ? 'now' : 'todo');
+    else if (step.key === 'in_progress') state = index >= 4 ? 'done' : index === 3 ? (cancelled ? 'bad' : 'now') : 'todo';
+    else if (step.key === 'completed') state = index === 4 ? 'done' : 'todo';
+
+    let occurredAt = null;
+    if (state === 'bad') occurredAt = latestEventAt('cancelled');
+    else if (state !== 'todo') {
+      if (step.key === 'submitted') occurredAt = request?.createdAt || null;
+      else if (step.key === 'scheduled') occurredAt = tele.medicalReviewClearedAt || latestEventAt('medical_review_cleared');
+      else if (step.key === 'payment') occurredAt = tele.quotationAcceptedAt || null;
+      else occurredAt = latestEventAt(step.key);
+    }
+    return { ...step, state, occurredAt, time: state === 'todo' ? '' : dateTime(occurredAt) };
+  });
+  return {
+    index,
+    cancelled,
+    chip: cancelled ? 'trk_chip_cancelled' : TRACKING_STEPS[index].chip,
+    steps,
+    segments: steps.map((s) => (s.state === 'done' ? 'done' : s.state === 'now' ? 'now' : s.state === 'bad' ? 'bad' : 'todo')),
+  };
+}
+
 export function trackingPosition(request) {
+  if (isTeleRequest(request)) return teleTrackingPosition(request);
   if (isHmrRequest(request)) return hmrTrackingPosition(request);
   const homecare = homecareStageIndex(request);
   if (homecare !== null) {
@@ -202,6 +252,7 @@ function homecareTrackingView(request) {
 
 // Everything the screen draws: the chip, the progress segments and the timeline rows.
 export function trackingView(request) {
+  if (isTeleRequest(request)) return teleTrackingView(request);
   if (isHmrRequest(request)) return hmrTrackingView(request);
   if (homecareStageIndex(request) !== null) return homecareTrackingView(request);
   const { index, cancelled } = trackingPosition(request);

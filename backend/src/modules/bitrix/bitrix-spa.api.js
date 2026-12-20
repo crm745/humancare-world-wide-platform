@@ -136,12 +136,14 @@ async function exchange(method, payload, { env = process.env, fetchImpl = (...ar
   return data;
 }
 
-// Creates ONE MVT SPA item (entityTypeId 1042, categoryId 14) via crm.item.add.
+// Creates ONE SPA item (defaults to MVT entityTypeId 1042, categoryId 14) via crm.item.add.
 async function createSpaItem(fields, options = {}) {
+  const entityTypeId = options.entityTypeId ?? MVT_ENTITY_TYPE_ID;
+  const categoryId = options.categoryId ?? MVT_CATEGORY_ID;
   const payload = {
-    entityTypeId: MVT_ENTITY_TYPE_ID,
+    entityTypeId,
     useOriginalUfNames: 'Y',
-    fields: { ...fields, categoryId: MVT_CATEGORY_ID },
+    fields: { ...fields, categoryId },
   };
   const data = await post('crm.item.add', payload, options);
   const item = data.result && typeof data.result === 'object' && !Array.isArray(data.result) ? data.result.item : null;
@@ -150,15 +152,17 @@ async function createSpaItem(fields, options = {}) {
   return { itemId, item: item || { id: Number(itemId) } };
 }
 
-// Reads ONE MVT SPA item (entityTypeId 1042) via crm.item.get.
+// Reads ONE SPA item (defaults to MVT entityTypeId 1042, categoryId 14) via crm.item.get.
 async function getSpaItem(itemId, options = {}) {
   if (!/^[1-9]\d*$/.test(String(itemId))) return { status: 'uncertain', reason: 'item_id_invalid' };
+  const entityTypeId = options.entityTypeId ?? MVT_ENTITY_TYPE_ID;
+  const categoryId = options.categoryId ?? MVT_CATEGORY_ID;
   try {
-    const data = await post('crm.item.get', { entityTypeId: MVT_ENTITY_TYPE_ID, id: Number(itemId), useOriginalUfNames: 'Y' }, options);
+    const data = await post('crm.item.get', { entityTypeId, id: Number(itemId), useOriginalUfNames: 'Y' }, options);
     const item = data.result && typeof data.result === 'object' && !Array.isArray(data.result) ? data.result.item : null;
     if (!item || typeof item !== 'object' || Array.isArray(item)) return { status: 'uncertain', reason: 'unexpected_shape' };
     if (String(item.id) !== String(itemId)) return { status: 'uncertain', reason: 'wrong_item' };
-    if (item.categoryId != null && String(item.categoryId) !== String(MVT_CATEGORY_ID)) return { status: 'uncertain', reason: 'category_mismatch' };
+    if (item.categoryId != null && String(item.categoryId) !== String(categoryId)) return { status: 'uncertain', reason: 'category_mismatch' };
     return { status: 'ok', item };
   } catch (err) {
     if (err instanceof BitrixSpaCallError && err.outcome === 'definitive' && /NOT_FOUND/i.test(err.message)) return { status: 'not_found' };
@@ -166,13 +170,15 @@ async function getSpaItem(itemId, options = {}) {
   }
 }
 
-// Lists MVT SPA items (entityTypeId 1042, categoryId 14) via crm.item.list.
+// Lists SPA items (defaults to MVT entityTypeId 1042, categoryId 14) via crm.item.list.
 async function listSpaItems({ filter = {}, select, order = { id: 'ASC' }, start = 0 } = {}, options = {}) {
+  const entityTypeId = options.entityTypeId ?? MVT_ENTITY_TYPE_ID;
+  const categoryId = options.categoryId ?? MVT_CATEGORY_ID;
   try {
     const payload = {
-      entityTypeId: MVT_ENTITY_TYPE_ID,
+      entityTypeId,
       useOriginalUfNames: 'Y',
-      filter: { ...filter, categoryId: MVT_CATEGORY_ID },
+      filter: { ...filter, categoryId },
       ...(Array.isArray(select) && select.length ? { select } : {}),
       order,
       start,
@@ -186,13 +192,14 @@ async function listSpaItems({ filter = {}, select, order = { id: 'ASC' }, start 
   }
 }
 
-// Updates ONE MVT SPA item (entityTypeId 1042) via crm.item.update.
+// Updates ONE SPA item (defaults to MVT entityTypeId 1042) via crm.item.update.
 async function updateSpaItem(itemId, fields, options = {}) {
   if (!/^[1-9]\d*$/.test(String(itemId))) throw new BitrixSpaCallError('definitive', 'item_id_invalid');
   if (!fields || typeof fields !== 'object' || Array.isArray(fields)) throw new BitrixSpaCallError('definitive', 'fields_invalid');
+  const entityTypeId = options.entityTypeId ?? MVT_ENTITY_TYPE_ID;
   const { useOriginalUfNames = 'Y', ...callOptions } = options;
   const data = await post('crm.item.update', {
-    entityTypeId: MVT_ENTITY_TYPE_ID,
+    entityTypeId,
     id: Number(itemId),
     useOriginalUfNames,
     fields,
@@ -204,18 +211,19 @@ async function updateSpaItem(itemId, fields, options = {}) {
   return { ok: true, item };
 }
 
-// Finds MVT SPA items in category 14 matching an exact internal title (e.g. REQ-1042) for ambiguous creation reconciliation.
+// Finds SPA items in the configured category (defaults to MVT category 14) matching an exact internal title (e.g. REQ-1042).
 async function findSpaItemsByTitle(title, options = {}) {
   if (typeof title !== 'string' || title === '' || title !== title.trim()) {
     return { status: 'uncertain', itemIds: [], reason: 'title_invalid' };
   }
+  const categoryId = options.categoryId ?? MVT_CATEGORY_ID;
   const res = await listSpaItems({ filter: { '=title': title }, select: ['id', 'categoryId', 'stageId', 'title'], order: { id: 'ASC' }, start: 0 }, options);
   if (res.status !== 'ok') return { status: 'uncertain', itemIds: [], reason: res.reason };
   if (res.next !== undefined && res.next !== null) return { status: 'uncertain', itemIds: [], reason: 'truncated' };
   const verified = new Map();
   for (const item of res.items) {
     const id = item && exactItemId(item.id);
-    if (id !== null && String(item.categoryId) === String(MVT_CATEGORY_ID) && item.title === title) {
+    if (id !== null && String(item.categoryId) === String(categoryId) && item.title === title) {
       verified.set(id, typeof item.stageId === 'string' ? item.stageId : null);
     }
   }

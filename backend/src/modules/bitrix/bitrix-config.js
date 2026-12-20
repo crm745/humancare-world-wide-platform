@@ -155,6 +155,15 @@ function mvtDocumentAutoShareAdminId(env = process.env) {
   return typeof raw === 'string' && /^[1-9]\d{0,9}$/.test(raw) ? Number(raw) : null;
 }
 
+// Teleconsultation (SPA Entity Type 1066, Category 42) switches. OFF unless explicitly "true".
+const TELE_SERVICE_KEY = 'tele';
+const TELE_SPA_FLAG = 'BITRIX_TELE_SPA_ENABLED';
+const TELE_QUOTATION_FLAG = 'BITRIX_TELE_QUOTATION_ENABLED';
+const TELE_STAGE_SYNC_FLAG = 'BITRIX_TELE_STAGE_SYNC_ENABLED';
+const isTeleSpaKey = (serviceKey) => serviceKey === TELE_SERVICE_KEY;
+const isTeleSpaRequested = (env = process.env) => env[TELE_SPA_FLAG] === 'true';
+const isTeleSpaEnabled = (env = process.env) => isTeleSpaRequested(env) && isBitrixSyncEnabled(env);
+
 // "on" only for exactly "true"; absent, empty or exactly "false" is "off"; anything else is "invalid" (off, and worth an alert).
 // A request kind with a Commercial Deal: no Lead is made for it, and its Deal records are written when it is saved, whatever its switch says.
 const isCommercialDealKey = (serviceKey) => typeof serviceKey === 'string' && Object.prototype.hasOwnProperty.call(COMMERCIAL_DEAL_FLAGS, serviceKey);
@@ -292,6 +301,8 @@ module.exports = {
   isGroundDealKey, isGroundDealRequested, isGroundDealEnabled, isGroundDocumentAutoShareRequested, isGroundDocumentAutoShareEnabled, groundDocumentAutoShareAdminId,
   MVT_SERVICE_KEY, MVT_SPA_FLAG, MVT_QUOTATION_FLAG, MVT_STAGE_SYNC_FLAG, MVT_DOCUMENT_AUTO_SHARE_FLAG, MVT_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE,
   isMvtSpaKey, isMvtSpaRequested, isMvtSpaEnabled, isMvtDocumentAutoShareRequested, isMvtDocumentAutoShareEnabled, mvtDocumentAutoShareAdminId,
+  TELE_SERVICE_KEY, TELE_SPA_FLAG, TELE_QUOTATION_FLAG, TELE_STAGE_SYNC_FLAG,
+  isTeleSpaKey, isTeleSpaRequested, isTeleSpaEnabled,
   mortalRequiredServiceOption, mortalDocumentAutoShareAdminId, isCaseDocumentDealKey,
   HOMECARE_DOCUMENT_AUTO_SHARE_FLAG, HOMECARE_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE, isHomecareDocumentAutoShareRequested, homecareDocumentAutoShareAdminId,
   HOMECARE_DOCUMENT_AUTO_SHARE_FROM_VARIABLE, homecareDocumentAutoShareFrom, HOMECARE_DOCUMENT_HOLD_HOURS_VARIABLE, homecareDocumentHoldMs,

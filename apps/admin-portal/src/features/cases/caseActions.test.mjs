@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { caseActionCopy, caseActionError, caseActionsOffered } from './caseActions.mjs';
+import { caseActionCopy, caseActionError, caseActionsOffered, teleMedicalReviewError, teleMedicalReviewState } from './caseActions.mjs';
 
 const stages = (c) => caseActionsOffered(c).map((a) => a.stage);
 
@@ -33,4 +33,40 @@ test('the dialog says what does not happen, and refusals are explained', () => {
   assert.match(caseActionCopy('cancelled', 'REQ-1061').warning, /No refund is made/);
   assert.match(caseActionError({ status: 403 }), /only a Superadmin/);
   assert.equal(caseActionError({ status: 409, code: 'payment_not_settled', message: 'The Case is not fully settled (refunded).' }), 'The Case is not fully settled (refunded). Check the Reviews page.');
+});
+
+test('teleMedicalReviewState is offered only for tele cases and reflects cleared state', () => {
+  assert.equal(teleMedicalReviewState({ status: 'submitted', stageEvents: [] }, 'medvalue'), null);
+  assert.equal(teleMedicalReviewState({ status: 'submitted', stageEvents: [] }, 'commercialair_stretcher'), null);
+
+  assert.deepEqual(teleMedicalReviewState({ status: 'submitted', stageEvents: [] }, 'tele'), {
+    cleared: false,
+    canClear: true,
+    clearedAt: null,
+    clearedByAdminId: null,
+  });
+
+  assert.deepEqual(teleMedicalReviewState({ status: 'completed', stageEvents: [] }, 'tele'), {
+    cleared: false,
+    canClear: false,
+    clearedAt: null,
+    clearedByAdminId: null,
+  });
+
+  assert.deepEqual(
+    teleMedicalReviewState({
+      status: 'submitted',
+      stageEvents: [{ stage: 'medical_review_cleared', occurredAt: '2026-12-20T10:00:00.000Z', actorId: '7' }],
+    }, 'tele'),
+    {
+      cleared: true,
+      canClear: false,
+      clearedAt: '2026-12-20T10:00:00.000Z',
+      clearedByAdminId: '7',
+    },
+  );
+
+  assert.match(teleMedicalReviewError({ status: 403 }), /authorized Admin/);
+  assert.match(teleMedicalReviewError({ status: 0 }), /Unable to reach/);
+  assert.equal(teleMedicalReviewError({ status: 409, message: 'Closed case' }), 'Closed case');
 });

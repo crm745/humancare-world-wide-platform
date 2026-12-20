@@ -54,3 +54,9 @@ export async function getGroundShareStatus(requestId, { signal } = {}) {
   const { data } = await http.get(`/admin/requests/${encodeURIComponent(requestId)}/shares`, { signal });
   return { shares: Array.isArray(data.shares) ? data.shares : [], ground: data.ground ?? null };
 }
+
+/** POST /admin/cases/:id/medical-review-clear: Teleconsultation only. */
+export async function clearTeleMedicalReview(id) {
+  const { data } = await http.post(`/admin/cases/${encodeURIComponent(id)}/medical-review-clear`);
+  return data;
+}

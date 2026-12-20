@@ -9,11 +9,12 @@ const { serviceValueProblem } = require('../bitrix/deal-document-safeguards');
 const { privateCharterReadProblem } = require('../bitrix/private-charter-identity');
 const { quotationFieldsForProfile, readQuotationSignature, sameAsHead, NO_FILE, enqueueQuotationContentCheck, isClosedHomecareDeal } = require('../bitrix/quotation-outbox');
 const { isQuotationSyncActive } = require('../bitrix/bitrix-config');
-const { resolveProfile, PROFILE_ACTUAL, HMR_PROFILE, HMR_QUOTED_STAGE_ID, HOMECARE_PROFILE, HOMECARE_QUOTED_STAGE_ID, GA_PROFILE, GA_QUOTED_STAGE_ID, MVT_PROFILE, MVT_QUOTED_STAGE_ID } = require('../bitrix/bitrix-profiles');
-const { isMortalDealKey, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY } = require('../bitrix/bitrix-config');
+const { resolveProfile, PROFILE_ACTUAL, HMR_PROFILE, HMR_QUOTED_STAGE_ID, HOMECARE_PROFILE, HOMECARE_QUOTED_STAGE_ID, GA_PROFILE, GA_QUOTED_STAGE_ID, MVT_PROFILE, MVT_QUOTED_STAGE_ID, TELE_PROFILE, TELE_QUOTED_STAGE_ID } = require('../bitrix/bitrix-profiles');
+const { isMortalDealKey, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, TELE_SERVICE_KEY } = require('../bitrix/bitrix-config');
 const { homecareDealEligibilityProblem } = require('../bitrix/hhc-deal');
 const { groundDealEligibilityProblem } = require('../bitrix/ga-deal');
 const { mvtSpaEligibilityProblem } = require('../bitrix/mvt-spa');
+const { teleSpaEligibilityProblem } = require('../bitrix/tele-spa');
 const bitrixDealApi = require('../bitrix/bitrix-deal.api');
 const bitrixSpaApi = require('../bitrix/bitrix-spa.api');
 const { REQUIRED_STAGE_ID } = require('./quotation-auto-publish.config');
@@ -229,6 +230,9 @@ async function checkForAutomation(ctx, profile, q, found) {
   if (found.serviceKey === MVT_SERVICE_KEY) {
     return checkMvtSpaNow(ctx, q, found.caseRecord);
   }
+  if (found.serviceKey === TELE_SERVICE_KEY) {
+    return checkTeleSpaNow(ctx, q, found.caseRecord);
+  }
   const first = await checkDeal(ctx, profile, q, found);
   if (first.problem || found.commercial) return first;
   const problem = await liveFileProblem(ctx, profile, quotationFieldsForProfile(profile), q, q.bitrixFileId);
@@ -332,4 +336,81 @@ async function checkMvtSpaNow({ env }, q, caseRecord) {
   }
 }
 
-module.exports = { checkDeal, checkForAutomation, checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow, checkHomecareDealOpen, checkGroundDealNow, checkMvtSpaNow };
+function verifyTeleSpaSnapshot(item, fields, q) {
+  if (
+    String(item.id) !== String(q.bitrixDealId)
+    || (item.entityTypeId != null && Number(item.entityTypeId) !== TELE_PROFILE.entityTypeId)
+    || String(item.categoryId) !== String(TELE_PROFILE.categoryId)
+  ) {
+    return { problem: 'deal_mismatch' };
+  }
+  if (TELE_PROFILE.closedStageIds.includes(item.stageId)) return { problem: 'deal_closed' };
+  if (item.stageId !== TELE_QUOTED_STAGE_ID) return { problem: 'deal_stage_changed' };
+  const normalized = {
+    ...item,
+    opportunity: item.opportunity ?? item.OPPORTUNITY,
+    currencyId: item.currencyId ?? item.CURRENCY_ID,
+  };
+  const signature = readQuotationSignature(normalized, fields, TELE_PROFILE);
+  if (signature.fileId === NO_FILE || signature.fileId === 'invalid' || !sameAsHead(signature, q)) {
+    return { problem: 'bitrix_content_differs' };
+  }
+  return { problem: null };
+}
+
+async function checkTeleSpaNow({ env, spaApi, api }, q, caseRecord) {
+  const spa = spaApi || bitrixSpaApi;
+  const downloader = api || bitrixDealApi;
+  const request = caseRecord && caseRecord.serviceRequest;
+  if (!caseRecord || !request || request.serviceKey !== TELE_SERVICE_KEY) return { problem: 'deal_identity_mismatch' };
+  const eligibility = teleSpaEligibilityProblem(caseRecord, request, { allowClosed: true });
+  if (eligibility) return { problem: eligibility };
+  if (!Number.isInteger(request.userId) || request.userId < 1) return { problem: 'patient_missing' };
+  if (!caseRecord.referenceNumber || caseRecord.referenceNumber !== request.referenceNumber) return { problem: 'reference_mismatch' };
+  const link = caseRecord.bitrixDealLink;
+  if (
+    link
+    && (
+      link.entityType !== 'spa'
+      || (link.entityTypeId != null && Number(link.entityTypeId) !== TELE_PROFILE.entityTypeId)
+      || link.profile !== TELE_PROFILE.name
+      || String(link.categoryId) !== String(TELE_PROFILE.categoryId)
+      || String(link.bitrixDealId) !== String(q.bitrixDealId)
+    )
+  ) {
+    return { problem: 'deal_mismatch' };
+  }
+  const fields = quotationFieldsForProfile(TELE_PROFILE);
+  if (!fields) return { problem: 'bitrix_unavailable' };
+  const spaOptions = {
+    env,
+    serviceKey: TELE_SERVICE_KEY,
+    capability: 'quotation',
+    entityTypeId: TELE_PROFILE.entityTypeId,
+    categoryId: TELE_PROFILE.categoryId,
+  };
+  try {
+    const read = await spa.getSpaItem(q.bitrixDealId, spaOptions);
+    if (read.status === 'not_found') return { problem: 'deal_not_found' };
+    if (read.status !== 'ok') return { problem: 'bitrix_unavailable' };
+    const first = verifyTeleSpaSnapshot(read.item, fields, q);
+    if (first.problem) return first;
+
+    const field = await spa.getSpaFileField(q.bitrixDealId, fields.FILE, spaOptions);
+    if (field.status !== 'ok') return { problem: 'bitrix_file_unverified' };
+    if (!field.file || field.file.id !== q.bitrixFileId) return { problem: 'bitrix_content_differs' };
+    const download = await downloader.downloadBitrixFile(field.file, { env, serviceKey: TELE_SERVICE_KEY, capability: 'quotation' });
+    if (download.sha256 !== q.sha256) return { problem: 'bitrix_file_changed' };
+
+    const recheck = await spa.getSpaItem(q.bitrixDealId, spaOptions);
+    if (recheck.status === 'not_found') return { problem: 'deal_not_found' };
+    if (recheck.status !== 'ok') return { problem: 'bitrix_unavailable' };
+    const second = verifyTeleSpaSnapshot(recheck.item, fields, q);
+    if (second.problem) return second;
+    return { problem: null };
+  } catch {
+    return { problem: 'bitrix_unavailable' };
+  }
+}
+
+module.exports = { checkDeal, checkForAutomation, checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow, checkHomecareDealOpen, checkGroundDealNow, checkMvtSpaNow, checkTeleSpaNow };

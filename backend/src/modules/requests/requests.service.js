@@ -4,8 +4,8 @@ const { prisma } = require('../../db/prisma');
 const { createLead, sendMedicalReportToBitrix } = require('../bitrix/bitrix.service');
 const { leadInputFromRequest, commentWithReports } = require('../bitrix/bitrix-lead');
 const { isScanClean } = require('../documents/document-scan');
-const { isBitrixSyncEnabled, isPrivateCharterDealRequested, isCommercialDealKey, isMortalDealKey, isGroundDealKey, isMvtSpaKey } = require('../bitrix/bitrix-config');
-const { enqueueCommercialDealCreation, ensureMortalDealCreation, enqueueGroundDealCreation, ensureMvtSpaCreation } = require('../bitrix/deal-outbox');
+const { isBitrixSyncEnabled, isPrivateCharterDealRequested, isCommercialDealKey, isMortalDealKey, isGroundDealKey, isMvtSpaKey, isTeleSpaKey } = require('../bitrix/bitrix-config');
+const { enqueueCommercialDealCreation, ensureMortalDealCreation, enqueueGroundDealCreation, ensureMvtSpaCreation, ensureTeleSpaCreation } = require('../bitrix/deal-outbox');
 const { dealServiceStatus } = require('../bitrix/deal-services');
 const { URGENCY_TO_CASE, PRIVATE_CHARTER_KEY, isCommercialAirKey, isMortalRequestKey, isGroundKey, usesCriticalLevelPage, criticalLevelColumn } = require('../../common/constants/request.constants');
 const { isRequestReviewEnabled, PATIENT_DOCUMENT_SELECT } = require('../request-review/request-review.config');
@@ -83,6 +83,7 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
   const mortalDeal = isMortalDealKey(serviceKey) && dealServiceStatus(serviceKey).active;
   const groundDeal = isGroundDealKey(serviceKey) && dealServiceStatus(serviceKey).active;
   const mvtSpa = isMvtSpaKey(serviceKey) && dealServiceStatus(serviceKey).active;
+  const teleSpa = isTeleSpaKey(serviceKey) && dealServiceStatus(serviceKey).active;
   let request;
   try {
     request = await prisma.$transaction(async (tx) => {
@@ -193,6 +194,7 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
       if (mortalDeal) await ensureMortalDealCreation(tx, newCase, request);
       if (groundDeal) await enqueueGroundDealCreation(tx, newCase, request);
       if (mvtSpa) await ensureMvtSpaCreation(tx, newCase, request);
+      if (teleSpa) await ensureTeleSpaCreation(tx, newCase, request);
       if (serviceKey === 'homecare') await markHomecareApprovedIfReady(tx, request, newCase);
       return request;
     });
@@ -213,6 +215,8 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
   if (groundDeal) return request;
   // Medical Value Travel uses SPA Entity Type 1042 (never a legacy CRM Lead or Deal).
   if (isMvtSpaKey(serviceKey)) return request;
+  // Teleconsultation uses SPA Entity Type 1066 when its SPA switch is active; when disabled, it preserves the legacy Lead path.
+  if (teleSpa) return request;
   // HHC never creates a new Lead. Its Deal is queued only after its own automatic-approval gate opens.
   if (serviceKey === 'homecare') return request;
   // Bitrix24 is best-effort: a CRM hiccup must never fail the patient's submission,

@@ -24,7 +24,7 @@
 const os = require('os');
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey, isMvtSpaKey, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY } = require('./bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey, isMvtSpaKey, isTeleSpaKey, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, TELE_SERVICE_KEY } = require('./bitrix-config');
 const { quotationCaseProblem, quotationServiceKeys } = require('../quotations/quotation-eligibility');
 const { serviceCapabilityStatus } = require('./deal-services');
 const { serviceValueProblem } = require('./deal-document-safeguards');
@@ -32,7 +32,7 @@ const { testMarkerProblem, isProductionDataEnvironment } = require('../../common
 const { hmrTestMarkerProblem } = require('../../common/safety/hmr-test-case-allowlist');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { gatewayForPass } = require('./queue/dispatcher');
-const { resolveProfile, activeProfileName, HMR_PROFILE, HOMECARE_PROFILE, GA_PROFILE, MVT_PROFILE } = require('./bitrix-profiles');
+const { resolveProfile, activeProfileName, HMR_PROFILE, HOMECARE_PROFILE, GA_PROFILE, MVT_PROFILE, TELE_PROFILE } = require('./bitrix-profiles');
 const bitrixSpaApi = require('./bitrix-spa.api');
 const { linkProfileProblem, dealProblem, isClosedStage } = require('./bitrix-profile-runtime');
 const bitrixDealApi = require('./bitrix-deal.api');
@@ -63,11 +63,11 @@ class ConcurrentChangeError extends Error {
 // HMR (mortal) and HHC (homecare) are synchronized exactly like Commercial in everything that matters here: no review step, no Private Charter identity binding and no "replaced under the
 // same file id" hold (so the unpublished-version rules are the plain ones), the accepted-quotation / invoice protection applies, and the downloaded file's checksum is
 // named in the audit trail. Private Charter is the only service that is not "direct".
-const isDirectQuotationKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey) || isMvtSpaKey(serviceKey);
+const isDirectQuotationKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey) || isMvtSpaKey(serviceKey) || isTeleSpaKey(serviceKey);
 
 // Services with a Bitrix24 pipeline of their own run in a lane of their own, on a FIXED profile. Every other service is in the 'default' lane.
-const FIXED_LANE_PROFILES = Object.freeze({ hmr: HMR_PROFILE, hhc: HOMECARE_PROFILE, ga: GA_PROFILE, mvt: MVT_PROFILE });
-const laneOf = (serviceKey) => (isMortalDealKey(serviceKey) ? 'hmr' : isHomecareDealKey(serviceKey) ? 'hhc' : isGroundDealKey(serviceKey) ? 'ga' : isMvtSpaKey(serviceKey) ? 'mvt' : 'default');
+const FIXED_LANE_PROFILES = Object.freeze({ hmr: HMR_PROFILE, hhc: HOMECARE_PROFILE, ga: GA_PROFILE, mvt: MVT_PROFILE, tele: TELE_PROFILE });
+const laneOf = (serviceKey) => (isMortalDealKey(serviceKey) ? 'hmr' : isHomecareDealKey(serviceKey) ? 'hhc' : isGroundDealKey(serviceKey) ? 'ga' : isMvtSpaKey(serviceKey) ? 'mvt' : isTeleSpaKey(serviceKey) ? 'tele' : 'default');
 
 const makeWorkerId = () => `${os.hostname()}:${process.pid}:${crypto.randomBytes(4).toString('hex')}`.slice(0, 64);
 
@@ -313,16 +313,17 @@ async function processQuotationEvent(ctx, claim, lane = 'default') {
   const access = { env: ctx.env, ...(direct && { serviceKey: request.serviceKey, capability: 'quotation' }) };
   if (CLOSED_CASE_STATUSES.has(caseRecord.status)) return complete(ctx, claim, 'case_closed', 'case_closed');
 
-  const mvt = isMvtSpaKey(request && request.serviceKey);
+  const isSpa = profile.entityType === 'spa';
   const spaApi = ctx.spaApi || bitrixSpaApi;
-  const read = mvt
-    ? await spaApi.getSpaItem(claim.dealId, access).then((r) => ({ status: r.status, deal: r.item && { ...r.item, STAGE_ID: r.item.stageId, OPPORTUNITY: r.item.OPPORTUNITY ?? r.item.opportunity, CURRENCY_ID: r.item.CURRENCY_ID ?? r.item.currencyId }, reason: r.reason }))
+  const spaAccess = isSpa ? { ...access, entityTypeId: profile.entityTypeId, categoryId: profile.categoryId } : access;
+  const read = isSpa
+    ? await spaApi.getSpaItem(claim.dealId, spaAccess).then((r) => ({ status: r.status, deal: r.item && { ...r.item, STAGE_ID: r.item.stageId, OPPORTUNITY: r.item.OPPORTUNITY ?? r.item.opportunity, CURRENCY_ID: r.item.CURRENCY_ID ?? r.item.currencyId }, reason: r.reason }))
     : await ctx.api.getDeal(claim.dealId, access);
   if (read.status === 'not_found') return failDefinitively(ctx, claim, 'deal_not_found', caseRecord);
   if (read.status !== 'ok') return retryLater(ctx, claim, 'bitrix_read_failed', caseRecord);
   const deal = read.deal;
-  const dealIssue = mvt
-    ? (link.entityType !== 'spa' || (link.entityTypeId != null && Number(link.entityTypeId) !== MVT_PROFILE.entityTypeId) || String(deal.id) !== String(claim.dealId) || (deal.entityTypeId != null && Number(deal.entityTypeId) !== MVT_PROFILE.entityTypeId) || String(deal.categoryId) !== String(MVT_PROFILE.categoryId) ? 'mvt_identity_mismatch' : null)
+  const dealIssue = isSpa
+    ? (link.entityType !== 'spa' || (link.entityTypeId != null && Number(link.entityTypeId) !== profile.entityTypeId) || String(deal.id) !== String(claim.dealId) || (deal.entityTypeId != null && Number(deal.entityTypeId) !== profile.entityTypeId) || String(deal.categoryId) !== String(profile.categoryId) ? `${profile.name}_identity_mismatch` : null)
     : (dealProblem(profile, deal, claim.dealId, caseRecord.referenceNumber) || (direct ? serviceValueProblem(request.serviceKey, deal, ctx.env) : null));
   if (dealIssue) return failDefinitively(ctx, claim, dealIssue, caseRecord);
   // Private Charter: no file is read, downloaded or stored from a Deal whose identity is not verified (private-charter-identity.js).
@@ -347,9 +348,9 @@ async function processQuotationEvent(ctx, claim, lane = 'default') {
 
   // Only now the file itself: the one extra read that carries the download link, then the download.
   // HMR and HHC: this read is separate from the identity read above, so it also asserts the Deal's own category (16 or 22) in its answer; a missing category is a refusal.
-  const fileRead = mvt
+  const fileRead = isSpa
     ? await spaApi.getSpaFileField(claim.dealId, quotationFields.FILE, {
-      ...access,
+      ...spaAccess,
       ...(profile.quotationFileMultiple && { allowMultiple: true, fileId: signature.fileId }),
     })
     : await ctx.api.getDealFileField(
@@ -423,14 +424,16 @@ async function runQuotationSync(overrides = {}) {
   const ids = [];
   const fixedLaneIds = new Map(); // event id -> lane, for events found by the HMR or HHC finder: processed in that lane only
   for (const serviceKey of services) {
-    if (serviceKey === MORTAL_SERVICE_KEY || serviceKey === HOMECARE_SERVICE_KEY || serviceKey === GROUND_SERVICE_KEY || serviceKey === MVT_SERVICE_KEY) {
+    if (serviceKey === MORTAL_SERVICE_KEY || serviceKey === HOMECARE_SERVICE_KEY || serviceKey === GROUND_SERVICE_KEY || serviceKey === MVT_SERVICE_KEY || serviceKey === TELE_SERVICE_KEY) {
       const found = serviceKey === MORTAL_SERVICE_KEY
         ? await ctx.store.findHmrCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env), ctx.env)
         : serviceKey === HOMECARE_SERVICE_KEY
           ? await ctx.store.findHomecareCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env))
           : serviceKey === GROUND_SERVICE_KEY
             ? await ctx.store.findGroundCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env))
-            : await ctx.store.findMvtCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env));
+            : serviceKey === MVT_SERVICE_KEY
+              ? await ctx.store.findMvtCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env))
+              : await ctx.store.findTeleCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env));
       for (const id of found) fixedLaneIds.set(id, laneOf(serviceKey));
       ids.push(...found);
       continue;

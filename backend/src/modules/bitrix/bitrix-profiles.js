@@ -434,10 +434,65 @@ const MVT_PROFILE = Object.freeze({
   services: Object.freeze(['medvalue']),
 });
 
-// PROFILES is what BITRIX_DEAL_PROFILE may name (test and actual). ALL_PROFILES also holds fixed service profiles (HMR, HHC, GA and MVT); it is what a stored stamp
+// ---- Teleconsultation profile: Humancare Connect, SPA Entity Type 1066, Category 42 ----------------------------------
+const PROFILE_TELE = 'tele';
+const TELE_STAGES = Object.freeze({
+  'DT1066_42:NEW': Object.freeze({ label: 'Enquiry', workflow: true, rank: 0, key: 'submitted', status: 'submitted', milestone: 'enquiry' }),
+  'DT1066_42:PREPARATION': Object.freeze({ label: 'Quoted', workflow: true, rank: 1, key: 'scheduled', status: 'scheduled', milestone: 'quoted' }),
+  'DT1066_42:CLIENT': Object.freeze({ label: 'Confirmed', workflow: true, rank: 2, key: 'in_progress', status: 'in_progress', milestone: 'confirm' }),
+  'DT1066_42:UC_IHTE5U': Object.freeze({ label: 'Activate', workflow: true, rank: 3, key: 'in_progress', status: 'in_progress', milestone: 'in_progress' }),
+  'DT1066_42:SUCCESS': Object.freeze({ label: 'Case Completed', workflow: true, rank: 4, key: 'completed', status: 'completed', milestone: 'completed' }),
+});
+const TELE_QUOTED_STAGE_ID = 'DT1066_42:PREPARATION';
+const TELE_FIELD = Object.freeze({
+  CONSULTATION_TYPE: 'UF_CRM_10_1796453897022',
+  CONSULTATION_SCOPE: 'UF_CRM_10_1797767008',
+  PATIENT_NAME: 'UF_CRM_10_1796453601922',
+  PATIENT_AGE: 'UF_CRM_10_1796453626497',
+  PATIENT_GENDER: 'UF_CRM_10_1796453664789',
+  COUNTRY: 'UF_CRM_ADDRESS_COUNTRY',
+  CONTACT_NUMBER: 'UF_CRM_1795171315',
+  CURRENT_ADDRESS: 'UF_CRM_10_1796453917324',
+  PRESENT_MEDICAL_ISSUE: 'UF_CRM_10_1796453723359',
+  ALLERGY_DETAILS: 'UF_CRM_10_1797767099',
+  PREFERRED_VISIT_DATE: 'UF_CRM_1795171360',
+});
+const TELE_OPTIONS = Object.freeze({
+  CONSULTATION_TYPE: Object.freeze({ online: 6340, house_call: 7728, doctor_on_call: 6338 }),
+  CONSULTATION_SCOPE: Object.freeze({ domestic: 7730, international: 7732 }),
+  GENDER: Object.freeze({ male: 6332, female: 6334, other: 6336 }),
+});
+const TELE_QUOTATION_CURRENCY_OPTIONS = Object.freeze({
+  6352: 'USD',
+  7734: 'INR',
+  7736: 'EUR',
+  7738: 'GBP',
+});
+const TELE_QUOTATION_FIELD = Object.freeze({
+  FILE: 'UF_CRM_10_1796454373618',
+  AMOUNT: 'UF_CRM_10_1796454332307',
+  CURRENCY: 'UF_CRM_10_1796455049166',
+});
+const TELE_PROFILE = Object.freeze({
+  name: PROFILE_TELE,
+  entityType: 'spa',
+  entityTypeId: 1066,
+  categoryId: 42,
+  newStageId: 'DT1066_42:NEW',
+  referenceField: 'title',
+  closedStageIds: Object.freeze(['DT1066_42:SUCCESS', 'DT1066_42:FAIL', 'DT1066_42:UC_0MMKGK']),
+  quotationFields: TELE_QUOTATION_FIELD,
+  quotationFileMultiple: false,
+  quotationCurrencyOptions: TELE_QUOTATION_CURRENCY_OPTIONS,
+  stageIds: Object.freeze(Object.keys(TELE_STAGES)),
+  workflowStageIds: Object.freeze(Object.keys(TELE_STAGES).filter((id) => TELE_STAGES[id].workflow)),
+  services: Object.freeze(['tele']),
+});
+
+// PROFILES is what BITRIX_DEAL_PROFILE may name (test and actual). ALL_PROFILES also holds fixed service profiles (HMR, HHC, GA, MVT and TELE); it is what a stored stamp
 // (an outbox event's payload.profile, a Deal link's profile) is read against.
 const PROFILES = Object.freeze({ [PROFILE_TEST]: TEST_PROFILE, [PROFILE_ACTUAL]: ACTUAL_PROFILE });
-const ALL_PROFILES = Object.freeze({ ...PROFILES, [PROFILE_HMR]: HMR_PROFILE, [PROFILE_HHC]: HOMECARE_PROFILE, [PROFILE_GA]: GA_PROFILE, [PROFILE_MVT]: MVT_PROFILE });
+const ALL_PROFILES = Object.freeze({ ...PROFILES, [PROFILE_HMR]: HMR_PROFILE, [PROFILE_HHC]: HOMECARE_PROFILE, [PROFILE_GA]: GA_PROFILE, [PROFILE_MVT]: MVT_PROFILE, [PROFILE_TELE]: TELE_PROFILE });
 
 // The profile named by BITRIX_DEAL_PROFILE, or null. There is deliberately no default, and "hmr" is not accepted here (it is not in PROFILES).
 function resolveProfile(env = process.env) {
@@ -451,6 +506,7 @@ const REFERENCE_FIELD = /^UF_CRM_[A-Za-z0-9_]{1,60}$/;
 const referenceFieldOf = (profile) => {
   if (profile && profile.name === PROFILE_HHC && profile.referenceField === 'TITLE') return 'TITLE';
   if (profile && profile.name === PROFILE_MVT && (profile.referenceField === 'title' || profile.referenceField === 'TITLE')) return profile.referenceField;
+  if (profile && profile.name === PROFILE_TELE && (profile.referenceField === 'title' || profile.referenceField === 'TITLE')) return profile.referenceField;
   return profile && typeof profile.referenceField === 'string' && REFERENCE_FIELD.test(profile.referenceField) ? profile.referenceField : null;
 };
 
@@ -467,6 +523,7 @@ function profileForCategory(categoryId) {
   if (text === String(HOMECARE_PROFILE.categoryId)) return HOMECARE_PROFILE;
   if (text === String(GA_PROFILE.categoryId)) return GA_PROFILE;
   if (text === String(MVT_PROFILE.categoryId)) return MVT_PROFILE;
+  if (text === String(TELE_PROFILE.categoryId)) return TELE_PROFILE;
   return null;
 }
 
@@ -633,6 +690,7 @@ module.exports = {
   PROFILE_HHC, HOMECARE_PROFILE, HOMECARE_STAGES, HOMECARE_FIELD, HOMECARE_OPTIONS, HOMECARE_QUOTED_STAGE_ID, HOMECARE_QUOTATION_FIELD, SHARED_ACTUAL_HHC,
   PROFILE_GA, GA_PROFILE, GA_STAGES, GA_FIELD, GA_OPTIONS, GA_QUOTED_STAGE_ID, GA_QUOTATION_FIELD, GA_QUOTATION_CURRENCY, GA_REQUIRED_SERVICE_OPTION, SHARED_ACTUAL_GA, SHARED_TEST_GA,
   PROFILE_MVT, MVT_PROFILE, MVT_STAGES, MVT_FIELD, MVT_OPTIONS, MVT_QUOTED_STAGE_ID, MVT_QUOTATION_FIELD,
+  PROFILE_TELE, TELE_PROFILE, TELE_STAGES, TELE_FIELD, TELE_OPTIONS, TELE_QUOTED_STAGE_ID, TELE_QUOTATION_FIELD, TELE_QUOTATION_CURRENCY_OPTIONS,
   disjointProblems, ALL_PROFILES,
   PROFILE_TEST, PROFILE_ACTUAL, PROFILES, TEST_PROFILE, ACTUAL_PROFILE, ACTUAL_STAGES, COMMERCIAL_STAGES, ACTUAL_FIELD, ACTUAL_QUOTATION_FIELD, quotationFieldsOf, quotationFieldsForProfile, ACTUAL_OPTIONS,
   ACTUAL_CRITICAL_LEVEL_MULTIPLE,

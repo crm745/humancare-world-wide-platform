@@ -10,7 +10,7 @@
 
 const { criticalLevelList, PRIVATE_CHARTER_KEY, isCommercialAirKey, isGroundKey, isMortalRequestKey } = require('../../common/constants/request.constants');
 const { PROFILE_ACTUAL, MVT_STAGES } = require('../bitrix/bitrix-profiles');
-const { MVT_SERVICE_KEY } = require('../bitrix/bitrix-config');
+const { MVT_SERVICE_KEY, TELE_SERVICE_KEY } = require('../bitrix/bitrix-config');
 const { toThousandths } = require('../payments/payment-money');
 
 // How a Private Charter request is tracked on the phone.
@@ -265,6 +265,59 @@ function addMvtTracking(out, request, caseRecord) {
   };
 }
 
+const TELE_MILESTONE_KEYS = Object.freeze(['request_received', 'medical_review_cleared', 'quote_approved', 'in_progress', 'completed']);
+
+// Teleconsultation: patient-facing 5-stage tracking.
+// Medical review cleared comes ONLY from internal medical_review_cleared CaseStageEvent.
+// Quote approved comes ONLY from an accepted CaseQuotation (never Bitrix Quoted).
+// In Progress / Completed come ONLY from Activate (in_progress) / Case Completed (completed).
+// Invoice, Deal lost, and Junk are never exposed.
+function addTeleTracking(out, request, caseRecord) {
+  if (!request || request.serviceKey !== TELE_SERVICE_KEY || caseRecord === undefined) return;
+  if (!isObject(caseRecord)) {
+    out.teleTracking = {
+      currentStage: 'request_received',
+      medicalReviewCleared: false,
+      medicalReviewClearedAt: null,
+      quotationAccepted: false,
+      quotationAcceptedAt: null,
+      inProgress: false,
+      completed: false,
+      stages: TELE_MILESTONE_KEYS,
+    };
+    return;
+  }
+  const events = Array.isArray(caseRecord.stageEvents) ? caseRecord.stageEvents : [];
+  const medEvent = events.find((e) => isObject(e) && e.stage === 'medical_review_cleared') || null;
+  const medicalReviewCleared = Boolean(medEvent);
+  const medicalReviewClearedAt = medEvent ? isoOrNull(medEvent.occurredAt) : null;
+
+  const quotations = Array.isArray(caseRecord.quotations) ? caseRecord.quotations : [];
+  const acceptedQ = quotations.find((q) => isObject(q) && q.status === 'accepted' && q.supersededAt == null) || null;
+  const quotationAccepted = Boolean(acceptedQ);
+  const quotationAcceptedAt = acceptedQ ? isoOrNull(acceptedQ.decidedAt) : null;
+
+  const inProgress = caseRecord.status === 'in_progress' || request.status === 'in_progress' || events.some((e) => isObject(e) && e.stage === 'in_progress');
+  const completed = caseRecord.status === 'completed' || request.status === 'completed' || events.some((e) => isObject(e) && e.stage === 'completed');
+
+  let currentStage = 'request_received';
+  if (completed) currentStage = 'completed';
+  else if (inProgress) currentStage = 'in_progress';
+  else if (quotationAccepted) currentStage = 'quote_approved';
+  else if (medicalReviewCleared) currentStage = 'medical_review_cleared';
+
+  out.teleTracking = {
+    currentStage,
+    medicalReviewCleared,
+    medicalReviewClearedAt,
+    quotationAccepted,
+    quotationAcceptedAt,
+    inProgress,
+    completed,
+    stages: TELE_MILESTONE_KEYS,
+  };
+}
+
 function toPatientRequest(request, options = {}) {
   if (!isObject(request)) return request;
   const out = pick(request, REQUEST_FIELDS);
@@ -279,6 +332,7 @@ function toPatientRequest(request, options = {}) {
   addHmrTracking(out, request, 'case' in request ? request.case : undefined);
   addHomecareTracking(out, request, 'case' in request ? request.case : undefined);
   addMvtTracking(out, request, 'case' in request ? request.case : undefined);
+  addTeleTracking(out, request, 'case' in request ? request.case : undefined);
   if ('requestDocuments' in request) {
     out.requestDocuments = pickEach(request.requestDocuments, REQUEST_DOCUMENT_FIELDS);
     // Phase 5: this server remembers the app's upload ids, so a document list WITHOUT an id for a file the app sent really means the server does not have it. An older server
@@ -300,6 +354,7 @@ function toPatientListRequest(request) {
   addHmrTracking(out, request, 'case' in request ? caseRecord : undefined);
   addHomecareTracking(out, request, 'case' in request ? caseRecord : undefined);
   addMvtTracking(out, request, 'case' in request ? caseRecord : undefined);
+  addTeleTracking(out, request, 'case' in request ? caseRecord : undefined);
   return out;
 }
 

@@ -19,7 +19,8 @@
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { quotationCaseProblem } = require('./quotation-eligibility');
-const { isCommercialDealKey } = require('../bitrix/bitrix-config');
+const { isCommercialDealKey, isTeleSpaKey } = require('../bitrix/bitrix-config');
+const { TELE_STAGES, PROFILE_TELE } = require('../bitrix/bitrix-profiles');
 const { isUnderDealReview, isReviewStatus } = require('../../common/constants/deal-review.constants');
 const { createQuotationStorage } = require('../bitrix/quotation-storage');
 
@@ -157,6 +158,31 @@ async function decide({ userId, quotationId, decision, reason }, deps) {
       afterData: { quotationId: q.id, versionNumber: q.versionNumber, caseId: caseRecord.id, caseReference: caseRecord.referenceNumber, status: verb }, // the reason text lives on the row only
       correlationId: `quotation:${q.id}:r${q.revision}`, idempotencyKey: `quotation.${verb}:${q.id}`, // one decision per version, enforced by the database
     });
+    if (decision === 'accepted' && isTeleSpaKey(caseRecord.serviceRequest.serviceKey) && caseRecord.bitrixDealLink && caseRecord.bitrixDealLink.bitrixDealId) {
+      const confirmKey = `bitrix.tele.stage_confirm:case:${caseRecord.id}:q:${q.id}`;
+      const existingConfirm = await tx.integrationOutbox.findUnique({ where: { idempotencyKey: confirmKey }, select: { id: true } });
+      if (!existingConfirm) {
+        const confirmedStageId = Object.keys(TELE_STAGES).find((id) => TELE_STAGES[id].milestone === 'confirm') || 'DT1066_42:CLIENT';
+        await tx.integrationOutbox.create({
+          data: {
+            eventType: 'bitrix.tele.stage_confirm',
+            entityType: 'bitrix_tele_stage',
+            entityId: String(caseRecord.bitrixDealLink.bitrixDealId),
+            caseId: caseRecord.id,
+            idempotencyKey: confirmKey,
+            payload: {
+              caseId: caseRecord.id,
+              quotationId: q.id,
+              bitrixDealId: String(caseRecord.bitrixDealLink.bitrixDealId),
+              stageId: confirmedStageId,
+              profile: PROFILE_TELE,
+            },
+            status: 'pending',
+            nextAttemptAt: ctx.now(),
+          },
+        });
+      }
+    }
     return { already: false, q, caseRecord };
   }, { timeout: 30000, maxWait: 10000 });
 
