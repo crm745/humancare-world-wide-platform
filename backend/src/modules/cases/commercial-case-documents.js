@@ -83,6 +83,15 @@ async function adminCaseView(caseRecord) {
   if (!caseRecord.serviceRequest) return caseRecord;
   const request = await prisma.serviceRequest.findUnique({ where: { id: caseRecord.serviceRequest.id }, select: REQUEST_SELECT });
   const requestDetails = toSafeRequestDetails(request);
+  const rows = await prisma.document.findMany({ where: { caseId: caseRecord.id }, select: { id: true, fileUrl: true, sha256: true, scanStatus: true } });
+  const rowById = new Map(rows.map((r) => [r.id, r]));
+  const scanFlags = (id) => {
+    const row = rowById.get(id);
+    if (!row) return {};
+    if ((row.scanStatus === 'pending' || row.scanStatus === 'error') && row.sha256) return { pendingScan: true };
+    if (row.scanStatus === 'failed' || row.scanStatus === 'infected') return { scanFailed: true };
+    return {};
+  };
   // Home Healthcare: not in the request review workflow either. The page gets the request id (to read the automatic sharing status) and only the safe document
   // fields. It is deliberately NOT "eligible": this adds no download, and there is nothing to authorize.
   if (caseRecord.corporateId == null && request && isHomecareDealKey(request.serviceKey)) {
@@ -90,13 +99,15 @@ async function adminCaseView(caseRecord) {
       ...caseRecord,
       ...(requestDetails && { requestDetails }),
       homecareSource: { serviceKey: request.serviceKey, requestId: caseRecord.serviceRequest.id },
-      documents: (caseRecord.documents || []).map((d) => ({ id: d.id, caseId: d.caseId, type: d.type, name: d.name, fileSizeBytes: d.fileSizeBytes, uploadedAt: d.uploadedAt })),
+      documents: (caseRecord.documents || []).map((d) => ({
+        id: d.id, caseId: d.caseId, type: d.type, name: d.name, fileSizeBytes: d.fileSizeBytes, uploadedAt: d.uploadedAt,
+        ...scanFlags(d.id),
+      })),
     };
   }
   if (!isEligible(caseRecord, request)) {
     return requestDetails ? { ...caseRecord, requestDetails } : caseRecord;
   }
-  const rows = await prisma.document.findMany({ where: { caseId: caseRecord.id }, select: { id: true, fileUrl: true, sha256: true, scanStatus: true } });
   const downloadable = new Set();
   for (const row of rows) if (!(await documentProblem(row))) downloadable.add(row.id);
   if (isMortalDealKey(request.serviceKey)) {
@@ -110,6 +121,7 @@ async function adminCaseView(caseRecord) {
       documents: (caseRecord.documents || []).map((d) => ({
         id: d.id, caseId: d.caseId, type: d.type, name: d.name, fileSizeBytes: d.fileSizeBytes, uploadedAt: d.uploadedAt,
         downloadable: downloadable.has(d.id), shareable: downloadable.has(d.id) && d.type === SUPPORTING_DOCUMENT_TYPE,
+        ...scanFlags(d.id),
       })),
     };
   }
@@ -140,6 +152,7 @@ async function adminCaseView(caseRecord) {
         fileSizeBytes: d.fileSizeBytes,
         uploadedAt: d.uploadedAt,
         downloadable: downloadable.has(d.id),
+        ...scanFlags(d.id),
       })),
     };
   }
@@ -171,6 +184,7 @@ async function adminCaseView(caseRecord) {
         uploadedAt: d.uploadedAt,
         downloadable: downloadable.has(d.id),
         shareable: downloadable.has(d.id) && d.type === MEDICAL_REPORT_TYPE,
+        ...scanFlags(d.id),
       })),
     };
   }
@@ -178,7 +192,7 @@ async function adminCaseView(caseRecord) {
     ...caseRecord,
     ...(requestDetails && { requestDetails }),
     commercialSource: { serviceKey: request.serviceKey, equipOxygen: request.equipOxygen ?? null, equipOxygenLpm: request.equipOxygenLpm ?? null },
-    documents: (caseRecord.documents || []).map((d) => ({ ...d, downloadable: downloadable.has(d.id) })),
+    documents: (caseRecord.documents || []).map((d) => ({ ...d, downloadable: downloadable.has(d.id), ...scanFlags(d.id) })),
   };
 }
 

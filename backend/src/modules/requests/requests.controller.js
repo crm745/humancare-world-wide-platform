@@ -28,7 +28,7 @@ const {
 const { validatePrivateCharterRequest, isObject } = require('./private-charter.validation');
 const { parseClientRequestId } = require('./client-request-id');
 const { parseClientUploadId, isUniqueViolation } = require('./client-upload-id');
-const { scanBeforeStore, sameStoredContent, withUploadLock } = require('../documents/legacy-scan');
+const { scanOrDefer, sameStoredContent, withUploadLock } = require('../documents/legacy-scan');
 const { hashFile, httpError } = require('../request-review/request-review.files');
 const { isScanClean } = require('../documents/document-scan');
 const { resolveCityRefs, getVerifiedCity } = require('../geo/geo.service');
@@ -476,14 +476,15 @@ async function uploadRequestDocument(req, res, next) {
       // The storage service's checks first (storage/ingest.js validateUpload: real type, declared type, extension, document structure; a .doc is refused), so a file that could never be stored is
       // refused before it is scanned. (A refusal is answered by the error handler; the temporary file is deleted on the way out.)
       await validateUpload(req.file, { policy: 'patient' });
-      // SCAN BEFORE STORE (documents/legacy-scan.js): the row below is created only after a confirmed clean verdict, so nothing (the patient's download, the corporate portal, the Bitrix24
-      // message and its retry sweep) can ever see a document that was not scanned. Infected: 422 and quarantined. Scanner down, timeout or any other non-verdict: 503, deleted, FAIL CLOSED.
-      const scan = await scanBeforeStore(req.file, { expectedSha256: sha256 }); // { sha256, engine, scannedAt }: stored with the row as its clean scan record
-      // Then checked (type, structure, size) and moved into the storage service under a generated key (storage/ingest.js; the scan was already done, bound to this digest). The temporary file is
+      // SCAN OR DEFER (documents/legacy-scan.js): clean -> stored with clean record and triggers Bitrix/HHC hooks;
+      // infected -> 422 and quarantined; ClamAV down/timeout -> stored in private storage with scanStatus 'error' (retryable)
+      // and HTTP 201 without triggering Bitrix/HHC hooks.
+      const scanResult = await scanOrDefer(req.file, { expectedSha256: sha256 });
+      // Then checked (type, structure, size) and moved into the storage service under a generated key (storage/ingest.js). The temporary file is
       // always removed by ingestUpload.
       const stored = await ingestUpload({ file: req.file, area: AREAS.CASE_DOCUMENTS, scan: 'deferred', policy: 'patient' });
       fileOwned = true; // the temporary file is gone; the stored object is cleaned up explicitly below if no row ends up referring to it
-      if (stored.sha256 !== scan.sha256) {
+      if (stored.sha256 !== scanResult.scan.sha256) {
         await discardStored(stored.key); // the stored bytes are not the ones that were scanned: they cannot be vouched for
         throw httpError(503, 'We could not scan this file for viruses right now, so it was not saved. Please try again in a moment.', 'scan_unavailable');
       }
@@ -500,7 +501,7 @@ async function uploadRequestDocument(req, res, next) {
               fileUrl: stored.key,
               fileSizeBytes: stored.size,
               clientUploadId,
-              scan,
+              ...(scanResult.outcome === 'clean' ? { scan: scanResult.scan } : { deferredScan: scanResult.scan }),
               uploadedByUserId: req.user.id, // the authenticated patient; the request was loaded for this user above
             }),
           };
@@ -521,36 +522,44 @@ async function uploadRequestDocument(req, res, next) {
         }
         throw err;
       }
-      if (!mortal && request.bitrixLeadId) {
-        // The request form takes several reports, and the lead's Medical Report field may only
-        // keep one of them: the lead comment lists the names of all of them.
-        const reports = await prisma.document.findMany({
-          where: { caseId: request.case.id, type: 'Medical Report' },
-          orderBy: { uploadedAt: 'asc' },
-        });
-        const user = await prisma.user.findUnique({ where: { id: req.user.id } });
-        // Only documents with a confirmed clean scan are named (and, by the shared sender, only those are ever forwarded).
-        const comments = commentWithReports(leadInputFromRequest(request, user).comments, reports.filter(isScanClean).map((r) => r.name));
-        await sendMedicalReportToBitrix(request.bitrixLeadId, document, { comments });
+      if (scanResult.outcome === 'clean') {
+        if (!mortal && request.bitrixLeadId) {
+          // The request form takes several reports, and the lead's Medical Report field may only
+          // keep one of them: the lead comment lists the names of all of them.
+          const reports = await prisma.document.findMany({
+            where: { caseId: request.case.id, type: 'Medical Report' },
+            orderBy: { uploadedAt: 'asc' },
+          });
+          const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+          // Only documents with a confirmed clean scan are named (and, by the shared sender, only those are ever forwarded).
+          const comments = commentWithReports(leadInputFromRequest(request, user).comments, reports.filter(isScanClean).map((r) => r.name));
+          await sendMedicalReportToBitrix(request.bitrixLeadId, document, { comments });
+        }
+        if (isMortalDealKey(request.serviceKey)) {
+          // HMR clean scan + S3 storage succeeded: best-effort automatic sharing authorization (inert unless explicitly enabled).
+          await afterMortalScanClean({ requestId: request.id, documentId: document.id }).catch(() => undefined);
+        }
+        if (isGroundDealKey(request.serviceKey)) {
+          await afterGroundScanClean({ requestId: request.id, documentId: document.id }).catch(() => undefined);
+        }
+        if (isMvtSpaKey(request.serviceKey)) {
+          await afterMvtScanClean({ requestId: request.id, documentId: document.id }).catch(() => undefined);
+        }
+        if (request.serviceKey === 'homecare') {
+          // HHC is approved only after the selected report count is present as clean Case documents. A failed scan never reaches this point.
+          // If the approval/outbox transaction fails, return an error so the mobile upload retry replays this same upload id and retries approval.
+          await prisma.$transaction((tx) => markHomecareApprovedIfReady(tx, request.id));
+          // Best-effort and after the approval committed: inert unless HHC sharing is on and the Deal is already verified; the sweep covers the rest.
+          await afterHomecareUpload({ requestId: request.id });
+        }
       }
-      if (isMortalDealKey(request.serviceKey)) {
-        // HMR clean scan + S3 storage succeeded: best-effort automatic sharing authorization (inert unless explicitly enabled).
-        await afterMortalScanClean({ requestId: request.id, documentId: document.id }).catch(() => undefined);
-      }
-      if (isGroundDealKey(request.serviceKey)) {
-        await afterGroundScanClean({ requestId: request.id, documentId: document.id }).catch(() => undefined);
-      }
-      if (isMvtSpaKey(request.serviceKey)) {
-        await afterMvtScanClean({ requestId: request.id, documentId: document.id }).catch(() => undefined);
-      }
-      if (request.serviceKey === 'homecare') {
-        // HHC is approved only after the selected report count is present as clean Case documents. A failed scan never reaches this point.
-        // If the approval/outbox transaction fails, return an error so the mobile upload retry replays this same upload id and retries approval.
-        await prisma.$transaction((tx) => markHomecareApprovedIfReady(tx, request.id));
-        // Best-effort and after the approval committed: inert unless HHC sharing is on and the Deal is already verified; the sweep covers the rest.
-        await afterHomecareUpload({ requestId: request.id });
-      }
-      return res.status(201).json({ document: { ...toSafeDocument(document), ...(document.clientUploadId ? { clientUploadId: document.clientUploadId } : {}) } });
+      return res.status(201).json({
+        document: {
+          ...toSafeDocument(document),
+          ...(document.scanStatus && document.scanStatus !== 'clean' ? { scanStatus: document.scanStatus } : {}),
+          ...(document.clientUploadId ? { clientUploadId: document.clientUploadId } : {}),
+        },
+      });
     };
     // One copy of the same upload at a time (per process): a second copy waits, then finds the document and is answered from it: no second scan and no second Bitrix message.
     return clientUploadId ? await withUploadLock(`${request.case.id}:${clientUploadId}`, accept) : await accept();

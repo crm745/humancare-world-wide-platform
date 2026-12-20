@@ -2,7 +2,7 @@ const { getDocumentForUser } = require('./documents.service');
 const { keyFromStoredReference } = require('../../storage/keys');
 const { sendStoredFile } = require('../../storage/respond');
 const { findWorkflowSource, assertCaseDocumentServable, readVerifiedFile, httpError } = require('../request-review/request-review.files');
-const { isScanClean, isKnownUnsafe, ownerDownloadGateEnabled } = require('./document-scan');
+const { isScanClean, isKnownUnsafe, isDeferredUnscanned, ownerDownloadGateEnabled } = require('./document-scan');
 
 // Who the document's OWNER is: the patient whose request produced the Case, or, for a Case a corporate created itself (no request behind it), that corporate. Anyone else with access
 // (a corporate that was given a patient's Case) is a different party.
@@ -40,6 +40,7 @@ async function downloadDocument(req, res, next) {
     //                        The owner keeps their own older documents for now (the approved temporary behaviour); LEGACY_DOCUMENT_OWNER_GATE=true, once the backfill has finished, requires
     //                        a clean scan of them too.
     if (isKnownUnsafe(document)) throw httpError(409, 'This document cannot be opened: it failed the virus scan or could not be verified.', 'document_not_clean');
+    if (isDeferredUnscanned(document)) throw httpError(409, 'This document cannot be opened yet: it has not been scanned for viruses.', 'document_not_scanned');
     if (!isScanClean(document) && (!isOwner(document, req.user) || ownerDownloadGateEnabled())) {
       throw httpError(409, 'This document cannot be opened yet: it has not been scanned for viruses.', 'document_not_scanned');
     }

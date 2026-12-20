@@ -267,7 +267,11 @@ export default function CaseDetailsPage() {
                       <div className="flex min-w-0 items-start gap-3">
                         <FileText className="mt-0.5 h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
                         <div className="min-w-0">
-                          <p className="break-words text-sm font-semibold text-ink">{d.name}</p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="break-words text-sm font-semibold text-ink">{d.name}</p>
+                            {d.pendingScan && <Badge tone="warning">Virus scan pending</Badge>}
+                            {d.scanFailed && <Badge tone="danger">Scan failed</Badge>}
+                          </div>
                           <p className="text-xs text-slate-500">
                             {[d.type, formatBytes(d.sizeBytes), d.uploadedAt ? `Added ${formatDateTime(d.uploadedAt)}` : null].filter(Boolean).join(' · ')}
                           </p>

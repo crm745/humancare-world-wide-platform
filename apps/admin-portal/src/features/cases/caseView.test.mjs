@@ -60,6 +60,11 @@ test('a document view never carries the stored path', () => {
 test('a document is downloadable from its Case only when the server says exactly true', () => {
   assert.equal(documentView({ id: 5, name: 'a.pdf', downloadable: true }).downloadable, true);
   for (const downloadable of [false, 'true', 1, undefined]) assert.ok(!('downloadable' in documentView({ id: 5, name: 'a.pdf', downloadable })));
+  const pending = documentView({ id: 6, name: 'b.pdf', downloadable: false, pendingScan: true });
+  assert.equal(pending.pendingScan, true);
+  assert.ok(!('downloadable' in pending));
+  const failed = documentView({ id: 7, name: 'c.pdf', downloadable: false, scanFailed: true });
+  assert.equal(failed.scanFailed, true);
 });
 
 test('the Commercial source is used only when the server sent one with a service key', () => {

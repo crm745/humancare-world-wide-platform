@@ -106,6 +106,61 @@ async function scanBeforeStore(file, { expectedSha256, scanner } = {}) {
   return { sha256: before, engine: ENGINE, scannedAt: new Date() };
 }
 
+// Like scanBeforeStore, but on a technical ClamAV failure (unreachable, timeout, error) returns { outcome: 'deferred', scan }
+// leaving the validated temporary file intact so the caller can move it to private deferred-scan storage and retry later.
+// Infected files are still quarantined and rejected with 422; unreadable/tampered files are still deleted and rejected with 503.
+async function scanOrDefer(file, { expectedSha256, scanner, health } = {}) {
+  const scan = scanner || clamav.scanFile;
+  let before;
+  try {
+    before = await hashFile(file.path);
+  } catch {
+    await remove(file.path);
+    throw unavailable();
+  }
+  if (expectedSha256 && before !== expectedSha256) {
+    await remove(file.path);
+    throw unavailable();
+  }
+  const readyCheck = health || (scanner ? async () => true : clamav.isReady);
+  let scannerReady = false;
+  try {
+    scannerReady = await readyCheck();
+  } catch {
+    scannerReady = false;
+  }
+  if (!scannerReady) {
+    return { outcome: 'deferred', scan: { sha256: before, engine: ENGINE, detail: 'scanner unavailable' } };
+  }
+  let verdict;
+  try {
+    verdict = await scan(file.path);
+  } catch (err) {
+    verdict = { status: 'error', detail: err && err.message ? err.message : 'scan failed' };
+  }
+  if (verdict && verdict.status === 'infected') {
+    await quarantine(file, verdict.signature);
+    throw httpError(422, 'This file was blocked because it may contain a virus. It was not saved.', 'file_infected');
+  }
+  if (verdict && verdict.status === 'clean') {
+    let after;
+    try {
+      after = await hashFile(file.path);
+    } catch {
+      after = null;
+    }
+    if (after !== before) {
+      await remove(file.path);
+      throw unavailable();
+    }
+    return { outcome: 'clean', scan: { sha256: before, engine: ENGINE, scannedAt: new Date() } };
+  }
+  return {
+    outcome: 'deferred',
+    scan: { sha256: before, engine: ENGINE, detail: (verdict && verdict.detail) || 'scan unavailable' },
+  };
+}
+
 // Whether the stored file of a saved document has exactly this content. A document stored with a clean scan record carries the digest of the bytes that were kept, which is compared
 // directly; an older row has none, so the stored object is hashed (through the storage service: a local file or an object-storage key). A file that cannot be read is NOT vouched
 // for: a repeat is only ever answered with a document whose content is known to be the same.
@@ -133,4 +188,4 @@ function withUploadLock(key, work) {
   return run;
 }
 
-module.exports = { scanBeforeStore, sameStoredContent, withUploadLock, QUARANTINE_DIR, QUARANTINE_DIR_MODE, QUARANTINE_FILE_MODE, ENGINE };
+module.exports = { scanBeforeStore, scanOrDefer, sameStoredContent, withUploadLock, QUARANTINE_DIR, QUARANTINE_DIR_MODE, QUARANTINE_FILE_MODE, ENGINE };

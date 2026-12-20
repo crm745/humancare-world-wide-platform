@@ -71,6 +71,8 @@ export function documentView(d) {
     ...(d.downloadable === true && { downloadable: true }),
     // Sent only for a Human Mortal Remains Case: whether an Admin may authorize this document for the Bitrix Deal (the server decides).
     ...(d.shareable === true && { shareable: true }),
+    ...(d.pendingScan === true && { pendingScan: true }),
+    ...(d.scanFailed === true && { scanFailed: true }),
   };
 }
 

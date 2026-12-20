@@ -3,6 +3,7 @@
 // says "clean". Documents whose file is gone or altered, or whose attempts ran out, fail for good and leave the sweep.
 // While ClamAV is down nothing is scanned and no attempt is used up (see sweepPendingScans).
 const { sweepPendingScans } = require('../modules/request-review/request-review.service');
+const { sweepPendingCaseDocuments } = require('../modules/documents/case-document-scan.service');
 const { sweepSyntheticApprovals } = require('../modules/request-review/synthetic-approval');
 const { sweepAutoApprovals } = require('../modules/request-review/auto-approval');
 
@@ -16,6 +17,7 @@ module.exports = {
   runOnStart: true,
   run: async () => {
     const { checked, scanned, failed, waiting, due, scannerUnavailable } = await sweepPendingScans();
+    await sweepPendingCaseDocuments().catch((err) => console.error(`[scan] case document sweep failed: ${err && err.message}`));
     // Synthetic E2E requests only: approves a marked request once its documents are clean. Inert unless explicitly enabled; never throws.
     await sweepSyntheticApprovals().catch(() => undefined);
     await sweepAutoApprovals().catch(() => undefined); // genuine requests; inert unless PRIVATE_CHARTER_AUTO_APPROVE and its start time are set
