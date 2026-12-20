@@ -125,7 +125,9 @@ export function mvtSource(c) {
  */
 export function reviewRequestId(c) {
   const request = linkedRequest(c);
-  return request && !commercialSource(c) && !mortalSource(c) && !homecareSource(c) && !groundSource(c) && !mvtSource(c) ? String(request.id) : null;
+  if (!request) return null;
+  if (c?.requestDetails) return c.requestDetails.reviewStatus != null ? String(request.id) : null;
+  return !commercialSource(c) && !mortalSource(c) && !homecareSource(c) && !groundSource(c) && !mvtSource(c) ? String(request.id) : null;
 }
 
 /** The Commercial request's oxygen answer, or null when it gave none. */
@@ -185,4 +187,141 @@ export function mergeCaseDocuments(caseDocuments, quotations, caseReference) {
   }
 
   return [...base, ...extra];
+}
+
+const TRANSFER_SCOPE_LABEL = { domestic: 'Domestic', international: 'International' };
+const TRANSPORT_MODE_LABEL = {
+  private_charter: 'Private Charter',
+  commercial_air_cargo: 'Commercial Air Cargo',
+  ground_transportation: 'Ground Transportation',
+};
+const CONSULTATION_TYPE_LABEL = { online: 'Online Consultation', house_call: 'House Call' };
+const CARE_REQUIREMENT_LABEL = { '12_hours': '12 Hours', '24_hours': '24 Hours' };
+const CARETAKER_LABEL = { nurse: 'Nurse', caretaker: 'Caretaker' };
+const CORPORATE_PROGRAMME_LABEL = {
+  doctor: 'Doctor',
+  nurse: 'Nurse',
+  medical_room_management: 'Medical room management',
+  first_aid_training: 'First aid training',
+  acls_bls_training: 'ACLS & BLS training',
+  events: 'Events',
+  pre_employment_health_checkup: 'Pre-employment health checkup',
+};
+
+export const isMortalServiceKey = (serviceKey) => /^mortal(_|$)/.test(String(serviceKey ?? ''));
+
+export function transferScopeLabel(value) {
+  if (!has(value)) return null;
+  return Object.hasOwn(TRANSFER_SCOPE_LABEL, value) ? TRANSFER_SCOPE_LABEL[value] : String(value);
+}
+
+export function transportModeLabel(value) {
+  if (!has(value)) return null;
+  return Object.hasOwn(TRANSPORT_MODE_LABEL, value) ? TRANSPORT_MODE_LABEL[value] : String(value);
+}
+
+export function consultationTypeLabel(value) {
+  if (!has(value)) return null;
+  return Object.hasOwn(CONSULTATION_TYPE_LABEL, value) ? CONSULTATION_TYPE_LABEL[value] : String(value);
+}
+
+export function careRequirementLabel(value) {
+  if (!has(value)) return null;
+  return Object.hasOwn(CARE_REQUIREMENT_LABEL, value) ? CARE_REQUIREMENT_LABEL[value] : String(value);
+}
+
+export function caretakerTypesLabel(value) {
+  if (!has(value)) return null;
+  return String(value)
+    .split(',')
+    .map((piece) => piece.trim())
+    .filter(Boolean)
+    .map((piece) => (Object.hasOwn(CARETAKER_LABEL, piece) ? CARETAKER_LABEL[piece] : piece))
+    .join(', ');
+}
+
+export function corporateProgrammesLabel(programmes) {
+  if (!Array.isArray(programmes) || programmes.length === 0) return null;
+  const labels = programmes
+    .filter((k) => has(k))
+    .map((k) => (Object.hasOwn(CORPORATE_PROGRAMME_LABEL, k) ? CORPORATE_PROGRAMME_LABEL[k] : String(k)));
+  return labels.length ? labels.join(', ') : null;
+}
+
+export function mvtSpecialtyLabel(source) {
+  if (!source || !has(source.specialty)) return null;
+  if (source.specialty === 'Other' && has(source.otherSpecialty)) return `Other: ${source.otherSpecialty}`;
+  return String(source.specialty);
+}
+
+export function locationLabels(serviceKey) {
+  if (serviceKey === 'privatecharter') return { origin: 'Origin City', destination: 'Destination City' };
+  if (serviceKey === 'homecare') return { origin: 'Complete home address', destination: 'Destination' };
+  if (serviceKey === 'tele') return { origin: 'Current address', destination: 'Destination' };
+  if (serviceKey === 'corporate') return { origin: 'Office address', destination: 'Destination' };
+  return { origin: 'Origin', destination: 'Destination' };
+}
+
+export function descriptionFieldLabel(serviceKey) {
+  if (serviceKey === 'ground' || serviceKey === 'tele') return 'Present medical issue';
+  if (serviceKey === 'privatecharter' || serviceKey === 'homecare' || serviceKey === 'marine' || serviceKey === 'medvalue') return 'Medical history';
+  if (serviceKey === 'corporate') return 'Requirements';
+  return 'Description';
+}
+
+/**
+ * Extracts clean human-readable text from structured v1 service descriptions
+ * (Home Healthcare v1, Marine Medical Safety v1, Medical Value Travel v1, Corporate Medical Solutions v1).
+ * Historical or plain descriptions are returned as-is.
+ */
+export function formatCaseDescription(description) {
+  if (!has(description)) return null;
+  const text = String(description);
+  const firstBreak = text.indexOf('\n');
+  if (firstBreak < 0) return text;
+  const header = text.slice(0, firstBreak);
+
+  if (/^Medical Value Travel v1 \(other \d+, history \d+\)$/.test(header)) {
+    const marker = '\nMedical History:\n';
+    const idx = text.indexOf(marker);
+    if (idx >= 0) {
+      const history = text.slice(idx + marker.length).trim();
+      return history || null;
+    }
+  }
+  if (/^Marine Medical Safety v1 \(history \d+\)$/.test(header)) {
+    const marker = '\nMedical History:\n';
+    const idx = text.indexOf(marker);
+    if (idx >= 0) {
+      const history = text.slice(idx + marker.length).trim();
+      return history || null;
+    }
+  }
+  if (/^Home Healthcare v1 \(address \d+, history \d+\)$/.test(header)) {
+    const marker = '\nMedical History:\n';
+    const idx = text.indexOf(marker);
+    if (idx >= 0) {
+      const history = text.slice(idx + marker.length).trim();
+      return history || null;
+    }
+    return null;
+  }
+  if (/^Corporate Medical Solutions v1 \(any \d+, special \d+\)$/.test(header)) {
+    const anyMarker = '\nAny Requirement:\n';
+    const specialMarker = '\nSpecial Requirement:\n';
+    const anyIdx = text.indexOf(anyMarker);
+    const specialIdx = text.indexOf(specialMarker);
+    const parts = [];
+    if (anyIdx >= 0) {
+      const end = specialIdx > anyIdx ? specialIdx : text.length;
+      const val = text.slice(anyIdx + anyMarker.length, end).trim();
+      if (val) parts.push(`Any requirement: ${val}`);
+    }
+    if (specialIdx >= 0) {
+      const val = text.slice(specialIdx + specialMarker.length).trim();
+      if (val) parts.push(`Special requirement: ${val}`);
+    }
+    return parts.length ? parts.join('\n') : null;
+  }
+  return text;
 }

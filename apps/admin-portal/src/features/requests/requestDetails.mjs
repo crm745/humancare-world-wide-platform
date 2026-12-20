@@ -7,10 +7,16 @@ const CARE_LEVEL_LABEL = {
   care_stable: 'Stable / Monitored',
   care_ambulatory: 'Ambulatory',
   care_na: 'Not Applicable',
+  crit_icu: 'ICU',
+  crit_ventilated: 'Ventilated',
+  crit_tracheostomy: 'Tracheostomy',
+  crit_ecmo: 'ECMO',
   ga_home: 'Home',
   ga_ward: 'Ward',
   ga_tracheostomy: 'Tracheostomy',
   ga_ventilator: 'Ventilator',
+  full_icu: 'Full ICU Setup',
+  semi_icu: 'Semi-ICU Setup',
 };
 const MOBILITY_LABEL = { bedridden: 'Bedridden', wheelchair: 'Wheelchair', walking: 'Walking' };
 

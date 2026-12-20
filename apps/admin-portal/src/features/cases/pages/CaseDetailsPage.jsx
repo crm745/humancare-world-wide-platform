@@ -12,12 +12,13 @@ import { DetailSection, Field, FieldList } from '../../requests/components/Detai
 import { documentActions } from '../../requests/documentActions.mjs';
 import { RevokeShareDialog } from '../../requests/components/ShareDialogs';
 import { formatCalendarDay, formatDateTime } from '../../requests/format';
-import { capitalise, careLevelLabel, cityLabels, criticalLevelLabel, formatBytes, oxygenLabel, travelTypeLabel } from '../../requests/requestDetails.mjs';
+import { capitalise, careLevelLabel, criticalLevelLabel, equipmentList, mobilityLabel, oxygenLabel, travelTypeLabel } from '../../requests/requestDetails.mjs';
 import { useDocumentActions } from '../../requests/useDocumentActions';
 import { saveBlob } from '../../requests/saveBlob';
 import { useRequestDetails } from '../../requests/useRequestDetails';
 import { downloadCaseDocument, getGroundShareStatus } from '../api';
-import { caseSource, caseStatusLabel, caseStatusTone, caseUrgencyLabel, commercialOxygenLabel, commercialSource, documentView, groundSource, homecareSource, linkedRequest, mergeCaseDocuments, mortalSource, mvtSource, reviewRequestId, sortStageEvents, sourceDocumentFor, validCaseId } from '../caseView.mjs';
+import { formatBytes } from '../../requests/requestDetails.mjs';
+import { careRequirementLabel, caretakerTypesLabel, caseSource, caseStatusLabel, caseStatusTone, caseUrgencyLabel, commercialOxygenLabel, commercialSource, consultationTypeLabel, corporateProgrammesLabel, descriptionFieldLabel, documentView, formatCaseDescription, groundSource, homecareSource, isMortalServiceKey, linkedRequest, locationLabels, mergeCaseDocuments, mortalSource, mvtSource, mvtSpecialtyLabel, reviewRequestId, sortStageEvents, sourceDocumentFor, transferScopeLabel, transportModeLabel, validCaseId } from '../caseView.mjs';
 import QuotationSection from '../../quotations/components/QuotationSection';
 import { useQuotations } from '../../quotations/useQuotations';
 import { useCaseDetails } from '../useCaseDetails';
@@ -108,8 +109,25 @@ export default function CaseDetailsPage() {
   const events = sortStageEvents(c.stageEvents);
   const baseDocuments = (c.documents ?? []).map(documentView);
   const documents = mergeCaseDocuments(baseDocuments, qs.notFound ? [] : qs.data?.quotations, c.referenceNumber);
-  // For a Commercial, Ground Ambulance, or MVT Case nothing is ever taken from the request review API.
-  const sourceRequest = commercial ?? mortal ?? homecare ?? ground ?? mvt ?? source.request;
+  // Merge safe requestDetails from GET /admin/cases/:id with any service-specific source and (for review-workflow Cases) GET /admin/requests/:id.
+  const requestDetails = c.requestDetails ?? null;
+  const sourceRequest = commercial ?? mortal ?? homecare ?? ground ?? mvt ?? source.request ?? requestDetails;
+  const mergedRequest = { ...(source.request ?? {}), ...(sourceRequest ?? {}), ...(requestDetails ?? {}) };
+  const serviceKey = mergedRequest.serviceKey ?? null;
+  const places = locationLabels(serviceKey);
+  const oxygenValue = mergedRequest.oxygenRequired != null
+    ? oxygenLabel(mergedRequest)
+    : mergedRequest.equipOxygen != null
+      ? commercialOxygenLabel(mergedRequest)
+      : null;
+  const otherEquipment = equipmentList({
+    equipCardiacMonitor: mergedRequest.equipCardiacMonitor,
+    equipVentilator: mergedRequest.equipVentilator,
+  });
+  const preferredDateValue = mergedRequest.preferredDate ?? null;
+  const rawDescription = mergedRequest.description ?? c.description;
+  const descriptionValue = formatCaseDescription(rawDescription);
+  const bitrixLink = ground?.bitrixDealLink ?? mvt?.bitrixDealLink ?? null;
   const caseDocuments = Boolean(commercial || mortal || homecare || ground || mvt); // Case documents, never taken from the request review API
   const hhcViews = homecare
     ? Object.fromEntries(baseDocuments.map((d) => [d.id, homecareDocumentSharing(d, hhc.shares[d.id], { note: hhc.notes[d.id], sharing: hhc.sharing, loaded: hhc.loaded })]))
@@ -188,17 +206,29 @@ export default function CaseDetailsPage() {
             <FieldList>
               <Field label="Service type" value={c.serviceType} />
               <Field label="Urgency" value={caseUrgencyLabel(c.urgency)} optional />
-              <Field label={cityLabels(sourceRequest?.serviceKey).origin} value={c.origin} />
-              <Field label={cityLabels(sourceRequest?.serviceKey).destination} value={c.destination} />
+              <Field label={places.origin} value={c.origin} />
+              <Field label={places.destination} value={c.destination || null} optional />
               <Field label="Country" value={c.country} optional />
-              <Field label="Care level" value={careLevelLabel(ground ? ground.careLevel : c.careLevel)} optional />
-              {/* Private Charter and Ground Ambulance: read from the source request; absent on older requests and other services. */}
-              <Field label="Travel type" value={travelTypeLabel(sourceRequest?.travelType)} optional />
-              <Field label="Critical level" value={criticalLevelLabel(sourceRequest?.criticalLevel)} optional />
-              <Field label="Oxygen required" value={commercial ? commercialOxygenLabel(commercial) : ground ? commercialOxygenLabel(ground) : source.request ? oxygenLabel(source.request) : null} optional />
-              <Field label="Preferred date" value={ground?.preferredDate ? formatCalendarDay(ground.preferredDate) : null} optional />
+              <Field label="Consultation type" value={consultationTypeLabel(mergedRequest.consultationType)} optional />
+              <Field label="Scope" value={transferScopeLabel(mergedRequest.transferScope)} optional />
+              <Field label="Transport mode" value={transportModeLabel(mergedRequest.transportMode)} optional />
+              <Field label="Travel type" value={travelTypeLabel(mergedRequest.travelType)} optional />
+              <Field label="Specialty" value={mvtSpecialtyLabel(mergedRequest)} optional />
+              <Field label="Caretaker types" value={caretakerTypesLabel(mergedRequest.caretakerTypes)} optional />
+              <Field label="Care requirement" value={careRequirementLabel(mergedRequest.careRequirement)} optional />
+              <Field label="Care level" value={careLevelLabel(mergedRequest.careLevel ?? c.careLevel)} optional />
+              <Field label="Critical level" value={criticalLevelLabel(mergedRequest.criticalLevel)} optional />
+              <Field label="Mobility" value={mobilityLabel(mergedRequest.mobility)} optional />
+              <Field label="Oxygen required" value={oxygenValue} optional />
+              <Field label="Equipment" value={otherEquipment.length ? otherEquipment.join(', ') : null} optional />
+              <Field label={serviceKey === 'medvalue' ? 'Preferred treatment date' : 'Preferred date'} value={preferredDateValue ? formatCalendarDay(preferredDateValue) : null} optional />
+              <Field label="Place of death" value={mergedRequest.placeOfDeath} optional />
+              <Field label="Date of death" value={mergedRequest.dateOfDeath ? formatCalendarDay(mergedRequest.dateOfDeath) : null} optional />
+              <Field label="Company name" value={mergedRequest.companyName} optional />
+              <Field label="Employees" value={mergedRequest.employeeCount} optional />
+              <Field label="Programmes" value={corporateProgrammesLabel(mergedRequest.selectedProgrammes)} wide optional />
               <Field label="Policy reference" value={c.policyReference} optional />
-              <Field label={ground ? 'Present medical issue' : 'Description'} value={ground ? ground.description : c.description} wide optional />
+              <Field label={descriptionFieldLabel(serviceKey)} value={descriptionValue} wide optional />
               <Field label="Additional information" value={c.additionalInfo} wide optional />
               <Field label="Special requirements" value={c.specialRequirements} wide optional />
             </FieldList>
@@ -354,10 +384,13 @@ export default function CaseDetailsPage() {
 
           <DetailSection title="Patient information">
             <FieldList>
-              <Field label="Patient name" value={c.patientName} wide />
+              <Field label={isMortalServiceKey(serviceKey) ? 'Deceased name' : 'Patient name'} value={c.patientName} wide />
               <Field label="Age" value={c.patientAge} />
               <Field label="Gender" value={capitalise(c.patientGender)} />
               <Field label="Patient contact" value={c.patientContact} wide optional />
+              <Field label="Current location" value={mergedRequest.patientLocation} wide optional />
+              <Field label="Relationship" value={mergedRequest.relationship} optional />
+              <Field label="Relationship to deceased" value={mergedRequest.deceasedRelation} optional />
             </FieldList>
           </DetailSection>
 
@@ -369,15 +402,15 @@ export default function CaseDetailsPage() {
             )}
           </DetailSection>
 
-          {ground?.bitrixDealLink && (
+          {bitrixLink && (
             <DetailSection title="Bitrix Deal">
               <FieldList>
-                <Field label="Deal ID" value={ground.bitrixDealLink.bitrixDealId || 'Pending'} />
-                <Field label="Category" value={ground.bitrixDealLink.categoryId != null ? String(ground.bitrixDealLink.categoryId) : '18'} />
-                <Field label="Sync status" value={capitalise(ground.bitrixDealLink.syncStatus)} />
-                <Field label="Bitrix stage" value={ground.bitrixDealLink.stageId} optional />
-                <Field label="Last synced" value={ground.bitrixDealLink.lastSyncedAt ? formatDateTime(ground.bitrixDealLink.lastSyncedAt) : null} optional />
-                <Field label="Last error" value={ground.bitrixDealLink.lastError} wide optional />
+                <Field label={bitrixLink.entityType === 'spa' ? 'SPA Item ID' : 'Deal ID'} value={bitrixLink.bitrixDealId || 'Pending'} />
+                <Field label="Category" value={bitrixLink.categoryId != null ? String(bitrixLink.categoryId) : '18'} />
+                <Field label="Sync status" value={capitalise(bitrixLink.syncStatus)} />
+                <Field label="Bitrix stage" value={bitrixLink.stageId} optional />
+                <Field label="Last synced" value={bitrixLink.lastSyncedAt ? formatDateTime(bitrixLink.lastSyncedAt) : null} optional />
+                <Field label="Last error" value={bitrixLink.lastError} wide optional />
               </FieldList>
             </DetailSection>
           )}
