@@ -1,6 +1,7 @@
 // What the Cases pages show, derived from GET /admin/cases and GET /admin/cases/:id. Pure and DOM-free so
 // `node --test` can run it. Nothing here invents a field. The details response carries storage paths
 // (`fileUrl`); `documentView` copies only the safe fields, so a path can never reach the page.
+import { statusLabel } from '../quotations/quotationView.mjs';
 
 export const CASE_STATUS_LABEL = {
   submitted: 'Submitted',
@@ -140,4 +141,48 @@ export function commercialOxygenLabel(source) {
  */
 export function sourceDocumentFor(caseDocument, requestDocuments) {
   return (requestDocuments ?? []).find((rd) => rd.caseDocumentId === caseDocument.id) ?? null;
+}
+
+/** A CaseQuotation represented as a safe Documents-section item. */
+export function quotationDocumentView(q, caseReference) {
+  const version = Number.isInteger(q?.versionNumber) ? `Version ${q.versionNumber}` : 'Version ?';
+  const status = statusLabel(q?.status);
+  return {
+    id: `quotation-${q.id}`,
+    name: `${caseReference || 'case'}-quotation-v${q.versionNumber}.pdf`,
+    type: `Quotation · ${version} (${status})`,
+    sizeBytes: Number.isFinite(q?.sizeBytes) ? q.sizeBytes : null,
+    uploadedAt: q?.createdAt ?? null,
+    downloadable: q?.actions?.canViewFile === true,
+    isQuotation: true,
+    quotation: q,
+  };
+}
+
+/**
+ * Combines Case documents with quotation PDFs across all quotation-eligible services.
+ * Skips any quotation whose filename already exists in `caseDocuments` (or was already added) to prevent duplicates.
+ */
+export function mergeCaseDocuments(caseDocuments, quotations, caseReference) {
+  const base = Array.isArray(caseDocuments) ? caseDocuments : [];
+  const list = Array.isArray(quotations) ? quotations : [];
+  if (list.length === 0) return base;
+
+  const existingNames = new Set(
+    base.map((d) => String(d?.name ?? '').trim().toLowerCase()).filter(Boolean),
+  );
+  const seenIds = new Set();
+  const extra = [];
+
+  for (const q of list) {
+    if (!q || q.id == null || seenIds.has(q.id)) continue;
+    const item = quotationDocumentView(q, caseReference);
+    const key = item.name.trim().toLowerCase();
+    if (existingNames.has(key)) continue;
+    seenIds.add(q.id);
+    existingNames.add(key);
+    extra.push(item);
+  }
+
+  return [...base, ...extra];
 }

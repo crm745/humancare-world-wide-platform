@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { caseSource, caseStatusLabel, commercialOxygenLabel, commercialSource, documentView, filterCases, linkedRequest, pageOf, sortStageEvents, sourceDocumentFor, validCaseId } from './caseView.mjs';
+import { caseSource, caseStatusLabel, commercialOxygenLabel, commercialSource, documentView, filterCases, linkedRequest, mergeCaseDocuments, mvtSource, pageOf, quotationDocumentView, reviewRequestId, sortStageEvents, sourceDocumentFor, validCaseId } from './caseView.mjs';
 
 const c = (over = {}) => ({ id: 1, referenceNumber: 'CASE-1001', patientName: 'Maria Fernandez', serviceType: 'Private Charter', origin: 'Mumbai', destination: 'Dubai', country: 'AE', corporateId: null, ...over });
 
@@ -79,4 +79,48 @@ test('a Case document is matched to its source request document by caseDocumentI
   const rds = [{ id: 1, caseDocumentId: null }, { id: 2, caseDocumentId: 5 }];
   assert.equal(sourceDocumentFor({ id: 5 }, rds).id, 2);
   assert.equal(sourceDocumentFor({ id: 6 }, rds), null);
+});
+
+test('mvtSource accepts medvalue with positive integer requestId and skips request review', () => {
+  const source = { serviceKey: 'medvalue', requestId: 42 };
+  assert.equal(mvtSource({ mvtSource: source }), source);
+  assert.equal(mvtSource({ mvtSource: { serviceKey: 'ground', requestId: 42 } }), null);
+  assert.equal(mvtSource({ mvtSource: { serviceKey: 'medvalue', requestId: 0 } }), null);
+  assert.equal(reviewRequestId({ serviceRequest: { id: 42, referenceNumber: 'REQ-42' }, mvtSource: source }), null);
+});
+
+test('quotationDocumentView formats version, status, metadata, and download permission', () => {
+  const clean = quotationDocumentView(
+    { id: 9, versionNumber: 1, status: 'published', sizeBytes: 4096, createdAt: '2026-12-20T08:00:00Z', actions: { canViewFile: true } },
+    'CASE-2001',
+  );
+  assert.deepEqual(
+    { id: clean.id, name: clean.name, type: clean.type, sizeBytes: clean.sizeBytes, uploadedAt: clean.uploadedAt, downloadable: clean.downloadable, isQuotation: clean.isQuotation },
+    { id: 'quotation-9', name: 'CASE-2001-quotation-v1.pdf', type: 'Quotation · Version 1 (Published)', sizeBytes: 4096, uploadedAt: '2026-12-20T08:00:00Z', downloadable: true, isQuotation: true },
+  );
+
+  const pending = quotationDocumentView(
+    { id: 10, versionNumber: 2, status: 'draft', sizeBytes: 2048, createdAt: '2026-12-20T09:00:00Z', actions: { canViewFile: false } },
+    'CASE-2001',
+  );
+  assert.equal(pending.downloadable, false);
+  assert.equal(pending.type, 'Quotation · Version 2 (Draft)');
+});
+
+test('mergeCaseDocuments includes all quotation versions and prevents duplicates', () => {
+  const existing = [
+    documentView({ id: 1, name: 'medical-report.pdf', type: 'Medical Report', fileSizeBytes: 1024, uploadedAt: '2026-12-19T10:00:00Z', downloadable: true }),
+    documentView({ id: 2, name: 'CASE-2001-quotation-v1.pdf', type: 'Quotation', fileSizeBytes: 4096, uploadedAt: '2026-12-20T08:00:00Z', downloadable: true }),
+  ];
+  const quotations = [
+    { id: 11, versionNumber: 1, status: 'superseded', sizeBytes: 4096, createdAt: '2026-12-20T08:00:00Z', actions: { canViewFile: true } },
+    { id: 12, versionNumber: 2, status: 'accepted', sizeBytes: 5120, createdAt: '2026-12-20T09:00:00Z', actions: { canViewFile: true } },
+    { id: 12, versionNumber: 2, status: 'accepted', sizeBytes: 5120, createdAt: '2026-12-20T09:00:00Z', actions: { canViewFile: true } },
+  ];
+
+  const merged = mergeCaseDocuments(existing, quotations, 'CASE-2001');
+  assert.equal(merged.length, 3);
+  assert.deepEqual(merged.map((d) => d.name), ['medical-report.pdf', 'CASE-2001-quotation-v1.pdf', 'CASE-2001-quotation-v2.pdf']);
+  assert.equal(merged[2].type, 'Quotation · Version 2 (Accepted by the patient)');
+  assert.equal(mergeCaseDocuments(existing, [], 'CASE-2001').length, 2);
 });

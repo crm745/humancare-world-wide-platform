@@ -78,8 +78,9 @@ function History({ q }) {
 
 // The Case's quotation (Private Charter and Commercial): the version to act on, its PDF, amount, scan and the actions the server allows, then the history.
 // Renders nothing for a Case that has no quotations feature (the server answers 404).
-export default function QuotationSection({ caseId, caseReference }) {
-  const qs = useQuotations(caseId);
+export default function QuotationSection({ caseId, caseReference, quotationsState }) {
+  const internalQs = useQuotations(quotationsState ? null : caseId);
+  const qs = quotationsState || internalQs;
   if (qs.notFound) return null;
   const { primary, others } = splitVersions(qs.data?.quotations);
   const live = qs.data?.livePublishedId ?? null;

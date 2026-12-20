@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Download, FileQuestion, FileText, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Download, Eye, FileQuestion, FileText, RefreshCw } from 'lucide-react';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -17,8 +17,9 @@ import { useDocumentActions } from '../../requests/useDocumentActions';
 import { saveBlob } from '../../requests/saveBlob';
 import { useRequestDetails } from '../../requests/useRequestDetails';
 import { downloadCaseDocument, getGroundShareStatus } from '../api';
-import { caseSource, caseStatusLabel, caseStatusTone, caseUrgencyLabel, commercialOxygenLabel, commercialSource, documentView, groundSource, homecareSource, linkedRequest, mortalSource, reviewRequestId, sortStageEvents, sourceDocumentFor, validCaseId } from '../caseView.mjs';
+import { caseSource, caseStatusLabel, caseStatusTone, caseUrgencyLabel, commercialOxygenLabel, commercialSource, documentView, groundSource, homecareSource, linkedRequest, mergeCaseDocuments, mortalSource, mvtSource, reviewRequestId, sortStageEvents, sourceDocumentFor, validCaseId } from '../caseView.mjs';
 import QuotationSection from '../../quotations/components/QuotationSection';
+import { useQuotations } from '../../quotations/useQuotations';
 import { useCaseDetails } from '../useCaseDetails';
 import { useMortalShares } from '../useMortalShares';
 import { mortalDocumentSharing } from '../mortalShares.mjs';
@@ -43,8 +44,10 @@ export default function CaseDetailsPage() {
   const mortal = mortalSource(caseRecord);
   const homecare = homecareSource(caseRecord);
   const ground = groundSource(caseRecord);
+  const mvt = mvtSource(caseRecord);
   // The source request carries the scan and review state of each document; without it nothing is offered.
   const source = useRequestDetails(reviewRequestId(caseRecord));
+  const qs = useQuotations(request ? caseRecord.id : null);
   const docs = useDocumentActions(request?.id ?? null, { onChanged: source.reload });
   const [caseDownload, setCaseDownload] = useState({ id: null, error: null });
   const caseDownloading = useRef(false);
@@ -103,16 +106,17 @@ export default function CaseDetailsPage() {
 
   const c = caseRecord;
   const events = sortStageEvents(c.stageEvents);
-  const documents = (c.documents ?? []).map(documentView);
-  // For a Commercial or Ground Ambulance Case nothing is ever taken from the request review API.
-  const sourceRequest = commercial ?? mortal ?? homecare ?? ground ?? source.request;
-  const caseDocuments = Boolean(commercial || mortal || homecare || ground); // Case documents, never taken from the request review API
+  const baseDocuments = (c.documents ?? []).map(documentView);
+  const documents = mergeCaseDocuments(baseDocuments, qs.notFound ? [] : qs.data?.quotations, c.referenceNumber);
+  // For a Commercial, Ground Ambulance, or MVT Case nothing is ever taken from the request review API.
+  const sourceRequest = commercial ?? mortal ?? homecare ?? ground ?? mvt ?? source.request;
+  const caseDocuments = Boolean(commercial || mortal || homecare || ground || mvt); // Case documents, never taken from the request review API
   const hhcViews = homecare
-    ? Object.fromEntries(documents.map((d) => [d.id, homecareDocumentSharing(d, hhc.shares[d.id], { note: hhc.notes[d.id], sharing: hhc.sharing, loaded: hhc.loaded })]))
+    ? Object.fromEntries(baseDocuments.map((d) => [d.id, homecareDocumentSharing(d, hhc.shares[d.id], { note: hhc.notes[d.id], sharing: hhc.sharing, loaded: hhc.loaded })]))
     : {};
   const hhcAttention = Object.values(hhcViews).filter((view) => view?.attention).length;
   const gaViews = ground
-    ? Object.fromEntries(documents.map((d) => [d.id, homecareDocumentSharing(d, ga.shares[d.id], { note: ga.notes[d.id], sharing: ga.sharing, loaded: ga.loaded, service: 'ground' })]))
+    ? Object.fromEntries(baseDocuments.map((d) => [d.id, homecareDocumentSharing(d, ga.shares[d.id], { note: ga.notes[d.id], sharing: ga.sharing, loaded: ga.loaded, service: 'ground' })]))
     : {};
   const gaAttention = Object.values(gaViews).filter((view) => view?.attention).length;
   const requestDocuments = caseDocuments ? [] : source.request?.requestDocuments ?? [];
@@ -177,8 +181,8 @@ export default function CaseDetailsPage() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
-          {/* Private Charter, Commercial and Human Mortal Remains Cases: the section hides itself when the server says this Case has no quotations (for HMR, always while its own quotation switch is off). */}
-          {request && <QuotationSection caseId={c.id} caseReference={c.referenceNumber} />}
+          {/* Private Charter, Commercial, HMR, Homecare, Ground Ambulance and MVT Cases: the section hides itself when the server says this Case has no quotations. */}
+          {request && <QuotationSection caseId={c.id} caseReference={c.referenceNumber} quotationsState={qs} />}
 
           <DetailSection title="Service">
             <FieldList>
@@ -206,14 +210,28 @@ export default function CaseDetailsPage() {
             ) : (
               <ul className="space-y-3" aria-label="Case documents">
                 {documents.map((d) => {
-                  const original = sourceDocumentFor(d, requestDocuments);
-                  const sharing = mortal
+                  const original = d.isQuotation ? null : sourceDocumentFor(d, requestDocuments);
+                  const sharing = mortal && !d.isQuotation
                     ? mortalDocumentSharing(d, shares.shares[d.id], { sharesLoaded: shares.loaded })
                     : null;
-                  const canDownload = caseDocuments ? d.downloadable === true : original ? documentActions(original, source.request).download : false;
-                  const downloading = caseDocuments ? caseDownload.id === d.id : docs.downloadingId === original?.id;
-                  const busy = caseDocuments ? caseDownload.id != null : docs.downloadingId != null;
-                  const download = () => (caseDocuments ? downloadFromCase(d) : docs.download(original));
+                  const canDownload = d.isQuotation
+                    ? d.downloadable === true
+                    : caseDocuments
+                      ? d.downloadable === true
+                      : original
+                        ? documentActions(original, source.request).download
+                        : false;
+                  const downloading = d.isQuotation
+                    ? qs.fileBusyId === d.quotation.id
+                    : caseDocuments
+                      ? caseDownload.id === d.id
+                      : docs.downloadingId === original?.id;
+                  const busy = d.isQuotation
+                    ? qs.fileBusyId != null
+                    : caseDocuments
+                      ? caseDownload.id != null
+                      : docs.downloadingId != null;
+                  const download = () => (d.isQuotation ? qs.openFile(d.quotation, c.referenceNumber, 'download') : caseDocuments ? downloadFromCase(d) : docs.download(original));
                   return (
                     <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-4">
                       <div className="flex min-w-0 items-start gap-3">
@@ -225,12 +243,20 @@ export default function CaseDetailsPage() {
                           </p>
                         </div>
                       </div>
-                      {canDownload && (
-                        <Button variant="secondary" size="sm" aria-label={`Download ${d.name}`} loading={downloading} disabled={busy} onClick={download}>
-                          {!downloading && <Download className="h-4 w-4" />}
-                          Download
-                        </Button>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {d.isQuotation && canDownload && (
+                          <Button variant="secondary" size="sm" aria-label={`View ${d.name}`} loading={downloading} disabled={busy} onClick={() => qs.openFile(d.quotation, c.referenceNumber, 'view')}>
+                            {!downloading && <Eye className="h-4 w-4" />}
+                            View PDF
+                          </Button>
+                        )}
+                        {canDownload && (
+                          <Button variant="secondary" size="sm" aria-label={`Download ${d.name}`} loading={downloading} disabled={busy} onClick={download}>
+                            {!downloading && <Download className="h-4 w-4" />}
+                            Download
+                          </Button>
+                        )}
+                      </div>
                       {hhcViews[d.id] && <HomecareSharing doc={d} view={hhcViews[d.id]} share={hhc.shares[d.id]} actions={hhc} />}
                       {gaViews[d.id] && <HomecareSharing doc={d} view={gaViews[d.id]} share={ga.shares[d.id]} actions={ga} />}
                       {sharing?.visible && (
@@ -274,12 +300,12 @@ export default function CaseDetailsPage() {
                 })}
               </ul>
             )}
-            {mortal && documents.length > 0 && !shares.error && !shares.loaded && <p className="mt-3 text-xs text-slate-500">Loading the Bitrix sharing status…</p>}
-            {mortal && shares.loaded && documents.length > 0 && !documents.some((d) => d.shareable === true || shares.shares[d.id]) && (
+            {mortal && baseDocuments.length > 0 && !shares.error && !shares.loaded && <p className="mt-3 text-xs text-slate-500">Loading the Bitrix sharing status…</p>}
+            {mortal && shares.loaded && baseDocuments.length > 0 && !baseDocuments.some((d) => d.shareable === true || shares.shares[d.id]) && (
               <p className="mt-3 text-xs text-slate-500">None of these documents can be shared with the Bitrix Deal (only a clean, verified Supporting Document can).</p>
             )}
-            {homecare && documents.length > 0 && hhc.loading && <p className="mt-3 text-xs text-slate-500">Loading the Bitrix sharing status…</p>}
-            {homecare && documents.length > 0 && (
+            {homecare && baseDocuments.length > 0 && hhc.loading && <p className="mt-3 text-xs text-slate-500">Loading the Bitrix sharing status…</p>}
+            {homecare && baseDocuments.length > 0 && (
               <p className="mt-3 text-xs text-slate-500">
                 {/* Says nothing about sharing until the server's status is loaded: the page must not claim either way. */}
                 {hhc.loaded && hhc.sharing?.active === false && 'Automatic sharing is currently disabled. HHC medical reports are not being sent to Bitrix. '}
@@ -287,14 +313,14 @@ export default function CaseDetailsPage() {
                 Home Healthcare reports cannot be downloaded from the Admin Portal.
               </p>
             )}
-            {ground && documents.length > 0 && ga.loading && <p className="mt-3 text-xs text-slate-500">Loading the Bitrix sharing status…</p>}
-            {ground && documents.length > 0 && (
+            {ground && baseDocuments.length > 0 && ga.loading && <p className="mt-3 text-xs text-slate-500">Loading the Bitrix sharing status…</p>}
+            {ground && baseDocuments.length > 0 && (
               <p className="mt-3 text-xs text-slate-500">
                 {ga.loaded && ga.sharing?.active === false && 'Automatic sharing is currently disabled. Ground Ambulance medical reports are not being sent to Bitrix. '}
                 {ga.loaded && ga.sharing?.active === true && 'Ground Ambulance reports are shared automatically.'}
               </p>
             )}
-            {documents.length > 0 && !request && <p className="mt-3 text-xs text-slate-500">Documents of Cases submitted by a corporate cannot be downloaded from the Admin Portal.</p>}
+            {baseDocuments.length > 0 && !request && <p className="mt-3 text-xs text-slate-500">Documents of Cases submitted by a corporate cannot be downloaded from the Admin Portal.</p>}
             {request && !caseDocuments && source.error && !source.request && <p className="mt-3 text-xs text-slate-500">Download is unavailable because the source request could not be loaded.</p>}
           </DetailSection>
 
