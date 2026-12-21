@@ -40,7 +40,8 @@ export function RequestsHeader({ width, title, backLabel, searchPlaceholder, fil
   const L = headerSpec(scaleFor(width));
   return (
     <>
-    <View style={{ backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: LINE, paddingTop: L.padTop, paddingHorizontal: L.padSide, paddingBottom: L.padBottom, gap: L.gap }}>
+    <View style={{ backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: LINE, paddingTop: L.padTop, paddingBottom: L.padBottom, gap: L.gap }}>
+      <View style={{ paddingHorizontal: L.padSide, gap: L.gap }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: L.titleGap }}>
         <PressBox
           accessibilityRole="button" accessibilityLabel={backLabel} onPress={onBack}
@@ -69,8 +70,9 @@ export function RequestsHeader({ width, title, backLabel, searchPlaceholder, fil
           <SlidersHorizontal size={L.filterIcon} color={NAVY} />
         </PressBox>
       </View>
+      </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: L.chipsGap }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: L.padSide, gap: L.chipsGap }}>
         {chips.map((c) => <Chip key={c.value} label={c.label} count={c.count} on={value === c.value} onPress={() => onChange(c.value)} L={L} />)}
       </ScrollView>
     </View>

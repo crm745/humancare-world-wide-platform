@@ -66,6 +66,8 @@ export function toListItem(request) {
     ...(request.serviceKey === 'homecare' ? { homeFormat: isNewHomeRequest(request), ...(request.homecareTracking ? { homecareTracking: request.homecareTracking } : {}) } : {}),
     // Medical Value Travel only: verified 5-stage tracking milestones.
     ...(request.serviceKey === 'medvalue' && request.mvtTracking ? { mvtTracking: request.mvtTracking } : {}),
+    // Teleconsultation only: verified 5-stage tracking milestones.
+    ...(request.serviceKey === 'tele' && request.teleTracking ? { teleTracking: request.teleTracking } : {}),
     // Corporate Medical Solutions only: the company of a NEW-format request, so its card can name it (an older one has none). Every other service's item is exactly as before.
     ...(request.serviceKey === 'corporate' && isNewCorporateRequest(request) ? { corporateCompany: request.companyName } : {}),
   };

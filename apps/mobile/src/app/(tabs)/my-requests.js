@@ -107,7 +107,9 @@ export default function MyRequests() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         refreshControl={<AppRefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-        scrollEnabled={fit.scrollEnabled} onLayout={fit.onLayout} onContentSizeChange={fit.onContentSizeChange}
+        scrollEnabled={fit.scrollEnabled}
+        onLayout={(e) => { if (scrollProps.onLayout) scrollProps.onLayout(e); fit.onLayout(e); }}
+        onContentSizeChange={(w, h) => { if (scrollProps.onContentSizeChange) scrollProps.onContentSizeChange(w, h); fit.onContentSizeChange(w, h); }}
       >
         {loading && gate.visible && <RequestsSkeleton label={t('sk_loading_requests')} />}
         {error && !rows && <LoadFailure titleKey="lf_title_requests" error={error} onRetry={reload} />}

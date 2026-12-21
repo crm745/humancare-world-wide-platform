@@ -77,6 +77,8 @@ export function RequestCard({ item, onPress, t, isRTL, isNew }) {
                 <Text style={{ fontFamily: FONT[700], color: INK }}>{t('mr_step_of', { n: progress.step, total: progress.total || STEP_COUNT })}</Text>
                 <Text style={{ fontFamily: FONT[500], color: MUTED }}>{` · ${t(progress.stageKey)}`}</Text>
               </>
+            ) : progress.kind === 'completed' ? (
+              <Text style={{ fontFamily: FONT[700], color: INK }}>{t('mr_step_of', { n: progress.total || STEP_COUNT, total: progress.total || STEP_COUNT })}</Text>
             ) : (
               <Text style={{ fontFamily: FONT[700], color: progress.kind === 'cancelled' ? MUTED : INK }}>{v.statusLabel}</Text>
             )}

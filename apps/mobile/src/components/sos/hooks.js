@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { usePathname } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../../state/AppContext';
-import { sosFabVisible } from '../../lib/sos';
+import { fabClearance, scrollPadFor, sosFabVisible } from '../../lib/sos';
 import { useKeyboardOpen } from '../keyboard';
 
 export { useKeyboardOpen };
@@ -13,10 +15,23 @@ export function useSosFabVisible({ ignoreKeyboard = true } = {}) {
   return sosFabVisible({ pathname, authStatus, isCorporate, keyboardOpen });
 }
 
-// The bottom padding of a scrolling screen: its own padding, and nothing more. The floating SOS button used to add extra room at the end of
-// every scrolling screen so the last item could scroll above it; that left an empty band after the content, so it is gone and the
-// last item may sit behind the button (the button is small and the person can scroll it clear). `edge` and `scrollProps` stay in the
-// signature so screens need no change.
-export function useFabScrollPad({ ownPad = 0 } = {}) {
-  return { paddingBottom: ownPad > 0 ? ownPad : 0, scrollProps: {} };
+// The bottom padding of a scrolling screen: max(ownPad, clearance) when the floating SOS button is visible and the content
+// reaches into the button's zone, so the last item (and its actions) can scroll cleanly above the button.
+export function useFabScrollPad({ ownPad = 0, edge = 0 } = {}) {
+  const visible = useSosFabVisible();
+  const insets = useSafeAreaInsets();
+  const [viewHeight, setViewHeight] = useState(0);
+  const [contentHeight, setContentHeight] = useState(0);
+  const clearance = fabClearance({ edge, insetBottom: insets.bottom });
+  const paddingBottom = scrollPadFor({ ownPad, visible, clearance });
+  const itemsHeight = contentHeight > 0 ? Math.max(0, contentHeight - paddingBottom) : 0;
+  const resolvedPad = scrollPadFor({ ownPad, visible, clearance, itemsHeight, viewHeight });
+
+  return {
+    paddingBottom: resolvedPad,
+    scrollProps: {
+      onLayout: (e) => setViewHeight(e.nativeEvent.layout.height),
+      onContentSizeChange: (_w, h) => setContentHeight(h),
+    },
+  };
 }

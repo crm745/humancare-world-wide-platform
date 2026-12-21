@@ -5,8 +5,9 @@
 // Tracking Details screen draws), and a card with no steps shows no bar and no step text.
 import { isActiveRequest, cardView, serviceKeyOf, badgeFor } from './myRequestsView';
 import { buildTrackingDetails } from './trackingDetailsView';
-import { homecareStageIndex, isCommercialAirRequest, isHmrRequest, isMvtRequest } from './requestTracking';
+import { homecareStageIndex, isCommercialAirRequest, isHmrRequest, isMvtRequest, isTeleRequest } from './requestTracking';
 import { baseServiceName, transferTypeKey } from './requestDetailsView';
+import { formatDate, formatTime } from './dateFormat';
 import { relativeParts, relativeSpoken, relativeText } from './trackingBanner';
 
 export const HOME_ACTIVE_MAX = 1; // Home shows its card only when there is exactly this many active requests; with more, the Tracking tab lists them
@@ -61,8 +62,8 @@ export function progressOfRequest(item, t) {
   const details = item && item.raw ? buildTrackingDetails(item.raw, t) : null;
   const steps = details && Array.isArray(details.steps) ? details.steps : [];
   let at = steps.findIndex((s) => s.state === 'current');
-  // Commercial / HMR / Home Healthcare / MVT with an accepted quotation or confirmed payment and nothing under way yet: no step is "current", and the card shows how far it got.
-  if (at < 0 && item && (isCommercialAirRequest(item.raw) || isHmrRequest(item.raw) || isMvtRequest(item.raw) || homecareStageIndex(item.raw) !== null) && details.steps[details.index] && details.steps[details.index].state === 'done') at = details.index;
+  // Commercial / HMR / Home Healthcare / MVT / Teleconsultation with a reached milestone and nothing under way yet: no step is "current", and the card shows how far it got.
+  if (at < 0 && item && (isCommercialAirRequest(item.raw) || isHmrRequest(item.raw) || isMvtRequest(item.raw) || isTeleRequest(item.raw) || homecareStageIndex(item.raw) !== null) && details.steps[details.index] && details.steps[details.index].state === 'done') at = details.index;
   if (!steps.length || at < 0) return null;
   return { total: steps.length, step: at + 1, stage: steps[at].title };
 }
@@ -75,10 +76,14 @@ export function activeCardView(item, t) {
   const stage = progress && norm(progress.stage) !== norm(base.statusLabel) ? progress.stage : ''; // the stage is not repeated when it is the status
   const badge = badgeFor(item.status); // the same mapping as every card of My Requests
   const reference = item.id;
+  const createdIso = (item && item.createdAt) || (item && item.raw && item.raw.createdAt) || null;
+  const createdDate = formatDate(createdIso) || (item && item.display) || '';
+  const createdTime = formatTime(createdIso);
+  const createdDisplay = [createdDate, createdTime].filter(Boolean).join(' · ');
   const stepPhrase = progress ? t('mr_a11y_step', { n: progress.step, total: progress.total }) : '';
   const routePhrase = base.route && base.route.from && base.route.to ? t('mr_a11y_route', { from: base.route.from, to: base.route.to }) : '';
   return {
-    key: base.key, id: item.rawId, name, variant, reference, statusLabel: base.statusLabel, badge,
+    key: base.key, id: item.rawId, name, variant, reference, createdDisplay, statusLabel: base.statusLabel, badge,
     route: base.route && base.route.from && base.route.to ? base.route : null,
     progress, stage,
     label: [name, variant, reference, base.statusLabel, stepPhrase, stage, routePhrase].filter(Boolean).join(', '),
