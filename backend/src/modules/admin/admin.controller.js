@@ -348,8 +348,8 @@ async function postTeleMedicalReviewClear(req, res, next) {
   try {
     const result = await clearTeleMedicalReview({
       caseId: req.params.id,
-      adminId: req.admin && req.admin.id,
-      adminRole: req.admin && req.admin.role,
+      adminId: req.user && req.user.id,
+      adminRole: req.user && (req.user.adminRole || req.user.role),
     });
     res.json(result);
   } catch (err) {
