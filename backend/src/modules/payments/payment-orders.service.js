@@ -23,6 +23,7 @@ const {
   isMortalDealKey,
   isGroundDealKey,
   isMvtSpaKey,
+  isTeleSpaKey,
   HOMECARE_SERVICE_KEY,
 } = require('../bitrix/bitrix-config');
 const { quotationCaseProblem } = require('../quotations/quotation-eligibility');
@@ -116,7 +117,7 @@ const ownedBy = (invoice, userId) => Boolean(invoice && invoice.case && invoice.
 const utcDay = (value) => { const d = new Date(value); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
 const isOverdue = (dueDate, now) => Boolean(dueDate) && utcDay(now) > utcDay(dueDate);
 
-// Private Charter by its service key, as before; Commercial, HMR, HHC, and GA only as an eligible quotation Case (quotations/quotation-eligibility.js; each includes its
+// Private Charter by its service key, as before; Commercial, HMR, HHC, GA, MVT, and Teleconsultation only as an eligible quotation Case (quotations/quotation-eligibility.js; each includes its
 // own quotation switch, so with it off no invoice is payable). Non-Private-Charter services are full payment only: partial-payment-authority.js refuses any part payment
 // for every service but Private Charter, and no Operations authority exists.
 const payableService = (caseRecord, request, env = process.env) => request.serviceKey === PRIVATE_CHARTER_KEY
@@ -127,6 +128,7 @@ const payableService = (caseRecord, request, env = process.env) => request.servi
       || request.serviceKey === HOMECARE_SERVICE_KEY
       || isGroundDealKey(request.serviceKey)
       || isMvtSpaKey(request.serviceKey)
+      || isTeleSpaKey(request.serviceKey)
     )
     && !quotationCaseProblem(caseRecord, request, env)
   );
