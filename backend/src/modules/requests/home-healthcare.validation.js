@@ -29,6 +29,7 @@
 // also carry optional care lines (Nurse / Caretaker, Care Requirement, Care Level, Oxygen) between the header and the address; parseHomeDescription still reads them.
 // A request is "new format" only when its serviceKey is homecare AND this whole text parses (parseHomeDescription); anything else is legacy.
 const { parsePhoneNumberFromString } = require('libphonenumber-js');
+const { validatePatientRelationship } = require('./patient-relationship');
 
 const HOME_SERVICE_KEY = 'homecare';
 const HOME_SERVICE_TYPE = 'Home Healthcare Services';
@@ -51,7 +52,7 @@ const OFFSET_MIN = -720;
 const OFFSET_MAX = 840;
 
 const ALLOWED_FIELDS = new Set([
-  'serviceType', 'serviceKey', 'patientName', 'patientAge', 'patientGender', 'country', 'patientContact', 'homeAddress', 'preferredDate', 'utcOffsetMinutes',
+  'serviceType', 'serviceKey', 'patientName', 'patientAge', 'patientGender', 'patientRelationship', 'country', 'patientContact', 'homeAddress', 'preferredDate', 'utcOffsetMinutes',
   'caretakerTypes', 'careRequirement', 'careLevel', 'equipOxygen', 'equipOxygenLpm', 'medicalHistory', 'expectedMedicalReportCount',
 ]);
 
@@ -260,6 +261,10 @@ function validateHomeRequest(body, { now = new Date() } = {}) {
   const gender = typeof body.patientGender === 'string' ? GENDERS[body.patientGender.trim().toLowerCase()] : undefined;
   if (!gender) return { error: 'patientGender must be Male, Female or Other' };
 
+  // Relationship to Patient (optional: an older app build does not send it).
+  const relationship = validatePatientRelationship(body);
+  if (relationship.error) return { error: relationship.error };
+
   if (typeof body.country !== 'string') return { error: 'country is required' };
   const country = body.country.trim();
   if (!country || codePoints(country) > COUNTRY_MAX || hasDisallowedControl(country) || hasUnpairedSurrogate(country) || /[\t]/.test(country) || hasLineBreak(country)) {
@@ -330,6 +335,7 @@ function validateHomeRequest(body, { now = new Date() } = {}) {
       patientName: name,
       patientAge: age,
       patientGender: gender,
+      patientRelationship: relationship.value, // null when none was sent
       patientContact: phone.formatInternational(),
       country,
       origin: line,

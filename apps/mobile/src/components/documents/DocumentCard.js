@@ -78,7 +78,7 @@ export function DocumentCard({ doc, state = { status: 'idle' }, onPress, onDownl
             {downloading ? (
               <View className="items-center gap-0.5">
                 <Spinner size={18} color={P.brand} trackColor={P.brandSoft} />
-                {state.progress > 0 ? <Text className="text-[10px] text-faint">{`${percent}%`}</Text> : null}
+                {state.progress > 0 ? <Text className="text-[12px] text-faint">{`${percent}%`}</Text> : null}
               </View>
             ) : (
               <Download size={18} color={P.brand} />

@@ -1,6 +1,8 @@
 import { dialOf, nameOf, pickNationality, pickPhoneCountry } from './phoneCountry';
 import { isTeleService } from './teleConsultation';
 import { isCorporateService } from './corporateMedical';
+import { asksPatientRelationship } from './patientRelationship';
+import { asksDestinationCountry } from './destinationCountry';
 
 // Pure rules of the New Request form (no React, no native modules), kept apart so they can be
 // unit-tested: which services are patient transport, what changing service keeps, and how the
@@ -83,7 +85,7 @@ export const asksPatientMobility = (serviceKey) => needsCareLevel(serviceKey) &&
 // What belonged only to the previous service when the service is swapped from inside the form.
 const SERVICE_ONLY_FIELDS = { airlineMode: '', teleScope: '', teleType: '', address: '', allergies: '', oxygenLpm: '', mortalTransfer: '', transferScope: '', transportMode: '', relation: '', deathPlace: '', deathDate: '', homeAddress: '', homeCaretakers: [], homeCareHours: '', homeCareLevel: '', homeOxygen: '', treatmentScope: '', specialty: '', otherSpecialty: '', serviceScope: '', marineCare: [], marineOxygen: '', corpCompany: '', corpEmployees: '', corpProgrammes: [], corpAny: '', corpSpecial: '', corpOfficeAddress: '', corpOfficeCountry: '', corpOfficeCountryIso: '', sentRequest: null, uploaded: [], uploadErrors: {} };
 // Mobility is a list of chosen keys in the draft (lib/privateCharter.js mobilityList / singleChoice read it, whatever shape an older draft has): at most one for the transport services that ask it.
-const TRANSPORT_ONLY_FIELDS = { care: [], mobility: [], equipOxygen: false, equipCardiac: false, equipVentilator: false };
+const TRANSPORT_ONLY_FIELDS = { care: [], mobility: [], equipOxygen: null, equipCardiac: false, equipVentilator: false };
 // What belongs to the Private Charter form alone.
 const CHARTER_ONLY_FIELDS = { travelType: '', criticalLevel: [], oxygenRequired: null, oxygenFlowLpm: '' };
 
@@ -97,6 +99,8 @@ export function draftForService(previous, service, initial) {
   return {
     ...previous,
     ...SERVICE_ONLY_FIELDS,
+    patientRelationship: asksPatientRelationship(service) ? previous.patientRelationship || '' : '',
+    ...(asksDestinationCountry(service) && previous.service !== 'privatecharter' ? {} : { destCountry: '', destCountryIso: '' }),
     ...(careSetChanges ? { care: [] } : {}),
     // Commercial Air does not ask Patient mobility or the Ventilator: nothing typed for another service is carried into it.
     ...(isCommercialAirService(service) ? { mobility: '', equipVentilator: false } : {}),

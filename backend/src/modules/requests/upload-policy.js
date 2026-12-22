@@ -13,6 +13,7 @@ const fs = require('fs');
 const { SIGNATURE_BYTES, contentMatchesDeclared } = require('../../common/utils/file-signature');
 const { MAX_DOCUMENTS_PER_REQUEST } = require('../request-review/request-review.config');
 const { isMortalRequestKey } = require('./mortal-remains.validation');
+const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const NAME_MAX = 191; // the documents.name column is VARCHAR(191): 191 characters
@@ -37,7 +38,7 @@ function fileCountProblem(count, serviceKey) {
 }
 
 // { status, body } when the stored file is empty, too big, unreadable, or not what it claims to be; else null. `file` is multer's { path, size, mimetype, originalname }.
-async function fileContentProblem(file) {
+async function fileContentProblem(file, { policy = 'patient' } = {}) {
   if (!file || !(file.size > 0)) return { status: 400, body: { error: 'The uploaded file is empty.', code: 'file_empty' } };
   if (file.size > MAX_FILE_BYTES) return { status: 400, body: { error: 'The file is larger than 10 MB.', code: 'file_too_large' } };
   let head = Buffer.alloc(0);
@@ -54,7 +55,8 @@ async function fileContentProblem(file) {
     return { status: 400, body: { error: 'The uploaded file could not be read.', code: 'file_unreadable' } };
   }
   if (!contentMatchesDeclared(head, file.mimetype, file.originalname)) {
-    return { status: 400, body: { error: 'The file content does not match its type. Allowed: PDF, JPG, PNG, WEBP, DOC, DOCX.', code: 'file_type_mismatch' } };
+    const allowed = policy === 'patient_pdf_jpeg' ? 'PDF, JPEG' : 'PDF, JPG, PNG, WEBP, DOC, DOCX';
+    return { status: 400, body: { error: `The file content does not match its type. Allowed: ${allowed}.`, code: 'file_type_mismatch' } };
   }
   return null;
 }
@@ -82,4 +84,9 @@ function safeDocumentName(name) {
   return (cut + extension) || 'document';
 }
 
-module.exports = { NAME_MAX, safeDocumentName, MAX_FILE_BYTES, MORTAL_MAX_FILES, MAX_DOCUMENTS_PER_REQUEST, CLOSED_STATUSES, maxFilesFor, closedRequestProblem, fileCountProblem, fileContentProblem };
+// The upload policy (storage/ingest.js POLICIES) for a patient's document on this request: Private Charter takes PDF and JPEG only, every other service keeps 'patient'.
+function patientUploadPolicy(request) {
+  return request && request.serviceKey === PRIVATE_CHARTER_KEY ? 'patient_pdf_jpeg' : 'patient';
+}
+
+module.exports = { patientUploadPolicy, NAME_MAX, safeDocumentName, MAX_FILE_BYTES, MORTAL_MAX_FILES, MAX_DOCUMENTS_PER_REQUEST, CLOSED_STATUSES, maxFilesFor, closedRequestProblem, fileCountProblem, fileContentProblem };

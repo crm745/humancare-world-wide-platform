@@ -42,6 +42,8 @@
 // <O> and <H> are JavaScript string lengths (UTF-16 code units). mvtFieldsOf still reads such a row through parseMvtDescription; composeMvtDescription is kept only to
 // build that legacy text (tests). Anything that is neither shape is a legacy request shown the way it always was.
 const { parsePhoneNumberFromString } = require('libphonenumber-js');
+const { validatePatientRelationship } = require('./patient-relationship');
+const { validateDestinationCountryCode } = require('./destination-country');
 const { COUNTRIES } = require('../../common/constants/countries');
 
 const MVT_SERVICE_KEY = 'medvalue';
@@ -107,7 +109,7 @@ const OFFSET_MAX = 840;
 // of them and keeps the generic rules.
 const STRUCTURED_MARKERS = ['treatmentScope', 'specialty', 'otherSpecialty', 'medicalHistory', 'currentCity', 'destinationCity'];
 const ALLOWED_FIELDS = new Set([
-  'serviceType', 'serviceKey', 'treatmentScope', 'patientName', 'patientAge', 'patientGender', 'relationship', 'country', 'patientContact', 'currentCity', 'destinationCity',
+  'serviceType', 'serviceKey', 'treatmentScope', 'patientName', 'patientAge', 'patientGender', 'relationship', 'patientRelationship', 'country', 'destinationCountry', 'patientContact', 'currentCity', 'destinationCity',
   'preferredDate', 'utcOffsetMinutes', 'specialty', 'otherSpecialty', 'medicalHistory',
 ]);
 
@@ -307,9 +309,16 @@ function validateMvtRequest(body, { now = new Date(), cities = {} } = {}) {
     relationship = rel;
   }
 
+  // Relationship to Patient (optional: an older app build does not send it).
+  const patientRel = validatePatientRelationship(body);
+  if (patientRel.error) return { error: patientRel.error };
+
   // The country arrives as its ISO code and is stored as its name.
   const countryCode = typeof body.country === 'string' ? body.country.trim().toUpperCase() : '';
   if (!/^[A-Z]{2}$/.test(countryCode) || !COUNTRY_NAME.has(countryCode)) return { error: 'country must be a two-letter ISO 3166-1 country code, for example "IN"' };
+  // Destination Country (optional: an older app build does not send it).
+  const destinationCountry = validateDestinationCountryCode(body);
+  if (destinationCountry.error) return { error: destinationCountry.error };
 
   const phone = typeof body.patientContact === 'string' && body.patientContact.trim().startsWith('+') ? parsePhoneNumberFromString(body.patientContact.trim()) : null;
   if (!phone || !phone.isValid()) return { error: 'patientContact must be a valid phone number with its country code' };
@@ -377,7 +386,9 @@ function validateMvtRequest(body, { now = new Date(), cities = {} } = {}) {
     patientAge: age,
     patientGender: gender,
     ...(relationship !== null && { relationship }),
+    patientRelationship: patientRel.value, // null when none was sent
     country: COUNTRY_NAME.get(countryCode),
+    destinationCountry: destinationCountry.value, // the country's name; null when none was sent
     patientContact: phone.number,
     origin: currentCity.text,
     patientLocation: currentCity.text,

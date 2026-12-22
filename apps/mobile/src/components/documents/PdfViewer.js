@@ -16,7 +16,11 @@ if (Platform.OS !== 'web') {
 
 export const PDF_VIEWER_AVAILABLE = Platform.OS === 'web' || NativePdf !== null;
 
+// The only addresses the viewer opens: the app's own blob in the browser, a file on the phone. Never a web address, `data:` or `javascript:`.
+const OWN_SCHEME = Platform.OS === 'web' ? 'blob:' : 'file://';
+
 export function PdfViewer({ uri, title, onError }) {
+  if (!String(uri || '').startsWith(OWN_SCHEME)) return null;
   if (Platform.OS === 'web') {
     return (
       <View style={{ flex: 1 }}>

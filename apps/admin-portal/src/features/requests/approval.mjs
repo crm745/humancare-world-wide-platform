@@ -24,7 +24,11 @@ export function approvalEligibility(request) {
   if (status === 'approved') return { allowed: false, approved: true, blockers: [] };
 
   const blockers = [];
-  if (status === 'awaiting_documents') blockers.push('This request is a draft: the patient has not submitted it yet.');
+  if (status === 'awaiting_documents') {
+    blockers.push(request?.serviceKey === 'privatecharter'
+      ? 'No medical report has been uploaded yet. Approval needs at least one document that has been scanned and accepted.'
+      : 'This request is a draft: the patient has not submitted it yet.');
+  }
   else if (status === 'changes_requested') {
     blockers.push(
       request.documentsRequestReason

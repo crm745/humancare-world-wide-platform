@@ -9,6 +9,8 @@ import { nameOf, searchCountries } from './phoneCountry';
 let active = 'EN';
 // AppContext tells this the language whenever it changes (the same way lib/dateFormat.js is told the locale).
 export const setCountryLanguage = (code) => { if (typeof code === 'string' && code) active = code; };
+// The language the app shows right now (the same one), for other pure display helpers (lib/fileSizeText.js).
+export const countryLanguage = () => active;
 
 const own = (object, key) => (object && Object.prototype.hasOwnProperty.call(object, key) ? object[key] : undefined);
 
@@ -53,6 +55,20 @@ export function countryLabelsByEnglishName(lang = active) {
   const labels = {};
   for (const [iso, name] of Object.entries(COUNTRY_NAME_BY_ISO)) { const shown = countryName(iso, lang); if (shown) labels[name] = shown; }
   return labels;
+}
+
+// A stored place ("India", "Berlin, Germany") with its COUNTRY in the person's language. DISPLAY ONLY. Only the whole text, or its last comma part, that is exactly a country's English name is
+// replaced: cities, addresses and anything else the person typed stay as they are. "Atlanta, Georgia" is the US state, so a two-part place ending in Georgia is left alone.
+export function placeText(place, lang = active) {
+  const text = String(place || '');
+  if (lang === 'EN' || !text) return text;
+  const parts = text.split(',');
+  const last = parts[parts.length - 1].trim();
+  if (parts.length === 2 && last === 'Georgia') return text;
+  const shown = own(countryLabelsByEnglishName(lang), last);
+  if (!shown) return text;
+  parts[parts.length - 1] = parts[parts.length - 1].replace(last, () => shown);
+  return parts.join(',');
 }
 
 // The flag of an ISO 3166-1 country ("IN" -> the Indian flag), made from the two letters of its code: each letter becomes its "regional indicator" symbol, and a phone shows the pair as the flag. No picture files and

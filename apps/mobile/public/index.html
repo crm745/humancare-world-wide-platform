@@ -30,7 +30,7 @@
       #boot.hide { opacity: 0; pointer-events: none; }
       #boot .col { width: 100%; display: flex; flex-direction: column; align-items: center; }
       #boot img { width: min(62vw, 320px); aspect-ratio: 2440 / 1405; height: auto; object-fit: contain; }
-      #boot .tag { margin-top: 28px; padding: 0 24px; text-align: center; font: 16px/23px Georgia, "Times New Roman", serif; visibility: hidden; } /* keeps the logo where the app's splash puts it */
+      #boot .tag { margin-top: 28px; padding: 0 24px; text-align: center; color: #0D2340; font: 16px/23px Georgia, "Times New Roman", serif; visibility: hidden; } /* hidden until the script below has filled it in (without JavaScript it only keeps the logo where the app's splash puts it) */
       #boot .track { position: relative; width: 50%; max-width: 200px; height: 3px; margin-top: 44px; border-radius: 3px; background: #E4E9F2; overflow: hidden; }
       #boot .bar { position: absolute; top: 0; left: 0; width: 38%; height: 100%; background: linear-gradient(90deg, #B41C2D 50%, #303A8F 50%); animation: boot-sweep 1.3s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
       @keyframes boot-sweep { from { transform: translateX(-100%); } to { transform: translateX(263%); } }
@@ -47,7 +47,30 @@
     <div id="boot" role="img" aria-label="Humancare World Wide">
       <div class="col">
         <img src="/boot/logo-full.png" alt="" />
-        <div class="tag">Excellence in Saving Lives<br />Through Humancare World Wide</div>
+        <div class="tag" id="boot-tag">Excellence in Saving Lives<br />Through Humancare World Wide</div>
+        <!-- The tagline of the app's splash, in the person's saved language, so the text is there while the app downloads. The six texts are copies of splash_tagline in src/data/i18n.json
+             (a test keeps them equal). Saved language first (the app's own key), else the browser's language, else English: the same order as the app. -->
+        <script>
+          (function () {
+            try {
+              var TAGLINES = {"EN": "Excellence in Saving Lives\nThrough Humancare World Wide", "HI": "जीवन बचाने में उत्कृष्टता\nHumancare World Wide के माध्यम से", "AR": "التميّز في إنقاذ الأرواح\nمن خلال Humancare World Wide", "DE": "Spitzenleistung beim Lebenretten\nmit Humancare World Wide", "JA": "命を救う卓越した力を\nHumancare World Wide とともに", "ZH-CN": "卓越救护，拯救生命\n尽在 Humancare World Wide"};
+              var BROWSER = { en: 'EN', hi: 'HI', ar: 'AR', de: 'DE', ja: 'JA', zh: 'ZH-CN' };
+              // Chinese: only Simplified has a tagline; a Traditional locale is passed over (the same rule as isSimplifiedChinese in src/data/languages.js).
+              function isSimplified(tag) { var parts = tag.trim().split(/[-_]/).slice(1), ext = -1, k; for (k = 0; k < parts.length; k++) { if (parts[k].length === 1) { ext = k; break; } } if (ext >= 0) parts = parts.slice(0, ext); parts = parts.map(function (x) { return x.toUpperCase(); }); var script = '', region = ''; for (k = 0; k < parts.length; k++) { if (!script && /^[A-Z]{4}$/.test(parts[k])) script = parts[k]; if (!region && /^([A-Z]{2}|\d{3})$/.test(parts[k])) region = parts[k]; } if (script) return script === 'HANS'; return region !== 'TW' && region !== 'HK' && region !== 'MO'; }
+              var code = null;
+              try { var saved = window.localStorage.getItem('humancare_language'); if (saved && Object.prototype.hasOwnProperty.call(TAGLINES, saved)) code = saved; } catch (e) { /* storage blocked: the browser's language is used */ }
+              if (!code) {
+                var langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || '']);
+                for (var i = 0; i < langs.length && !code; i++) { var primary = String(langs[i]).toLowerCase().split(/[-_]/)[0]; if (primary === 'zh' && !isSimplified(String(langs[i]))) continue; if (Object.prototype.hasOwnProperty.call(BROWSER, primary)) code = BROWSER[primary]; }
+              }
+              var lines = TAGLINES[code || 'EN'].replace(/Humancare World Wide/g, 'Humancare\u00A0World\u00A0Wide').split('\n');
+              var tag = document.getElementById('boot-tag');
+              tag.textContent = '';
+              for (var n = 0; n < lines.length; n++) { if (n) tag.appendChild(document.createElement('br')); tag.appendChild(document.createTextNode(lines[n])); }
+              tag.style.visibility = 'visible';
+            } catch (e) { /* the overlay simply stays without the text */ }
+          })();
+        </script>
         <div class="track"><div class="bar"></div></div>
       </div>
     </div>

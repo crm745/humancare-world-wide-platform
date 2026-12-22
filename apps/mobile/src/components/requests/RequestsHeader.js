@@ -36,12 +36,13 @@ function Chip({ label, count, on, onPress, L }) {
 }
 
 // chips: [{ value, label, count }]; `width` is the screen's width
-export function RequestsHeader({ width, title, backLabel, searchPlaceholder, filterLabel, query, onQuery, onBack, onFilters, chips, value, onChange, isRTL }) {
+// showControls: false hides the search field, the filter button and the chips (a person with no requests at all: lib/myRequestsControls.js);
+// the back button, the title and the connection banner always stay.
+export function RequestsHeader({ width, title, backLabel, searchPlaceholder, filterLabel, query, onQuery, onBack, onFilters, chips, value, onChange, isRTL, showControls = true }) {
   const L = headerSpec(scaleFor(width));
   return (
     <>
-    <View style={{ backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: LINE, paddingTop: L.padTop, paddingBottom: L.padBottom, gap: L.gap }}>
-      <View style={{ paddingHorizontal: L.padSide, gap: L.gap }}>
+    <View style={{ backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: LINE, paddingTop: L.padTop, paddingHorizontal: L.padSide, paddingBottom: L.padBottom, gap: L.gap }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: L.titleGap }}>
         <PressBox
           accessibilityRole="button" accessibilityLabel={backLabel} onPress={onBack}
@@ -54,6 +55,8 @@ export function RequestsHeader({ width, title, backLabel, searchPlaceholder, fil
         <Text accessibilityRole="header" style={{ flex: 1, fontFamily: FONT[800], fontSize: L.titleSize, lineHeight: L.titleLine, color: NAVY }}>{title}</Text>
       </View>
 
+      {showControls ? (
+      <>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: L.rowGap }}>
         <View style={{ flex: 1, height: L.searchHeight, flexDirection: 'row', alignItems: 'center', gap: L.searchGap, paddingHorizontal: L.searchPadX, borderRadius: L.searchRadius, backgroundColor: '#F5F8FC', borderWidth: 1, borderColor: LINE }}>
           <Search size={L.searchIcon} color={MUTED} />
@@ -70,11 +73,12 @@ export function RequestsHeader({ width, title, backLabel, searchPlaceholder, fil
           <SlidersHorizontal size={L.filterIcon} color={NAVY} />
         </PressBox>
       </View>
-      </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: L.padSide, gap: L.chipsGap }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: L.chipsGap }}>
         {chips.map((c) => <Chip key={c.value} label={c.label} count={c.count} on={value === c.value} onPress={() => onChange(c.value)} L={L} />)}
       </ScrollView>
+      </>
+      ) : null}
     </View>
     <ConnectionBanner />
     </>

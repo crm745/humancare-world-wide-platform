@@ -10,6 +10,7 @@ import { errorText } from '../lib/errorText';
 import { apiPost } from '../lib/api';
 import { isValidEmail } from '../lib/validators';
 import { NeedsInternet } from '../components/network/NeedsInternet';
+import { LinkedSentence } from '../components/LinkedSentence';
 
 export default function CorporateLogin() {
   const { t, toast } = useApp();
@@ -29,8 +30,6 @@ export default function CorporateLogin() {
       toast(errorText(err, t));
     }
   };
-
-  const link = (label, path) => <Text className="font-inter-bold text-primary" onPress={() => router.push(path)}>{label}</Text>;
 
   return (
     <Screen bg="bg-white">
@@ -55,7 +54,11 @@ export default function CorporateLogin() {
         </View>
         <View className="mt-5 gap-3.5">
           <Consent on={consents[0]} onToggle={() => toggle(0)}>
-            <Text className="text-[14px] leading-5 text-muted">I agree to the {link(t('terms_title'), '/terms')} and {link(t('privacy_title'), '/privacy')}</Text>
+            <LinkedSentence
+              className="text-[14px] leading-5 text-muted"
+              text={t('consent_corporate')}
+              links={{ terms: { label: t('terms_title'), path: '/terms' }, privacy: { label: t('privacy_title'), path: '/privacy' } }}
+            />
           </Consent>
           <Consent on={consents[1]} onToggle={() => toggle(1)}>
             <Text className="text-[14px] leading-5 text-muted">{t('corp_confirm_authorized')}</Text>

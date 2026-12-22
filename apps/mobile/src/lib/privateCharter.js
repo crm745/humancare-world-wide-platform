@@ -36,10 +36,24 @@ export const isManualCityName = (text) => {
   return Array.from(name).length >= 2 && Array.from(name).length <= MANUAL_CITY_MAX && /\p{L}/u.test(name) && /^[\p{L}\p{M}\p{N} .,'\u2019()\-/&]+$/u.test(name);
 };
 // What a city is sent as: { geonameId } for a picked one, { name, countryCode? } for one typed by hand (undefined when there is none).
-export function cityRef(city) {
+export function cityRef(city, country) {
   if (!city) return undefined;
-  if (isManualCity(city)) return city.countryCode ? { name: city.name, countryCode: city.countryCode } : { name: city.name };
+  if (isManualCity(city)) {
+    const code = country || city.countryCode;
+    return code ? { name: city.name, countryCode: code } : { name: city.name };
+  }
   return { geonameId: city.geonameId };
+}
+
+export const destCountryOf = (draft) => draft.destCountryIso || (draft.destCity && !isManualCity(draft.destCity) && draft.destCity.countryCode) || '';
+
+export function destCountryPickPatch(draft, code) {
+  if (code === draft.destCountryIso) return null;
+  return draft.destCountryIso ? { destCountryIso: code, destCity: null, dest: '' } : { destCountryIso: code };
+}
+
+export function originCityResetPatch(draft, code) {
+  return draft.countryIso && code !== draft.countryIso ? { originCity: null, location: '' } : {};
 }
 
 // The contact number as the server stores it (E.164), worked out with the same library and the
@@ -88,6 +102,8 @@ export const isOxygenFlow = (value) => {
 // Organ Transfer does not ask Critical Level or Oxygen: the form shows them disabled and the request carries neither (the server accepts that for Organ Transfer only).
 export const ORGAN_TRANSFER = 'organ_transfer';
 export const isOrganTransfer = (draft) => !!draft && isPrivateCharter(draft.service) && draft.travelType === ORGAN_TRANSFER;
+export const asksClinicalNeeds = (draft) => !!draft && isPrivateCharter(draft.service) && draft.travelType !== ORGAN_TRANSFER;
+export const asksCriticalAndOxygen = (draft) => !isOrganTransfer(draft);
 // Choosing the travel type: the draft patch. Changing to or from Organ Transfer clears Critical Level, Oxygen and the flow rate, so nothing chosen under the other type is ever kept or
 // sent, and going back to Patient Transfer starts with empty answers (nothing is restored). Choosing the same type again, or the first one, changes nothing else.
 export const MEDICAL_ANSWERS_CLEARED = { criticalLevel: [], oxygenRequired: null, oxygenFlowLpm: '' };
@@ -108,6 +124,7 @@ export const singleChoice = (list) => (list.length === 1 ? list[0] : '');
 // deceased fields. Optional values the person left empty are left out.
 export function buildPrivateCharterPayload(draft) {
   const contact = contactE164(draft.cc, draft.phone);
+  const destinationCountry = destCountryOf(draft);
   return {
     serviceKey: PRIVATE_CHARTER_KEY,
     serviceType: PRIVATE_CHARTER_SERVICE_TYPE,
@@ -116,8 +133,9 @@ export function buildPrivateCharterPayload(draft) {
     patientGender: draft.gender ? String(draft.gender).toLowerCase() : undefined,
     patientContact: contact || (draft.phone ? `${draft.cc} ${draft.phone}` : undefined),
     country: draft.countryIso || undefined,
-    origin: cityRef(draft.originCity),
-    destination: cityRef(draft.destCity),
+    ...(destinationCountry ? { destinationCountry } : {}),
+    origin: cityRef(draft.originCity, draft.countryIso),
+    destination: cityRef(draft.destCity, destinationCountry),
     preferredDate: draft.date || undefined,
     travelType: draft.travelType || undefined,
     description: draft.desc || undefined,
@@ -140,6 +158,7 @@ export const API_FIELD_LOCATION = {
   patientGender: { step: 1, anchor: 'age' },
   country: { step: 1, anchor: 'country' },
   origin: { step: 1, anchor: 'location' },
+  destinationCountry: { step: 1, anchor: 'destCountry' },
   destination: { step: 1, anchor: 'dest' },
   patientContact: { step: 1, anchor: 'phone' },
   preferredDate: { step: 1, anchor: 'date' },
@@ -156,6 +175,7 @@ const DRAFT_TO_API = {
   phone: ['patientContact'], cc: ['patientContact'], phoneCountry: ['patientContact'],
   country: ['country'], countryIso: ['country'],
   location: ['origin'], originCity: ['origin'], dest: ['destination'], destCity: ['destination'],
+  destCountryIso: ['destinationCountry', 'destination'],
   date: ['preferredDate'], travelType: ['travelType'], desc: ['description'], criticalLevel: ['criticalLevel'],
   oxygenRequired: ['oxygenRequired', 'oxygenFlowLpm'], oxygenFlowLpm: ['oxygenFlowLpm'],
 };
@@ -198,7 +218,7 @@ export function firstErrorLocation(errors) {
 
 // Page order of the anchors on each step: where a step scrolls to first.
 const ANCHOR_ORDER = {
-  1: ['name', 'age', 'travelType', 'country', 'location', 'dest', 'phone', 'date'],
+  1: ['name', 'age', 'travelType', 'country', 'location', 'destCountry', 'dest', 'phone', 'date'],
   2: ['desc', 'critical', 'oxygen'],
 };
 export function firstAnchorOnStep(errors, step) {

@@ -27,6 +27,8 @@ import { SosFab } from '../components/sos/SosFab';
 import { RecaptchaBadgeGate } from '../components/RecaptchaBadgeGate';
 import { KeyboardRoot } from '../components/keyboard';
 import { SystemBack } from '../components/SystemBack';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { cleanupLegacyFeedbackOnce } from '../lib/legacyFeedback';
 import { useIdleSession } from '../components/IdleSessionGuard';
 import { GoogleCallbackScreen } from '../components/GoogleCallbackScreen';
 import { BootScreen } from '../components/BootScreen';
@@ -34,6 +36,8 @@ import { BootScreen } from '../components/BootScreen';
 function Shell() {
   const { isRTL } = useApp();
   const idle = useIdleSession(); // the 30-minute idle session timeout (components/IdleSessionGuard.js)
+  // Once per phone: removes what the old in-app feedback saved (only its hc_feedback:* keys; lib/legacyFeedback.js). Never throws.
+  useEffect(() => { cleanupLegacyFeedbackOnce({ storage: AsyncStorage }); }, []);
   // Arabic flips the layout in place, like the prototype's .phone.rtl, without an app reload.
   return (
     <View className="flex-1 bg-canvas" style={{ direction: isRTL ? 'rtl' : 'ltr' }} {...idle.viewProps}>

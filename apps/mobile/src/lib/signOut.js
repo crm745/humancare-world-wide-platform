@@ -12,9 +12,12 @@ import { clearTokens, getRefreshToken } from './session';
 import { revokeServerSession } from './serverLogout';
 import { endSession } from './sessionEnd';
 import { unregisterThisDevice } from './pushNotifications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { removeLegacyFeedback } from './legacyFeedback';
 
 export const signOutSession = async ({ isCorporate = false, beforeClear = null } = {}) => {
   let push = { ok: true };
+  try {
   await endSession({
     isCorporate,
     beforeClear: async () => {
@@ -27,5 +30,10 @@ export const signOutSession = async ({ isCorporate = false, beforeClear = null }
     revoke: (refreshToken) => revokeServerSession({ refreshToken, baseUrl: API_BASE_URL }),
     clear: clearTokens,
   });
+  } finally {
+    // Any old in-app feedback still on this phone (lib/legacyFeedback.js: the patient's own words) is removed on sign-out, even if ending the session
+    // failed: only its `hc_feedback:` keys. The Google Review invitation answers (hc_review_invite:*) are kept on purpose. Never throws.
+    await removeLegacyFeedback({ storage: AsyncStorage });
+  }
   return { push };
 };

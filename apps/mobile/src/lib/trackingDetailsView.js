@@ -13,13 +13,15 @@ import { changesMessage, showOpenRequest } from './tracking/privateCharterTracki
 import { isPrivateCharterTracking } from './tracking/serviceFamily';
 import { formatDayMonth, formatTime } from './dateFormat';
 import { isHmrRequest, trackingView } from './requestTracking';
-import { baseServiceName, statusBadge, textOf } from './requestDetailsView';
+import { baseServiceName, isTransportRequest, statusBadge, textOf } from './requestDetailsView';
 import { bannerConfigFor } from './trackingBannerConfig';
 import { bannerImageFor } from './trackingBannerImages';
 import { serviceKeyOf } from './myRequestsView';
 import { isNewTeleRequest } from './teleConsultation';
 import { isNewHomeRequest } from './homeHealthcare';
 import { isNewCorporateRequest } from './corporateMedical';
+import { placeDisplay } from './cityNames';
+import { stageDescriptionKey, stageOfStep } from './tracking/stageDescriptions';
 
 // "15 Nov, 06:45" in the language the app is showing; '' for a missing or invalid time.
 export function whenText(iso) {
@@ -50,14 +52,14 @@ export function latestUpdateAt(request) {
 }
 
 // The steps of a Private Charter request: the model's milestones that apply, in its order.
-function charterSteps(model, t) {
+function charterSteps(model, t, request) {
   // A request in the five-stage journey lists its five stages; every other request lists the milestones.
   return (Array.isArray(model.actualStages) ? model.actualStages : model.milestones).filter((m) => m && m.state !== MILESTONE_STATE.NOT_APPLICABLE).map((m) => {
     const stop = m.state === MILESTONE_STATE.CANCELLED;
     return {
       key: m.key,
       title: t(stop ? 'tcp_cancelled_label' : m.titleKey),
-      description: t(stop ? 'tcp_cancelled_sub' : m.subKey),
+      description: t(stop ? 'tcp_cancelled_sub' : stageDescriptionKey(request, stageOfStep(m.key), m.subKey)),
       time: m.state === MILESTONE_STATE.PENDING ? '' : whenText(stop ? model.cancellation.cancelledAt : m.occurredAt),
       state: m.state === MILESTONE_STATE.COMPLETED ? 'done' : m.state === MILESTONE_STATE.ACTIVE ? 'current' : 'pending',
       stopped: stop,
@@ -77,7 +79,7 @@ function genericSteps(request, t) {
     return {
       key: s.key,
       title: t(stop ? 'trk_chip_cancelled' : s.title),
-      description: t(stop ? 'trk_cancelled_sub' : s.sub),
+      description: t(stop ? 'trk_cancelled_sub' : stageDescriptionKey(request, stageOfStep(s.key), s.sub)),
       time: s.state === 'todo' ? '' : whenText(at),
       state: s.state === 'done' ? 'done' : s.state === 'now' ? 'current' : 'pending',
       stopped: stop,
@@ -102,19 +104,19 @@ export function buildTrackingDetails(request, t) {
   if (!request) return null;
   const charter = isPrivateCharterTracking(request);
   const model = charter ? buildPrivateCharterTracking(request) : null;
-  const steps = charter ? charterSteps(model, t) : genericSteps(request, t);
+  const steps = charter ? charterSteps(model, t, request) : genericSteps(request, t);
   const cancelled = charter ? model.cancellation.isCancelled : request.status === 'cancelled';
   // A new-format Teleconsultation has no route (its origin is an address, and it has no destination): the route is not drawn.
   // (a new-format Home Healthcare request has a home address, not a route, either; nor does a new-format Corporate Medical Solutions request: its origin is the Office Address)
   const tele = isNewTeleRequest(request) || isNewHomeRequest(request) || isNewCorporateRequest(request);
-  const from = tele ? '' : cityOf(request.originCityName, request.origin);
-  const to = tele ? '' : cityOf(request.destinationCityName, request.destination);
+  const from = tele ? '' : placeDisplay(cityOf(request.originCityName, request.origin), { countryCode: request.originCountryCode });
+  const to = tele ? '' : placeDisplay(cityOf(request.destinationCityName, request.destination), { countryCode: request.destinationCountryCode });
   const serviceKey = serviceKeyOf(request);
   const config = bannerConfigFor(serviceKey);
   const serviceName = baseServiceName(request, t);
   // A route needs both cities; with one or none the banner is titled by the service and says where the patient is (a home address, an office) when it knows.
   const hasRoute = !!(from && to);
-  const area = hasRoute ? '' : textOf(request.originCityName) || textOf(request.origin) || from || to;
+  const area = hasRoute ? '' : placeDisplay(textOf(request.originCityName) || textOf(request.origin), { countryCode: request.originCountryCode }) || from || to;
   return {
     reference: textOf(request.referenceNumber),
     serviceKey,
@@ -136,6 +138,8 @@ export function buildTrackingDetails(request, t) {
     bannerImage: bannerImageFor(serviceKey),
     shortName: config.shortKey ? t(config.shortKey) : '',
     updatedAt: latestUpdateAt(request),
+    serviceDate: textOf(request.preferredDate),
+    transport: isTransportRequest(request),
     // Private Charter only: the Admin's message while changes are requested, and the way to the request to answer it.
     message: charter ? changesMessage(model) : null,
     openRequest: charter ? showOpenRequest(model) : false,

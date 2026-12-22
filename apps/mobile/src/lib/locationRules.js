@@ -47,7 +47,7 @@ export function locationProblems(draft, charter, { offline = false } = {}) {
   const structured = charter && !offline;
   return {
     location: locationProblem({ text: d.location, city: d.originCity, countryIso: d.countryIso, structured }),
-    dest: locationProblem({ text: d.dest, city: d.destCity, countryIso: d.countryIso, structured, checkCountry: false }),
+    dest: locationProblem({ text: d.dest, city: d.destCity, countryIso: charter ? d.destCountryIso : d.countryIso, structured, checkCountry: !!charter }),
   };
 }
 

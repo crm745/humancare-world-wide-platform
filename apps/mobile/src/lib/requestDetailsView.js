@@ -23,6 +23,9 @@ import { MORTAL_MODE_LABEL_KEYS, MORTAL_SCOPE_LABEL_KEYS, hasScopeAndMode, userD
 import { homeCareFromRequest, parseHomeDescription } from './homeHealthcare';
 import { isNewMvtRequest, mvtFromRequest, mvtText } from './medicalValueTravel';
 import { isNewMarineRequest, marineFromRequest, marineText } from './marineMedicalSafety';
+import { asksPatientRelationship, patientRelationshipLabel } from './patientRelationship';
+import { asksDestinationCountry } from './destinationCountry';
+import { placeDisplay } from './cityNames';
 
 export const STEP_COUNT = TRACKING_STEPS.length;
 
@@ -314,6 +317,11 @@ export function detailsView(request, t) {
   const care = transport ? careChips(request.careLevel, t) : [];
   const mobility = transport ? mobilityLabel(request.mobility, t) : '';
   const docs = documentRows(request, t);
+  const destRow = asksDestinationCountry(request.serviceKey) ? field('destinationCountry', t('field_destination_country'), countryLabel(request.destinationCountry), true) : null;
+  const charterCountryRows = textOf(request.serviceKey) === 'privatecharter' ? [
+    field('originCountry', t('field_origin_country'), countryLabel(request.country || request.originCountryCode), true),
+    field('destinationCountry', t('field_destination_country'), countryLabel(request.destinationCountryCode), true),
+  ] : [];
 
   return {
     header: {
@@ -337,7 +345,8 @@ export function detailsView(request, t) {
         field('name', corporate ? corporateText(t, 'corp_employee_name') : t(mortal ? 'lbl_deceased_name' : 'lbl_name'), request.patientName, true),
         field('age', t('rd_age'), request.patientAge),
         field('gender', t('field_gender'), genderLabel(request.patientGender, t)),
-        ...(corporate ? [] : [field('country', t('field_country'), countryLabel(request.country))]),
+        ...(asksPatientRelationship(request.serviceKey) ? [field('relationship', t('field_patient_relationship'), patientRelationshipLabel(request.patientRelationship, t), true)] : []),
+        ...(corporate || textOf(request.serviceKey) === 'privatecharter' ? [] : [field('country', t(asksDestinationCountry(request.serviceKey) ? 'field_origin_country' : 'field_country'), countryLabel(request.country))]),
         field('contact', corporate ? corporateText(t, 'corp_patient_contact') : t('rd_contact'), phoneLabel(request.patientContact)),
         // The Preferred Date, the Office Address (as stored, line breaks kept: it is NOT a route) and the Office Country: only when the request has them (a request saved before
         // they existed shows none of them).
@@ -367,11 +376,13 @@ export function detailsView(request, t) {
       ]),
     },
     // Medical Value Travel (new format): the two cities; its date is a medical detail below.
-    trip: mvt || marine ? { from: textOf(request.origin), to: textOf(request.destination), rows: [] } : tele || home || corporate ? { from: '', to: '', rows: [] } : {
+    trip: mvt || marine ? { from: placeDisplay(textOf(request.origin)), to: placeDisplay(textOf(request.destination)), rows: compact([destRow]) } : tele || home || corporate ? { from: '', to: '', rows: [] } : {
       charter: textOf(request.serviceKey) === 'privatecharter', // Private Charter names them Origin City / Destination City
-      from: textOf(request.origin),
-      to: textOf(request.destination),
+      from: placeDisplay(textOf(request.origin), { countryCode: request.originCountryCode }),
+      to: placeDisplay(textOf(request.destination), { countryCode: request.destinationCountryCode }),
       rows: compact([
+        destRow,
+        ...charterCountryRows,
         field('date', t(mortal ? 'rd_date_transfer' : 'rd_date_service'), formatDateOnly(request.preferredDate)),
         field('travelType', t('field_travel_type'), baseKeyOf(request) === 'ground' ? groundTravelLabel(request.travelType, t) : charterTravelLabel(request.travelType, t)),
         field('travel', t('field_airline_mode'), travel ? t(travel) : ''),

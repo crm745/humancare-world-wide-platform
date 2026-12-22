@@ -34,6 +34,8 @@ import { COLORS } from '../theme/colors';
 import { PressBox } from '../components/PressBox';
 import { ConnectionBanner } from '../components/network/ConnectionBanner';
 import { useOpenLink } from '../lib/useOpenLink';
+import { GoogleReviewInvite } from '../components/review/GoogleReviewInvite';
+import { EMERGENCY_TEL } from '../data/mock';
 
 // Request Details, drawn to the design. Everything on it is worked out in lib/requestDetailsView.js; this file only
 // draws it. Every value wraps (nothing is cut off) except a file name, which is one line with an ellipsis.
@@ -192,7 +194,7 @@ export default function RequestDetails() {
       <Body contentClassName="" bottomEdge={view.showTrackingBar ? barHeight : 0} refreshControl={<AppRefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
         <Reveal animate={gate.wasShown} style={{ paddingTop: 16, paddingHorizontal: 16, paddingBottom: 0, gap: 14 }}>
           <PendingUploadsNoticeView state={pendingUploads} />
-          <Summary view={view} t={t} onDownload={downloadSummary} offline={isOffline} onContact={() => open('tel:+919699999065')} />
+          <Summary view={view} t={t} onDownload={downloadSummary} offline={isOffline} onContact={() => open(`tel:${EMERGENCY_TEL}`)} />
           <StatusCard view={view} request={request} t={t} />
 
           {view.patient.fields.length ? (
@@ -230,6 +232,7 @@ export default function RequestDetails() {
               <AdditionalDocuments request={request} onUploaded={reload} pendingUploads={pendingUploads} />
             </>
           ) : null}
+          <GoogleReviewInvite request={request} />
         </Reveal>
       </Body>
       {view.showTrackingBar ? (

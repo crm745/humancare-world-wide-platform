@@ -22,6 +22,9 @@ import { CARETAKER_KEYS, CARETAKER_LABEL_KEYS, HOURS_KEYS, HOURS_LABEL_KEYS, LEV
 import { MVT_OTHER_SPECIALTY, MVT_SERVICE_KEY, MVT_SCOPES, mvtText } from './medicalValueTravel';
 import { MARINE_SCOPES, MARINE_SERVICE_KEY, chosenCriticalLevels, marineText } from './marineMedicalSafety';
 import { CORPORATE_SERVICE_KEY, chosenProgrammes, corporateText, parseEmployeeCount, programmeNames } from './corporateMedical';
+import { asksPatientRelationship, patientRelationshipLabel } from './patientRelationship';
+import { asksDestinationCountry } from './destinationCountry';
+import { placeDisplay } from './cityNames';
 
 const field = (key, label, value, full) => (hasValue(value) ? { key, label, value: textOf(value), full: !!full } : null);
 const compact = (list) => list.filter(Boolean);
@@ -44,13 +47,13 @@ export const FORM_FIELDS = {
   // Mortal Remains: the deceased's details, and the Transfer Scope and Transport Mode (two separate choices), are patient details.
   mortal: { transferScope: 'patient', transportMode: 'patient', relation: 'patient', deathPlace: 'patient', deathDate: 'patient' },
   // Teleconsultation: Scope, Type and the Current Address are patient details; the allergies and the House Call's visit date (`date`) are medical.
-  tele: { teleScope: 'patient', teleType: 'patient', address: 'patient', allergies: 'medical' },
+  tele: { teleScope: 'patient', teleType: 'patient', address: 'patient', allergies: 'medical', patientRelationship: 'patient' },
   // Home Healthcare: the Complete Home Address is a patient detail (with the Service Date, `date`); the care selections are medical details.
-  home: { homeAddress: 'patient', homeCaretakers: 'medical', homeCareHours: 'medical', homeCareLevel: 'medical', homeOxygen: 'medical' },
+  home: { homeAddress: 'patient', homeCaretakers: 'medical', homeCareHours: 'medical', homeCareLevel: 'medical', homeOxygen: 'medical', patientRelationship: 'patient' },
   // Medical Value Travel: the Treatment Scope is a patient detail; the Specialty (and the Other text) and the Preferred Treatment Date (`date`) are medical ones.
-  mvt: { treatmentScope: 'patient', specialty: 'medical', otherSpecialty: 'medical' },
+  mvt: { treatmentScope: 'patient', specialty: 'medical', otherSpecialty: 'medical', patientRelationship: 'patient', destCountry: 'trip' },
   // Marine Medical Safety: the Service Scope is a patient detail; the Critical Level, the Oxygen answer and the Date of Service (`date`) are medical ones.
-  marine: { serviceScope: 'patient', marineCare: 'medical', marineOxygen: 'medical' },
+  marine: { serviceScope: 'patient', marineCare: 'medical', marineOxygen: 'medical', patientRelationship: 'patient', destCountry: 'trip' },
   // Corporate Medical Solutions: the company, the number of employees (and, from the patient fields, the Name of Employee and the Gender) are patient details; the
   // programmes and the two optional requirements are medical ones. It asks nothing else (no age, contact, country, trip, urgency or documents).
   // (Update: it also asks the contact number `phone` / `cc` and the Preferred Date `date` (the usual patient fields), the Office Address and the Office Country, all patient details.)
@@ -76,6 +79,7 @@ function teleFields(d, t) {
     field('name', t('lbl_name'), d.name, true),
     field('age', t('rd_age'), hasValue(d.age) ? String(Number(String(d.age).trim())) : ''),
     field('gender', t('field_gender'), genderLabel(d.gender, t)),
+    field('relationship', t('field_patient_relationship'), patientRelationshipLabel(d.patientRelationship, t), true),
     field('country', t('field_country'), countryLabel(d.country)),
     field('contact', t('rd_contact'), hasValue(d.phone) ? phoneLabel(`${textOf(d.cc)} ${textOf(d.phone)}`) : ''),
     field('address', t('field_current_address'), d.address, true),
@@ -107,6 +111,7 @@ function mvtPatientFields(d, t) {
     field('name', t('lbl_name'), d.name, true),
     field('age', t('rd_age'), hasValue(d.age) ? String(Number(String(d.age).trim())) : ''),
     field('gender', t('field_gender'), genderLabel(d.gender, t)),
+    field('relationship', t('field_patient_relationship'), patientRelationshipLabel(d.patientRelationship, t), true),
     field('country', t('field_country'), countryLabel(d.country)),
     field('contact', t('rd_contact'), hasValue(d.phone) ? phoneLabel(`${textOf(d.cc)} ${textOf(d.phone)}`) : ''),
   ]);
@@ -127,6 +132,7 @@ function marinePatientFields(d, t) {
     field('name', t('lbl_name'), d.name, true),
     field('age', t('rd_age'), hasValue(d.age) ? String(Number(String(d.age).trim())) : ''),
     field('gender', t('field_gender'), genderLabel(d.gender, t)),
+    field('relationship', t('field_patient_relationship'), patientRelationshipLabel(d.patientRelationship, t), true),
     field('country', t('field_country'), countryLabel(d.country)),
     field('contact', t('rd_contact'), hasValue(d.phone) ? phoneLabel(`${textOf(d.cc)} ${textOf(d.phone)}`) : ''),
   ]);
@@ -175,6 +181,7 @@ function homeFields(d, t) {
     field('name', t('lbl_name'), d.name, true),
     field('age', t('rd_age'), hasValue(d.age) ? String(Number(String(d.age).trim())) : ''),
     field('gender', t('field_gender'), genderLabel(d.gender, t)),
+    field('relationship', t('field_patient_relationship'), patientRelationshipLabel(d.patientRelationship, t), true),
     field('country', t('field_country'), countryLabel(d.country)),
     field('contact', t('rd_contact'), hasValue(d.phone) ? phoneLabel(`${textOf(d.cc)} ${textOf(d.phone)}`) : ''),
     exactField('address', t('field_home_address'), d.homeAddress),
@@ -211,24 +218,29 @@ export function reviewView(draft, service, t) {
   const marine = service.key === MARINE_SERVICE_KEY;
   const corporate = service.key === CORPORATE_SERVICE_KEY;
 
-  const patientFields = corporate ? corporatePatientFields(d, t) : marine ?marinePatientFields(d, t) : mvt ? mvtPatientFields(d, t) : tele ? teleFields(d, t) : home ? homeFields(d, t) : mortal ? mortalFields(d, t) : compact([
+  const patientFields = corporate ? corporatePatientFields(d, t) : marine ? marinePatientFields(d, t) : mvt ? mvtPatientFields(d, t) : tele ? teleFields(d, t) : home ? homeFields(d, t) : mortal ? mortalFields(d, t) : compact([
     field('name', t('lbl_name'), d.name, true),
     field('age', t('rd_age'), d.age),
     field('gender', t('field_gender'), genderLabel(d.gender, t)),
+    ...(asksPatientRelationship(service.key) ? [field('relationship', t('field_patient_relationship'), patientRelationshipLabel(d.patientRelationship, t), true)] : []),
     field('contact', t('rd_contact'), hasValue(d.phone) ? phoneLabel(`${textOf(d.cc)} ${textOf(d.phone)}`) : ''),
-    field('country', t('field_country'), countryLabel(d.country)),
+    ...(charter ? [] : [field('country', t(asksDestinationCountry(service.key) ? 'field_origin_country' : 'field_country'), countryLabel(d.country))]),
   ]);
 
   const commercial = /^commercialair(_|$)/.test(service.key);
   const ground = /^ground(_|$)/.test(service.key);
+  const destRow = asksDestinationCountry(service.key) ? field('destinationCountry', t('field_destination_country'), countryLabel(d.destCountryIso || d.destCountry)) : null;
 
   // Teleconsultation has no trip (no destination): its address is in the patient section.
   // Medical Value Travel shows its two cities (its date is a medical detail, and it has no transfer type).
-  const trip = tele || home || corporate ? { from: '', to: '', rows: [] } : mvt || marine ? { from: textOf(d.location), to: textOf(d.dest), rows: [] } : {
+  const trip = tele || home || corporate ? { from: '', to: '', rows: [] } : mvt || marine ? { from: placeDisplay(textOf(d.location)), to: placeDisplay(textOf(d.dest)), rows: compact([destRow]) } : {
     charter: !!charter,
-    from: textOf(d.location),
-    to: textOf(d.dest),
+    from: placeDisplay(textOf(d.location), { countryCode: d.countryIso }),
+    to: placeDisplay(textOf(d.dest), { countryCode: d.destCountryIso || (d.destCity && d.destCity.countryCode) }),
     rows: compact([
+      destRow,
+      charter ? field('originCountry', t('field_origin_country'), countryLabel(d.country || (d.originCity && d.originCity.countryCode))) : null,
+      charter ? field('destinationCountry', t('field_destination_country'), countryLabel(d.destCountryIso || (d.destCity && !d.destCity.manual && d.destCity.countryCode))) : null,
       field('date', t(mortal ? 'rd_date_transfer' : 'rd_date_service'), formatDateOnly(d.date)),
       field('travelType', t('field_travel_type'), charter ? charterTravelLabel(d.travelType, t) : (ground && GROUND_TRAVEL_TYPES.includes(d.travelType)) ? groundTravelLabel(d.travelType, t) : ''),
       mortal ? null : field('transfer', t('field_mortal_transfer'), transfer ? t(transfer) : ''), // (Mortal Remains' scope is in the patient section)
@@ -303,7 +315,8 @@ export function fieldsFor(serviceKey) {
     delete out.equipVentilator;
   }
   if (base === 'ground') {
-    // Ground Ambulance: Travel type, GA care levels and Oxygen with its flow rate; no Patient mobility, Cardiac monitor or Ventilator
+    out.patientRelationship = 'patient';
+    out.destCountry = 'trip';
     Object.assign(out, FORM_FIELDS.ground);
     delete out.mobility;
     delete out.equipCardiac;

@@ -3,7 +3,7 @@ import { Platform, useWindowDimensions } from 'react-native';
 import { cssInterop } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  KEYBOARD_CONTROLLER_AVAILABLE, KeyboardAvoidingView, KeyboardAwareScrollView, KeyboardProvider, KeyboardStickyView, useKeyboardState,
+  KEYBOARD_CONTROLLER_AVAILABLE, KeyboardAvoidingView, KeyboardAwareScrollView, KeyboardProvider, KeyboardStickyView, useKeyboardHidden, useKeyboardState,
 } from './controller';
 import { useApp } from '../../state/AppContext';
 import { listMaxHeight, revealDelta, scrollBottomOffset, stickyOffset } from '../../lib/keyboardLayout';
@@ -82,7 +82,10 @@ export const KeyboardScroll = forwardRef(function KeyboardScroll({ footerHeight 
 // itself, which keeps the screen's bottom safe-area inset as its own bottom padding (the offset takes it back off while the keyboard is up).
 export function KeyboardBar({ children, onLayout, style }) {
   const insets = useSafeAreaInsets();
-  return <KeyboardStickyView offset={stickyOffset(insets.bottom)} onLayout={onLayout} style={style}>{children}</KeyboardStickyView>;
+  // Once the keyboard has finished closing the bar is switched off, which puts it at exactly 0: it does not depend on the last animation frame having
+  // arrived (on Android the bar could stay in the middle of the form). While the keyboard opens, is open or is closing, it rides the keyboard as before.
+  const hidden = useKeyboardHidden();
+  return <KeyboardStickyView enabled={!hidden} offset={stickyOffset(insets.bottom)} onLayout={onLayout} style={style}>{children}</KeyboardStickyView>;
 }
 
 // The content of a modal or bottom sheet: it rises above the keyboard. On Android a modal is its own window, which has to be told about

@@ -17,11 +17,12 @@ export function classifyOtpError(err) {
   const code = err && err.code;
   const status = Number(err && err.status);
   switch (code) {
-    case 'otp_invalid': return { kind: 'invalid', literal: 'Incorrect code. Please try again.', keepCode: true };
-    case 'otp_expired': return { kind: 'expired', literal: 'This code has expired. Request a new one with "Resend OTP".', keepCode: false };
-    case 'otp_locked': return { kind: 'locked', literal: 'Too many incorrect attempts. Request a new code with "Resend OTP".', keepCode: false };
-    case 'otp_missing': return { kind: 'missing', literal: 'This code is no longer valid. Request a new one with "Resend OTP".', keepCode: false };
-    case 'ticket_invalid': return { kind: 'session', literal: 'This step has expired. Go back and start again.', keepCode: false };
+    // `key` is the dictionary text the screen shows (data/i18n.json, all six languages); `literal` is the same sentence in English, kept as the fallback.
+    case 'otp_invalid': return { kind: 'invalid', key: 'otp_err_invalid', literal: 'Incorrect code. Please try again.', keepCode: true };
+    case 'otp_expired': return { kind: 'expired', key: 'otp_err_expired', literal: 'This code has expired. Request a new one with "Resend OTP".', keepCode: false };
+    case 'otp_locked': return { kind: 'locked', key: 'otp_err_locked', literal: 'Too many incorrect attempts. Request a new code with "Resend OTP".', keepCode: false };
+    case 'otp_missing': return { kind: 'missing', key: 'otp_err_missing', literal: 'This code is no longer valid. Request a new one with "Resend OTP".', keepCode: false };
+    case 'ticket_invalid': return { kind: 'session', key: 'otp_err_session', literal: 'This step has expired. Go back and start again.', keepCode: false };
     case 'otp_not_sent': return { kind: 'not_sent', key: 'otp_err_not_sent', keepCode: true };
     case 'phone_timeout': return { kind: 'timeout', key: err.messageKey || 'otp_err_timeout', keepCode: true };
     case 'timeout': return { kind: 'timeout', key: 'otp_err_timeout', keepCode: true };

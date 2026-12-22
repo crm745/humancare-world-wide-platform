@@ -26,26 +26,31 @@
   },
   "ground": {
     "title": "Ground Ambulance",
-    "desc": "Emergency and stationed ambulance coverage across 75+ countries, staffed by certified paramedics with real-time GPS tracking and 24/7 multilingual dispatch.",
+    "approved": true,
+    "desc": "Humancare provides reliable ground ambulance services for emergency and non-emergency patient transportation across India. Our fleet includes appropriately equipped ambulances supported by trained medical professionals to ensure safe, timely and medically supervised patient transfers.",
     "stats": [
       {
-        "value": "75+",
-        "label": "Countries Covered"
+        "value": "24/7 Availability",
+        "label": "Ambulance Assistance"
       },
       {
-        "value": "45 min",
-        "label": "Avg Response Time"
+        "value": "Trained Professionals",
+        "label": "Medical & Support Teams"
       },
       {
-        "value": "500+",
-        "label": "Active Deployments"
+        "value": "Bed-to-Bed",
+        "label": "Patient Transfer Coordination"
       }
     ],
     "features": [
-      "BLS, ACLS & Critical Care Fleet",
-      "Certified Paramedics, Nurses & Doctors",
-      "Real-Time GPS Tracking",
-      "WHO, JCI & NAEMT Compliant"
+      "Basic Life Support (BLS) Ambulance",
+      "Advanced Life Support (ALS) Ambulance",
+      "Emergency Patient Transportation",
+      "Non-Emergency Patient Transfers",
+      "Hospital-to-Hospital Transfers",
+      "Home-to-Hospital & Hospital-to-Home Transfers",
+      "Intercity & Long-Distance Ambulance Services",
+      "Airport Pickup & Drop Medical Transfers"
     ],
     "img": "IMG_GROUND"
   },
@@ -76,179 +81,242 @@
   },
   "commercialair": {
     "title": "Medical Escort (Commercial Airlines)",
-    "desc": "ICU-grade stretcher and business-class wheelchair transfers on scheduled commercial flights, a cost-effective alternative to private air ambulances.",
+    "approved": true,
+    "desc": "Humancare facilitates domestic and international patient transportation through commercial airlines, offering specialised stretcher arrangements and wheelchair assistance with medical escorts and end-to-end travel coordination.",
     "stats": [
       {
-        "value": "2,000+",
-        "label": "Transfers Completed"
+        "value": "Global Reach",
+        "label": "Domestic & International Routes"
       },
       {
-        "value": "Up to 60%",
-        "label": "Cost Savings"
+        "value": "24/7 Support",
+        "label": "Dedicated Assistance Team"
       },
       {
-        "value": "20+",
-        "label": "Years Experience"
+        "value": "Bed-to-Bed",
+        "label": "Complete Transfer Coordination"
       }
     ],
     "features": [
-      "Stretcher & Business-Class Wheelchair",
-      "ICU-Grade In-Flight Monitoring",
-      "Trained Doctor or Nurse Escort",
-      "Approvals within 72–96 Hours"
+      "Commercial Airline Stretcher Arrangements",
+      "Airport Wheelchair & Mobility Assistance",
+      "Dedicated Doctor, Nurse & Medical Escort Services",
+      "Airline MEDIF & Medical Clearance Coordination",
+      "Medical Oxygen & Approved Equipment Coordination",
+      "Boarding, Disembarkation & Airport Meet-and-Assist",
+      "Ground Ambulance & Wheelchair-Accessible Transfers",
+      "Bed-to-Bed Patient Transfer Coordination",
+      "Hospital-to-Hospital Medical Repatriation",
+      "International Travel & Documentation Assistance"
     ],
     "img": "IMG_COMMERCIALAIR"
   },
   "privatecharter": {
     "title": "Private Charter Air Ambulance Service",
-    "desc": "24/7 private chartered air ambulance from India, UAE, GCC, the UK, Canada and the US. Airborne with a full ICU team in under 4 hours.",
+    "approved": true,
+    "desc": "Humancare provides 24/7 private charter air ambulance services across India and worldwide, ensuring safe and timely patient transportation with a dedicated ICU-equipped aircraft and experienced medical team.",
     "stats": [
       {
-        "value": "<4 hrs",
-        "label": "Airborne Response"
+        "value": "Minimum 6 Hours",
+        "label": "Rapid Mobilisation"
       },
       {
-        "value": "90+",
-        "label": "Countries Covered"
+        "value": "90+ Countries",
+        "label": "Global Coverage"
       },
       {
-        "value": "21+",
-        "label": "Years Experience"
+        "value": "22+ Years",
+        "label": "Medical Assistance Experience"
       }
     ],
     "features": [
-      "ECMO, IABP & Ventilator Support Onboard",
-      "Bedside-to-Bedside Coordination",
-      "Pediatric & Neonatal Incubator Transfers",
-      "Customs, Immigration & Permit Handling"
+      "Fully Equipped ICU Air Ambulance",
+      "Ventilator & Critical Care Support",
+      "Bed-to-Bed Patient Transfer",
+      "Paediatric & Neonatal Incubator Transfers",
+      "Doctor, Nurse & Paramedic Support",
+      "International Medical Repatriation",
+      "Airport, Customs & Flight Permit Coordination"
     ],
     "img": "IMG_PRIVATECHARTER"
   },
   "mortal": {
     "title": "Mortal Remains Transportation",
-    "desc": "Compassionate, dignified mortal remains repatriation, cremation and burial assistance, available 24/7 with multilingual documentation support.",
+    "approved": true,
+    "desc": "Humancare provides comprehensive mortal remains transportation and repatriation services across India and international destinations. We coordinate all necessary arrangements through commercial airline cargo, private charter aircraft and ground ambulances, ensuring dignified handling and seamless transportation from the place of death to the final destination.",
     "stats": [
       {
-        "value": "4,000+",
-        "label": "Repatriations Handled"
+        "value": "Global Network",
+        "label": "Domestic & International Repatriation"
       },
       {
-        "value": "<72 hrs",
-        "label": "Typical Turnaround"
+        "value": "24/7 Assistance",
+        "label": "Dedicated Coordination Team"
       },
       {
-        "value": "9",
-        "label": "Branches Worldwide"
+        "value": "End-to-End Support",
+        "label": "Documentation & Transportation"
       }
     ],
     "features": [
-      "International & Domestic Repatriation",
-      "Embalming & Documentation Handled",
-      "Religious Rites Across Faiths",
-      "Grief Counseling Support"
+      "Domestic & International Mortal Remains Repatriation",
+      "Commercial Airline Cargo Transportation",
+      "Private Charter Aircraft Transportation",
+      "Ground Ambulance & Hearse Services",
+      "Coffin Preparation & Transportation Arrangements",
+      "Embalming & Preservation Services",
+      "Airport Cargo Handling & Airline Coordination",
+      "Pickup from Hospital, Home or Mortuary",
+      "Destination Airport Clearance & Final Delivery",
+      "Coordination with Embassies, Consulates & Local Authorities"
     ],
     "img": "IMG_MORTAL"
   },
   "homecare": {
     "title": "Home Healthcare Services",
-    "desc": "Home ICU setup, private nursing, and remote patient monitoring, bringing critical care infrastructure into the home across 120+ cities.",
+    "approved": true,
+    "desc": "Humancare provides comprehensive home healthcare services, bringing professional medical care, skilled nursing and personalised patient support directly to your doorstep. Our services are designed to support patients recovering from illness, managing chronic conditions or requiring ongoing medical assistance at home.",
     "stats": [
       {
-        "value": "120+",
-        "label": "Cities Covered"
+        "value": "At Your Doorstep",
+        "label": "Personalised Healthcare"
       },
       {
-        "value": "27,000+",
-        "label": "Patients Supported"
+        "value": "Skilled Professionals",
+        "label": "Trained Medical & Nursing Staff"
       },
       {
-        "value": "4–6 hrs",
-        "label": "ICU Setup Time"
+        "value": "24/7 Coordination",
+        "label": "Dedicated Assistance Team"
       }
     ],
     "features": [
-      "Home ICU & Ventilator Setup",
-      "12- & 24-Hour Nursing Shifts",
-      "Remote Vital Sign Monitoring",
-      "Physiotherapy & Specialist Visits"
+      "Qualified Nursing Care at Home",
+      "Trained Patient Care Attendants",
+      "Doctor Visits & Medical Supervision",
+      "ICU & Critical Care Support at Home, Subject to Clinical Assessment",
+      "Bedridden & Long-Term Patient Care",
+      "Wound Dressing & Medical Procedures",
+      "Home Sample Collection Coordination"
     ],
     "img": "IMG_HOMECARE"
   },
   "tele": {
     "title": "Tele Consultation & House Call",
-    "desc": "On-demand video consultations and optional in-home doctor visits, connecting you to licensed physicians in under 30 minutes, in 90+ countries.",
+    "approved": true,
+    "desc": "Humancare provides convenient online medical consultations, connecting patients with qualified healthcare professionals through secure digital platforms. Access medical guidance, follow-up consultations and healthcare support from the comfort of your home.",
     "stats": [
       {
-        "value": "90+",
-        "label": "Countries Covered"
+        "value": "24/7 Access",
+        "label": "Healthcare Assistance"
       },
       {
-        "value": "30 min",
-        "label": "Doctor Access"
+        "value": "Online Consultation",
+        "label": "Remote Medical Support"
       },
       {
-        "value": "21+",
-        "label": "Years Experience"
+        "value": "Convenient Care",
+        "label": "From Anywhere"
       }
     ],
     "features": [
-      "Talk to a Doctor Within 30 Minutes",
-      "Matched With the Right Doctor Automatically",
-      "Get Your Prescription Instantly",
-      "Doctor Can Visit You at Home, If Needed"
+      "Online Doctor Consultations",
+      "General Physician Consultations",
+      "Specialist Doctor Consultations",
+      "Medical Advice & Health Guidance",
+      "Follow-up Consultations",
+      "Prescription Support, Where Clinically Appropriate"
     ],
     "img": "IMG_TELE"
   },
   "marine": {
     "title": "Marine Medical Safety",
-    "desc": "Medical support for crews and passengers at sea: 24/7 tele-medical guidance for the ship, coordination of port-side care and hospital admission, and medical evacuation when a patient must be brought ashore.",
-    "stats": [],
+    "approved": true,
+    "desc": "Comprehensive medical assistance, healthcare support and safety solutions for ships, offshore facilities and maritime personnel. Humancare provides medical coordination, emergency response and occupational healthcare services to support crew health, safety and well-being at sea.",
+    "stats": [
+      {
+        "value": "Maritime Medical Support",
+        "label": ""
+      },
+      {
+        "value": "Emergency Response",
+        "label": ""
+      },
+      {
+        "value": "Crew Health & Safety",
+        "label": ""
+      }
+    ],
     "features": [
-      "24/7 Tele-Medical Advice for the Vessel",
-      "Port-Side Ambulance & Hospital Coordination",
-      "Medical Evacuation & Repatriation",
-      "Crew Illness & Injury Case Management"
+      "Onboard Medical Assistance",
+      "Marine Medical Evacuation",
+      "Pre-Employment & Periodic Medical Examinations",
+      "Occupational Health & Safety Services",
+      "Medical Staffing & Crew Healthcare",
+      "Medical Supplies & Equipment Coordination",
+      "Medical Repatriation & Crew Assistance",
+      "Medical Training & Safety Awareness"
     ],
     "img": "IMG_MARINES"
   },
   "medvalue": {
     "title": "Medical Value Travel",
-    "desc": "Planned treatment abroad, arranged end to end: a second opinion and hospital selection, a clear cost estimate, visa and travel support, a companion's stay, and care through recovery and follow-up at home.",
+    "approved": true,
+    "desc": "Humancare provides end-to-end medical value travel solutions for international patients seeking quality healthcare in India and other destinations. We coordinate hospital selection, medical consultations, treatment arrangements, travel assistance and accommodation, ensuring a smooth and comfortable medical journey for patients and their families.",
     "stats": [
-      { "value": "11,000+", "label": "Medical Facilities" },
-      { "value": "21+", "label": "Years Experience" },
-      { "value": "24/7", "label": "Patient Coordination" }
+      {
+        "value": "Global Network",
+        "label": "International Healthcare Access"
+      },
+      {
+        "value": "End-to-End Support",
+        "label": "Medical & Travel Coordination"
+      },
+      {
+        "value": "Personalised Care",
+        "label": "Patient & Attendant Assistance"
+      }
     ],
     "features": [
-      "Hospital & Specialist Selection",
-      "Treatment Plan & Cost Estimate",
-      "Visa, Travel & Stay for the Patient and a Companion",
-      "Airport Pickup, Interpreter & Follow-Up Care"
+      "Hospital Selection & Treatment Coordination",
+      "Medical Opinion & Specialist Consultation",
+      "Treatment Planning & Cost Estimates",
+      "Travel, Accommodation & Attendant Stay Coordination",
+      "International Patient Care Coordination",
+      "Treatment Follow-up & Post-Hospitalisation Support",
+      "Medical Records & Discharge Documentation Assistance",
+      "Return Travel & Medical Repatriation Coordination"
     ],
     "img": "IMG_MEDICAL_VALUE"
   },
   "corporate": {
     "title": "Corporate Medical Solutions",
-    "desc": "Tailored workplace healthcare, including onsite clinics, medical staffing, and wellness programs, supporting 50,000+ employees under annual health monitoring.",
+    "approved": true,
+    "desc": "Humancare provides integrated corporate healthcare solutions designed to support employee well-being, workplace safety and organisational health requirements. We partner with businesses to deliver customised medical services, occupational healthcare and preventive health programmes across diverse industries.",
     "stats": [
       {
-        "value": "50,000+",
-        "label": "Employees Monitored"
+        "value": "Corporate Healthcare",
+        "label": "Comprehensive Medical Solutions"
       },
       {
-        "value": "21+",
-        "label": "Years Experience"
+        "value": "Workplace Wellness",
+        "label": "Employee Health & Safety"
       },
       {
-        "value": "4",
-        "label": "Continents Served"
+        "value": "Pan-India Support",
+        "label": "Healthcare Network"
       }
     ],
     "features": [
-      "Onsite Medical Room Management",
-      "Occupational Health Staffing",
-      "Employee Wellness Programs",
-      "Health & Safety Audits"
+      "Occupational Health Centre (OHC) Setup & Management",
+      "On-Site Doctors, Nurses & Paramedic Deployment",
+      "Pre-Employment & Periodic Medical Examinations",
+      "Annual Health Check-up Programmes",
+      "Emergency Medical Response & Ambulance Services",
+      "First Aid Training & Workplace Medical Support",
+      "Employee Assistance & Teleconsultation Services",
+      "Health Camps & Awareness Programmes",
+      "Corporate Health Insurance & Medical Assistance Coordination"
     ],
     "img": "IMG_CORPORATE"
   }

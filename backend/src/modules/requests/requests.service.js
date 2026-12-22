@@ -63,6 +63,8 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
     companyName,
     employeeCount,
     selectedProgrammes,
+    patientRelationship,
+    destinationCountry,
     mobility,
     equipOxygen,
     equipOxygenLpm,
@@ -129,6 +131,9 @@ async function createRequest(userId, data, { clientRequestId } = {}) {
           ...(otherSpecialty !== undefined && { otherSpecialty: otherSpecialty || null }),
           ...(relationship !== undefined && { relationship: relationship || null }),
           ...(consultationType !== undefined && { consultationType: consultationType || null }),
+          // Relationship to Patient (Ground, Teleconsultation, Home Healthcare, MVT, Marine) and Destination Country (Ground, MVT, Marine); left out for every other service.
+          ...(patientRelationship !== undefined && { patientRelationship: patientRelationship || null }),
+          ...(destinationCountry !== undefined && { destinationCountry: destinationCountry || null }),
           // Corporate Medical Solutions, employee-submitted (validated in corporate-medical.validation.js); the keys are left out for every other service.
           ...(companyName !== undefined && { companyName: companyName || null }),
           ...(employeeCount !== undefined && { employeeCount: employeeCount ?? null }),
