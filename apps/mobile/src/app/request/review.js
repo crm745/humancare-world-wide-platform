@@ -7,6 +7,7 @@ import { isMortal, requestService } from '../../data/mock';
 import { errorText } from '../../lib/errorText';
 import { navReplace } from '../../lib/nav';
 import { apiGet, apiPost, apiUpload } from '../../lib/api';
+import { markRequestsChanged } from '../../lib/requestsChanged';
 import { submissionTracker } from '../../lib/pendingSubmissionStore';
 import { afterFailure, afterSaved, postWithKey } from '../../lib/requestSubmission';
 import { blockedError, checkBeforeSend, isBlocked } from '../../lib/submissionGate';
@@ -15,8 +16,10 @@ import { fieldsFor } from '../../lib/additionalUploads';
 import { secureUuid } from '../../lib/secureRandom';
 import { uploadJournal } from '../../lib/uploadJournalDevice';
 import { asksEquipment, asksPatientMobility, groundCareLevelPayload, isGroundService, needsOxygenRate, parseOxygenLpm, usesCriticalLevels } from '../../lib/requestForm';
+import { patientRelationshipPayload } from '../../lib/patientRelationship';
+import { destinationCountryPayload } from '../../lib/destinationCountry';
 import {
-  buildPrivateCharterPayload, fieldErrorsFromError, firstErrorLocation, isPrivateCharter, mobilityList, needsDocument, singleChoice, toCityChoice, unplacedMessages,
+  buildPrivateCharterPayload, fieldErrorsFromError, firstErrorLocation, isPrivateCharter, mobilityList, singleChoice, toCityChoice, unplacedMessages,
 } from '../../lib/privateCharter';
 import { resolveCharterCities } from '../../lib/citySearch';
 import { goToStep, RequestFrame } from '../../components/request/RequestFrame';
@@ -48,6 +51,7 @@ export default function RequestReview() {
     // A retry sends the ORIGINAL payload under the same key; a form changed since is refused here (nothing sent) and handled below.
     const out = await postWithKey(submissionTracker, apiPost, body, { service: serviceKey });
     await afterSaved(submissionTracker); // the server said it saved the request: this submission is finished
+    markRequestsChanged();
     discardDraft().catch(() => undefined); // and its saved draft (and key) is deleted: the request exists now
     return out;
   };
@@ -58,7 +62,7 @@ export default function RequestReview() {
   const guardedSend = async (body) => {
     const gate = await checkBeforeSend({ tracker: submissionTracker, apiGet, service: serviceKey, body });
     if (gate.action === 'blocked') throw blockedError(gate.reason);
-    if (gate.action === 'found') { discardDraft().catch(() => undefined); return { request: gate.request }; } // the earlier request is the result
+    if (gate.action === 'found') { discardDraft().catch(() => undefined); markRequestsChanged(); return { request: gate.request }; } // the earlier request is the result
     return send(body);
   };
   // Saves the request once (the Phase 4 key) and then sends its documents (Phase 5), one at a time, for EVERY service that takes documents. Each file carries its own upload id, so a retry
@@ -109,17 +113,7 @@ export default function RequestReview() {
         return;
       }
       if (isPrivateCharter(d.service)) {
-        // At least one document is required: nothing is sent (and no request is saved) without one.
-        if (needsDocument(d)) {
-          toast(t('req_err_need_doc'));
-          goToStep(2);
-          return;
-        }
-        // Private Charter is sent exactly as the server's validator expects it (see lib/privateCharter).
-        // The request is saved once; a file that is refused or not confirmed stays listed (the next screen says which and
-        // offers Check status / Retry missing) and the answers and chosen files are kept (see lib/requestUploads).
-        // A place typed while the phone was offline (step 1 only collects it) is matched to the verified city list now, online, before anything is sent. If it names no single city, nothing is sent
-        // and the person is taken back to pick one.
+        // Medical reports are optional: a request is sent with or without one.
         let charterDraft = d;
         if (!d.originCity || !d.destCity) {
           const patch = await resolveCharterCities(apiGet, d, toCityChoice);
@@ -139,11 +133,13 @@ export default function RequestReview() {
         patientName: d.name,
         patientAge: d.age || undefined,
         patientGender: d.gender,
+        ...(isGroundService(d.service) ? patientRelationshipPayload(d) : {}),
         patientLocation: d.location,
         patientContact: d.phone ? `${d.cc} ${d.phone}` : undefined,
         origin: d.location,
         destination: d.dest,
         country: d.country || undefined,
+        ...(isGroundService(d.service) ? destinationCountryPayload(d, 'ground') : {}),
         preferredDate: d.date || undefined,
         ...(isGroundService(d.service) ? { travelType: d.travelType || undefined } : {}),
         // Commercial Air and Ground send their care levels as keys; every other service sends the labels, as always.

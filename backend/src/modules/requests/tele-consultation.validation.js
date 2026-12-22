@@ -19,6 +19,7 @@
 //
 // Not covered here, on purpose: documents (refused in the controller), Bitrix (untouched; it reads the stored request as it always did).
 const { parsePhoneNumberFromString } = require('libphonenumber-js');
+const { validatePatientRelationship } = require('./patient-relationship');
 
 const TELE_SERVICE_KEY = 'tele';
 const TELE_SERVICE_TYPE = 'Tele Consultation & House Call';
@@ -44,7 +45,7 @@ const BOUNDARY_MIN = 100;
 const STRUCTURED_FIELDS = ['consultationScope', 'consultationType', 'currentAddress', 'presentMedicalIssue', 'allergyDetails'];
 const ALLOWED_FIELDS = new Set([
   'serviceType', 'serviceKey', ...STRUCTURED_FIELDS,
-  'patientName', 'patientAge', 'patientGender', 'country', 'patientContact', 'preferredDate', 'utcOffsetMinutes',
+  'patientName', 'patientAge', 'patientGender', 'patientRelationship', 'country', 'patientContact', 'preferredDate', 'utcOffsetMinutes',
 ]);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -196,6 +197,10 @@ function validateTeleRequest(body, { now = new Date() } = {}) {
   const gender = typeof body.patientGender === 'string' ? GENDERS[body.patientGender.trim().toLowerCase()] : undefined;
   if (!gender) return { error: 'patientGender must be Male, Female or Other' };
 
+  // Relationship to Patient (optional: an older app build does not send it).
+  const relationship = validatePatientRelationship(body);
+  if (relationship.error) return { error: relationship.error };
+
   if (typeof body.country !== 'string' || !body.country.trim() || length(body.country.trim()) > COUNTRY_MAX || CONTROL.test(body.country) || hasLineBreak(body.country)) {
     return { error: 'country is required' };
   }
@@ -241,6 +246,7 @@ function validateTeleRequest(body, { now = new Date() } = {}) {
       patientName: name,
       patientAge: age,
       patientGender: gender,
+      patientRelationship: relationship.value, // null when none was sent
       patientContact: phone.formatInternational(),
       country,
       origin: derived.line,

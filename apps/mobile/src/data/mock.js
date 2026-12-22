@@ -18,7 +18,7 @@ export const SERVICE_TILES = [
   { key: 'corporate', img: 'IMG_CORPORATE', title: 'svc_corporate', sub: 'svc_corporate_sub' },
   // Marine Medical Safety and Medical Value Travel: the standard patient request form, like Hospitalization.
   { key: 'marine', img: 'IMG_MARINES', title: 'svc_marine', sub: 'svc_marine_sub' },
-  { key: 'medvalue', img: 'IMG_HOSPITAL', title: 'svc_medvalue', sub: 'svc_medvalue_sub' },
+  { key: 'medvalue', img: 'IMG_MEDICAL_VALUE', title: 'svc_medvalue', sub: 'svc_medvalue_sub' },
 ];
 
 // Home and All Services show the same eight top-level services, in the order management approved. Nothing is defined
@@ -187,6 +187,10 @@ export const COUNTRY_NAMES = [...new Set(COUNTRY_CODES.map((code) => COUNTRY_NAM
 // 24/7 emergency line used by the Home SOS button and Help & Support "Call Alarm Desk".
 export const EMERGENCY_TEL = '+919699999065';
 export const EMERGENCY_DISPLAY = '+91 96999 99065';
+export const SOS_HELPLINES = [
+  { iso: 'IN', label: 'country_india', display: EMERGENCY_DISPLAY, tel: EMERGENCY_TEL, whatsapp: '919699999065' },
+  { iso: 'AE', label: 'country_uae_global', display: '+971 585 787878', tel: '+971585787878', whatsapp: '971585787878' },
+];
 export const OPS_EMAIL = 'ops@humancareworldwide.com';
 
 
@@ -206,3 +210,4 @@ export const MAX_REPORT_BYTES = 10 * 1024 * 1024;
 
 // Create Account form: gender, as the API stores it. Labels are i18n `gender_<value>`.
 export const GENDER_OPTIONS = ['male', 'female', 'other', 'prefer_not_to_say'];
+export const REGISTER_GENDER_OPTIONS = GENDER_OPTIONS.filter((option) => option !== 'prefer_not_to_say');

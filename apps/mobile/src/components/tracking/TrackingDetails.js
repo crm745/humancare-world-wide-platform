@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { ArrowRight, Check } from 'lucide-react-native';
 import { useApp } from '../../state/AppContext';
-import TrackingBanner from './TrackingBanner';
+import TrackingTicketBanner from './TrackingTicketBanner';
 import { C, Card, FONT, Section, WRAP } from '../request/DetailsParts';
 import { COLORS } from '../../theme/colors';
 import { PressBox } from '../PressBox';
@@ -69,7 +69,7 @@ export default function TrackingDetails({ d, onOpenRequest, highlightKeys = [] }
   const { t, isRTL } = useApp();
   return (
     <View style={{ paddingTop: 16, paddingHorizontal: 16, paddingBottom: 0, gap: 14 }}>
-      <TrackingBanner d={d} />
+      <TrackingTicketBanner d={d} />
       {d.message ? <Message text={d.message} t={t} /> : null}
       <Section title={t('td_progress')}>
         <Card padding={0} style={{ paddingTop: 18, paddingHorizontal: 16, paddingBottom: 4 }}>

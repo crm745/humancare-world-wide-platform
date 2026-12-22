@@ -3,10 +3,12 @@
 // document shows to safe display fields: nothing here can reach a storage name, checksum or file URL.
 import { documentHistory, reviewState } from './requestDocuments';
 import { formatDisplayDate } from './requestShape';
+import { formatFileSizeText } from './fileSizeText';
+import { documentGuidanceText, documentNameText, documentStatusText, rejectedVersionText } from './documentText';
 
+// "2 KB", "1.4 MB" in the language the app shows (lib/fileSizeText.js); the numbers are unchanged.
 export function formatSize(bytes) {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '';
-  return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return formatFileSizeText(bytes);
 }
 
 const STATUS_CLASS = {
@@ -23,22 +25,26 @@ const STATUS_CLASS = {
 //   current file that could not be accepted or checked),
 //   notes ("Replaces x.pdf", "Replaced by y.pdf"), superseded (an earlier version, shown dimmed)
 // A rejected version that has been replaced no longer asks for a replacement, so it just reads "Rejected".
-export function historyRows(requestDocuments) {
+// With `t` the app's own words (status, guidance, the notes, a stand-in name) are in the person's language (lib/documentText.js); without it they are English, as before.
+// A file name and the Admin's rejection reason are shown as they were written.
+export function historyRows(requestDocuments, t) {
   const items = documentHistory(requestDocuments);
   const byId = new Map(items.map((item) => [item.id, item]));
   return items.map((item) => {
     const notes = [];
-    if (item.replacesId !== null) notes.push(`Replaces ${byId.get(item.replacesId).name}`);
-    if (item.replacedById !== null) notes.push(`Replaced by ${byId.get(item.replacedById).name}`);
+    const nameOf = (id) => (t ? documentNameText(byId.get(id).name, t) : byId.get(id).name);
+    if (item.replacesId !== null) notes.push(t ? t('dh_replaces', { name: nameOf(item.replacesId) }) : `Replaces ${nameOf(item.replacesId)}`);
+    if (item.replacedById !== null) notes.push(t ? t('dh_replaced_by', { name: nameOf(item.replacedById) }) : `Replaced by ${nameOf(item.replacedById)}`);
+    const oldRejected = !item.isCurrent && item.status === 'rejected';
     return {
       id: item.id,
-      name: item.name,
+      name: t ? documentNameText(item.name, t) : item.name,
       meta: [formatSize(item.sizeBytes), item.uploadedAt ? formatDisplayDate(item.uploadedAt) : ''].filter(Boolean).join(' · '),
       status: item.status,
-      statusLabel: !item.isCurrent && item.status === 'rejected' ? 'Rejected' : item.statusLabel,
+      statusLabel: oldRejected ? (t ? rejectedVersionText(t) : 'Rejected') : (t ? documentStatusText(item.status, t, item.statusLabel) : item.statusLabel),
       statusClass: STATUS_CLASS[item.status] || 'text-faint',
       reason: item.rejectionReason,
-      guidance: item.guidance,
+      guidance: t ? documentGuidanceText(item.status, t, item.guidance) : item.guidance,
       notes,
       superseded: !item.isCurrent,
     };

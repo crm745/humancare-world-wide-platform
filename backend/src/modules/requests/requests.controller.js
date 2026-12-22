@@ -47,7 +47,7 @@ const { isCorporateStructuredRequest, validateCorporateRequest, isNewCorporateFo
 const { validateGenericRequest, unknownFieldsLogLine } = require('./generic-request.validation');
 const { legacyBypassProblem } = require('./legacy-body-guard');
 const { validateTransportRequest } = require('./transport-request.validation');
-const { closedRequestProblem, fileCountProblem, fileContentProblem, safeDocumentName } = require('./upload-policy');
+const { closedRequestProblem, fileCountProblem, fileContentProblem, safeDocumentName, patientUploadPolicy } = require('./upload-policy');
 
 const REQUIRED_FIELDS = ['serviceType', 'patientName', 'origin', 'destination'];
 const { REQUIRED_SERVICE_BY_KEY } = require('../bitrix/bitrix-lead');
@@ -362,7 +362,8 @@ const MORTAL_DOCUMENT_TYPE = 'Supporting Document';
 // unreadable or not what its type and name claim (upload-policy.js: one policy for every service). Two uploads arriving at the same instant could pass the count together; the count is
 // taken again, under a per-Case lock, right before the row is written (see accept below).
 async function legacyUploadProblem(request, file) {
-  return fileCountProblem(await prisma.document.count({ where: { caseId: request.case.id } }), request.serviceKey) || fileContentProblem(file);
+  return fileCountProblem(await prisma.document.count({ where: { caseId: request.case.id } }), request.serviceKey)
+    || fileContentProblem(file, { policy: patientUploadPolicy(request) });
 }
 
 //
@@ -410,7 +411,7 @@ async function uploadRequestDocument(req, res, next) {
       // still open and the file is what it claims to be. (The review workflow's own cap of 30 and its checks run inside addPatientDocument.)
       const replay = clientUploadId ? (request.requestDocuments || []).find((d) => d.clientUploadId === clientUploadId) : null; // from the request already loaded above (it carries each document's clientUploadId)
       if (!replay) {
-        const problem = closedRequestProblem(request) || (await fileContentProblem(req.file));
+        const problem = closedRequestProblem(request) || (await fileContentProblem(req.file, { policy: patientUploadPolicy(request) }));
         if (problem) {
           await discardFile();
           return res.status(problem.status).json(problem.body);
@@ -418,7 +419,7 @@ async function uploadRequestDocument(req, res, next) {
       }
       const stored = await addPatientDocument({
         userId: req.user.id, requestId: request.id, file: req.file, replacesDocumentId: req.body && req.body.replacesDocumentId, clientUploadId,
-        documentRequestId: req.body && req.body.documentRequestId,
+        documentRequestId: req.body && req.body.documentRequestId, policy: patientUploadPolicy(request),
       });
       fileOwned = !stored.replayed; // a replay deleted its own copy; a new document owns the file
       // A repeat of an upload the server already has: the original is the answer. No second scan, replacement or count (and its new file was deleted).
@@ -475,14 +476,14 @@ async function uploadRequestDocument(req, res, next) {
       }
       // The storage service's checks first (storage/ingest.js validateUpload: real type, declared type, extension, document structure; a .doc is refused), so a file that could never be stored is
       // refused before it is scanned. (A refusal is answered by the error handler; the temporary file is deleted on the way out.)
-      await validateUpload(req.file, { policy: 'patient' });
+      await validateUpload(req.file, { policy: patientUploadPolicy(request) });
       // SCAN OR DEFER (documents/legacy-scan.js): clean -> stored with clean record and triggers Bitrix/HHC hooks;
       // infected -> 422 and quarantined; ClamAV down/timeout -> stored in private storage with scanStatus 'error' (retryable)
       // and HTTP 201 without triggering Bitrix/HHC hooks.
       const scanResult = await scanOrDefer(req.file, { expectedSha256: sha256 });
       // Then checked (type, structure, size) and moved into the storage service under a generated key (storage/ingest.js). The temporary file is
       // always removed by ingestUpload.
-      const stored = await ingestUpload({ file: req.file, area: AREAS.CASE_DOCUMENTS, scan: 'deferred', policy: 'patient' });
+      const stored = await ingestUpload({ file: req.file, area: AREAS.CASE_DOCUMENTS, scan: 'deferred', policy: patientUploadPolicy(request) });
       fileOwned = true; // the temporary file is gone; the stored object is cleaned up explicitly below if no row ends up referring to it
       if (stored.sha256 !== scanResult.scan.sha256) {
         await discardStored(stored.key); // the stored bytes are not the ones that were scanned: they cannot be vouched for

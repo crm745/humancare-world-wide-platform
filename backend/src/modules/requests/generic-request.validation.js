@@ -17,6 +17,10 @@
 // It never changes a stored value: text goes through exactly as received (createRequest turns an empty text into NULL, as it always did); the age keeps its existing
 // string-to-number conversion; the date string goes through as received.
 
+const { isGroundKey } = require('../../common/constants/request.constants');
+const { validatePatientRelationship } = require('./patient-relationship');
+const { validateDestinationCountryName } = require('./destination-country');
+
 // The keys the generic path keeps. Everything the mobile app's generic body sends (apps/mobile/src/app/request/review.js) is here.
 const KEPT_FIELDS = [
   'serviceType', 'serviceKey', 'patientName', 'patientAge', 'patientGender', 'patientLocation', 'patientContact', 'origin', 'destination', 'country', 'preferredDate',
@@ -157,8 +161,19 @@ function validateGenericRequest(body) {
     data.travelType = body.travelType;
   }
 
+  // Relationship to Patient & Destination Country (optional): Ground Ambulance ONLY. For every other service on this path the keys stay unknown, ignored and logged by name.
+  const groundRelationship = isGroundKey(data.serviceKey);
+  if (groundRelationship) {
+    const relationship = validatePatientRelationship(body);
+    if (relationship.error) return { error: relationship.error };
+    data.patientRelationship = relationship.value; // null when none was sent
+    const destinationCountry = validateDestinationCountryName(body);
+    if (destinationCountry.error) return { error: destinationCountry.error };
+    data.destinationCountry = destinationCountry.value;
+  }
+
   // 3. stage 1 of unknown keys: names only
-  const unknownFields = Object.keys(body).filter((key) => !KEPT.has(key) && !RETIRED.has(key) && !REFUSED_FIELDS.includes(key)).map(safeName);
+  const unknownFields = Object.keys(body).filter((key) => !KEPT.has(key) && !RETIRED.has(key) && !REFUSED_FIELDS.includes(key) && !(groundRelationship && (key === 'patientRelationship' || key === 'destinationCountry'))).map(safeName);
   return { data, unknownFields };
 }
 

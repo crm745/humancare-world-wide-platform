@@ -6,6 +6,7 @@ import { ArrowRight } from 'lucide-react-native';
 import { useApp } from '../../state/AppContext';
 import { Text } from '../ui';
 import { COLORS, primaryAlpha } from '../../theme/colors';
+import { TYPE } from '../../theme/typography';
 
 // There is no banners/promotions API, so these three fixed slides are used. "Request
 // now" opens the All Services screen, the same as "View all services".
@@ -130,7 +131,7 @@ export function BannerCarousel({ width, tablet, onRequest }) {
                 style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
               />
               <View style={{ width: '66%', flex: 1, paddingHorizontal: 14, paddingVertical: 12, justifyContent: 'center', alignItems: 'flex-start', gap: 5 }}>
-                <Text className="font-inter-black" style={{ fontSize: 16, lineHeight: 20, letterSpacing: -0.16, color: '#FFFFFF' }}>{t(item.title)}</Text>
+                <Text style={{ ...TYPE.bannerTitle, letterSpacing: -0.16, color: '#FFFFFF' }}>{t(item.title)}</Text>
                 <Text style={{ fontSize: 12, lineHeight: 16, color: '#E3EAF5' }}>{t(item.body)}</Text>
                 <Pressable
                   accessibilityRole="button"

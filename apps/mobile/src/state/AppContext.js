@@ -68,6 +68,8 @@ export const INITIAL_DRAFT = {
   homeCareLevel: '', // 'full_icu' | 'semi_icu' | ''
   homeOxygen: '', // 'yes' | 'no' | '' (not answered)
   relation: '', // the requester's relation to the deceased
+  patientRelationship: '', // Relationship to Patient (Ground, Tele, Home, MVT, Marine only)
+  destCountry: '', // Destination Country (Ground, MVT, Marine only)
   deathPlace: '',
   deathDate: '', // YYYY-MM-DD
   desc: '', // "Condition & diagnosis" ("Details" for Mortal Remains); saved as the request's description
@@ -76,7 +78,7 @@ export const INITIAL_DRAFT = {
   files: [], // medical reports: [{ uri, name, mimeType, size }], from the file picker or the camera
   // Medical page (patient transport only: see needsCareLevel). Urgency is asked for every service.
   mobility: [], // chosen keys of 'bedridden' | 'wheelchair' | 'walking': one or more for Private Charter, at most one for the other transport services
-  equipOxygen: false,
+  equipOxygen: null,
   equipCardiac: false,
   equipVentilator: false,
   teleScope: '', // Teleconsultation only: 'domestic' | 'international' (never preselected)
@@ -175,6 +177,9 @@ export function AppProvider({ children }) {
     setToastMsg(msg);
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToastMsg(null), toastDuration(msg)); // long enough to read: 2.2 s for a short message, up to 7 s for a long one
+  }, []);
+  const clearToast = useCallback((msg) => {
+    setToastMsg((shown) => (shown === msg ? null : shown));
   }, []);
 
   const updateDraft = useCallback((patch) => {
@@ -336,9 +341,10 @@ export function AppProvider({ children }) {
       serverErrors,
       setServerErrors,
       toast,
+      clearToast,
       toastMsg,
     }),
-    [lang, setLang, t, session, authStatus, savedSession, retryAuth, refreshProfile, profile, draft, updateDraft, serverErrors, toast, toastMsg, savedDraft, refreshSavedDraft, resumeDraft, discardDraft, clearDraftEverywhere]
+    [lang, setLang, t, session, authStatus, savedSession, retryAuth, refreshProfile, profile, draft, updateDraft, serverErrors, toast, clearToast, toastMsg, savedDraft, refreshSavedDraft, resumeDraft, discardDraft, clearDraftEverywhere]
   );
 
   // Nothing is drawn until the language is known (a moment at most); sign-in restoration above keeps running.

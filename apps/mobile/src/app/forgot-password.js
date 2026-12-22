@@ -5,7 +5,7 @@ import { Mail, Phone } from 'lucide-react-native';
 import { useApp } from '../state/AppContext';
 import { COUNTRY_CODES, COUNTRY_CODE_LABELS } from '../data/mock';
 import { errorText } from '../lib/errorText';
-import { goBack } from '../lib/nav';
+import { goBack, safeResetOrigin } from '../lib/nav';
 import { apiPost } from '../lib/api';
 import { codeStepFrom, setAuthStep } from '../lib/authFlow';
 import { isValidEmail, isValidMobileNumber } from '../lib/validators';
@@ -13,13 +13,15 @@ import { BackButton, Body, Screen } from '../components/layout';
 import { Button, Field, FieldLabel, Heading, Input, Spacer, Text } from '../components/ui';
 import { Select } from '../components/widgets';
 import { NeedsInternet } from '../components/network/NeedsInternet';
+import { TYPE } from '../theme/typography';
 
 // Shared screen, two backends: corporates reset by email through the corporate flow
 // (reset-password.js); patients can use their mobile or email, verify the code on
 // forgot-password-otp.js and then pick a new password on set-password.js.
 export default function ForgotPassword() {
   const { t, toast } = useApp();
-  const { origin = '/login' } = useLocalSearchParams();
+  const { origin: requestedOrigin } = useLocalSearchParams();
+  const origin = safeResetOrigin(requestedOrigin); // from the address, so never used as it arrives
   const isCorporate = origin === '/corporate-login';
   const [mode, setMode] = useState(isCorporate ? 'email' : 'phone');
   const [id, setId] = useState('');
@@ -58,7 +60,7 @@ export default function ForgotPassword() {
       <Body contentClassName="p-[26px]">
         <BackButton className="mb-10" />
         <Heading className="text-center text-[27.5px]">{t('forgot_pwd_title')}</Heading>
-        <Text className="mb-9 mt-3.5 text-center text-[16.5px] leading-[25px] text-muted">{t('forgot_pwd_sub')}</Text>
+        <Text className="mb-9 mt-3.5 text-center text-muted" style={TYPE.lead}>{t('forgot_pwd_sub')}</Text>
         {mode === 'phone' ? (
           <View>
             <FieldLabel large required>{t('field_mobile_number')}</FieldLabel>
@@ -66,7 +68,7 @@ export default function ForgotPassword() {
               <Select large value={cc} options={COUNTRY_CODES} labels={COUNTRY_CODE_LABELS} onChange={setCc} title={t('field_mobile_number')} className="w-28" />
               <Input large className="flex-1" placeholder={t('field_mobile_number')} value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
             </View>
-            {phone && !valid ? <Text className="mt-1 text-[12px] text-danger">{t('err_number_for_country')}</Text> : null}
+            {phone && !valid ? <Text className="mt-1 text-danger" style={TYPE.caption}>{t('err_number_for_country')}</Text> : null}
           </View>
         ) : (
           <Field
@@ -86,7 +88,7 @@ export default function ForgotPassword() {
         <Spacer />
         <Button large title={t('forgot_pwd_btn')} dimmed={!valid || busy} needsNetwork onPress={submit} />
         <NeedsInternet />
-        <Text className="mt-7 text-center text-[15px] text-muted">
+        <Text className="mt-7 text-center text-muted" style={TYPE.body}>
           {t('forgot_pwd_remember_q')}{' '}
           <Text className="font-inter-bold text-primary" onPress={goBack}>{t('cta_back_to_login')}</Text>
         </Text>

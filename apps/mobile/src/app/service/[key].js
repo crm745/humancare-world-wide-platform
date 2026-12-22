@@ -16,6 +16,9 @@ import { Button, Card, Heading, SectionLabel, Text } from '../../components/ui';
 import { useRetryOnRestore } from '../../lib/useRetryOnRestore';
 import { useNetworkRefresh } from '../../lib/useNetworkRefresh';
 import { AppRefreshControl } from '../../components/AppRefreshControl';
+import { KeyHighlights } from '../../components/service/KeyHighlights';
+import { buildHighlightRows } from '../../lib/highlightRows';
+import { TYPE } from '../../theme/typography';
 
 export default function ServiceDetail() {
   const insets = useSafeAreaInsets();
@@ -90,22 +93,16 @@ export default function ServiceDetail() {
           <Image source={IMAGES[local.img]} style={{ position: 'absolute', width: '100%', height: '100%' }} resizeMode="cover" />
         </View>
         <Heading className="text-[20.5px]">{title}</Heading>
-        <Text className="mt-2.5 text-[14px] leading-[22px] text-muted">{desc}</Text>
-        <View className="mt-[18px] flex-row gap-2">
-          {content.stats.map((st) => (
-            <Card key={st.label} className="flex-1 items-center justify-center px-1.5 py-3">
-              <Text className="font-inter-black text-[15px] text-primary">{st.value}</Text>
-              <Text className="mt-0.5 text-center text-[10px] text-faint">{st.label}</Text>
-            </Card>
-          ))}
-        </View>
-        <Card className="mt-[18px]">
+        <Text className="mt-2.5 text-muted" style={[TYPE.body, { textAlign: 'justify' }]}>{desc}</Text>
+        {/* The key highlights: one row per highlight (title, subtitle, icon from the English text), the same list for every service. */}
+        <KeyHighlights rows={buildHighlightRows(content.stats, local.stats)} />
+        <Card className="mt-4">
           <SectionLabel className="mb-3">{t('we_provide_label')}</SectionLabel>
           <View className="gap-[9px]">
             {features.map((f) => (
               <View key={f} className="flex-row items-start gap-2">
                 <View className="mt-px"><Check size={15} color="#2FA84F" strokeWidth={2.4} /></View>
-                <Text className="flex-1 text-[13.5px]">{f}</Text>
+                <Text className="flex-1" style={TYPE.bodySmall}>{f}</Text>
               </View>
             ))}
           </View>

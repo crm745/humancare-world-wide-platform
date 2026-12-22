@@ -5,6 +5,7 @@
 //   errorText(err, t)             the translated text for an app-written error, else err.message
 //   errorText(err, t, fallbackKey) ... and, when the error has no message at all, t(fallbackKey)
 import { localizedServerError } from './serverErrors';
+import { authErrorText } from './authErrors';
 import { NETWORK_READ_MESSAGE, NETWORK_WRITE_MESSAGE, TIMEOUT_READ_MESSAGE, TIMEOUT_WRITE_MESSAGE } from './apiErrors';
 
 // The messages the app itself writes (exact text), and the dictionary key of each.
@@ -36,6 +37,9 @@ export function errorKey(err) {
 export function errorText(err, t, fallbackKey) {
   const key = errorKey(err);
   if (key) return t(key);
+  // A sign-in, sign-up, code or account message the auth API or Firebase sends as fixed English text (lib/authErrors.js): the dictionary text of the current language.
+  const fromAuth = authErrorText(err, t);
+  if (fromAuth) return fromAuth;
   // A refusal the server sent with a stable code (a refused field, a refused document): the dictionary text of the current language. An unknown code, or a missing translation, falls
   // through to the server's own English message below.
   const fromCode = localizedServerError(err, t);

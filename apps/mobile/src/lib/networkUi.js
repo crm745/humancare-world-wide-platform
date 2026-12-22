@@ -83,7 +83,7 @@ export function loadFailureView({ error, net, screenTitleKey } = {}) {
 // A toast that only repeats what the network banner already says ("No internet connection…", "Could not reach the server…"): while that message is on screen the toast is not drawn, so
 // the person never sees two messages about the same thing at the bottom (components/widgets.js Toast).
 const NETWORK_TOAST = /internet connection|reach the server|reach humancare|check your connection|connection was lost|took too long to answer|slow internet/i;
-// The same rule in EVERY language: the English wording is matched by the pattern above, and the translations of exactly those dictionary texts (EN, HI, MR, GU, TE, AR) are matched as they are, so a toast
+// The same rule in EVERY language: the English wording is matched by the pattern above, and the translations of exactly those dictionary texts (EN, HI, AR, DE, JA, ZH-CN) are matched as they are, so a toast
 // that repeats the banner is left out for a person reading Hindi or Arabic just as it is for one reading English (it used to be English only).
 const NETWORK_TOAST_TEXTS = (() => {
   const texts = new Set();

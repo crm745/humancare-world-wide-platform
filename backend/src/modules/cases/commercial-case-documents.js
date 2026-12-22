@@ -33,6 +33,8 @@ const REQUEST_SAFE_FIELDS = [
   'specialty',
   'otherSpecialty',
   'relationship',
+  'patientRelationship',
+  'destinationCountry',
   'consultationType',
   'companyName',
   'employeeCount',

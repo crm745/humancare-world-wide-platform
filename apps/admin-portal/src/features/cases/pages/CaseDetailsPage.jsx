@@ -12,7 +12,7 @@ import { DetailSection, Field, FieldList } from '../../requests/components/Detai
 import { documentActions } from '../../requests/documentActions.mjs';
 import { RevokeShareDialog } from '../../requests/components/ShareDialogs';
 import { formatCalendarDay, formatDateTime } from '../../requests/format';
-import { capitalise, careLevelLabel, criticalLevelLabel, equipmentList, mobilityLabel, oxygenLabel, travelTypeLabel } from '../../requests/requestDetails.mjs';
+import { capitalise, careLevelLabel, criticalLevelLabel, equipmentList, mobilityLabel, oxygenLabel, travelTypeLabel, tripCountries } from '../../requests/requestDetails.mjs';
 import { useDocumentActions } from '../../requests/useDocumentActions';
 import { saveBlob } from '../../requests/saveBlob';
 import { useRequestDetails } from '../../requests/useRequestDetails';
@@ -208,8 +208,10 @@ export default function CaseDetailsPage() {
               <Field label="Service type" value={c.serviceType} />
               <Field label="Urgency" value={caseUrgencyLabel(c.urgency)} optional />
               <Field label={places.origin} value={c.origin} />
+              <Field label="Origin country" value={tripCountries(sourceRequest).origin} optional />
               <Field label={places.destination} value={c.destination || null} optional />
-              <Field label="Country" value={c.country} optional />
+              <Field label="Destination country" value={tripCountries(sourceRequest).destination ?? mergedRequest.destinationCountry} optional />
+              {serviceKey !== 'privatecharter' && <Field label="Country" value={c.country} optional />}
               <Field label="Consultation type" value={consultationTypeLabel(mergedRequest.consultationType)} optional />
               <Field label="Scope" value={transferScopeLabel(mergedRequest.transferScope)} optional />
               <Field label="Transport mode" value={transportModeLabel(mergedRequest.transportMode)} optional />
@@ -396,6 +398,7 @@ export default function CaseDetailsPage() {
               <Field label="Patient contact" value={c.patientContact} wide optional />
               <Field label="Current location" value={mergedRequest.patientLocation} wide optional />
               <Field label="Relationship" value={mergedRequest.relationship} optional />
+              <Field label="Relationship to patient" value={mergedRequest.patientRelationship} optional />
               <Field label="Relationship to deceased" value={mergedRequest.deceasedRelation} optional />
             </FieldList>
           </DetailSection>

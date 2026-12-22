@@ -13,7 +13,7 @@ export function HomeHeader({ hasUnread, onBell }) {
     <View style={{ direction: 'ltr', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingTop: 14, paddingBottom: 12, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E4E9F2' }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={hasUnread ? `${t('home_notifications')}, unread` : t('home_notifications')}
+        accessibilityLabel={hasUnread ? `${t('home_notifications')}, ${t('notif_unread')}` : t('home_notifications')}
         onPress={onBell}
         style={{ width: 44, height: 44, borderRadius: 12, backgroundColor: '#EEF3FB', alignItems: 'center', justifyContent: 'center' }}
       >

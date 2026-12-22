@@ -9,6 +9,9 @@ import {
 } from '../../lib/citySearch';
 import { isManualCityName, toCityChoice } from '../../lib/privateCharter';
 import { suggestionsFor } from '../../lib/locationRules';
+import { cityErrorText, cityNoMatchText } from '../../lib/cityMessages';
+import { countryDisplay } from '../../lib/countryNames';
+import { placeDisplay } from '../../lib/cityNames';
 import { FieldLabel, Input, Text } from '../ui';
 import { Spinner } from '../Spinner';
 import { useListMaxHeight, useReveal } from '../keyboard';
@@ -26,10 +29,15 @@ import { COLORS } from '../../theme/colors';
 //   - `structured` (Private Charter): `city` holds the chosen city; typing again clears it (the form clears it in onChangeText) until another is
 //     chosen. A city is chosen by tapping a GeoNames suggestion, or, when GeoNames has no match, by tapping the explicit "Use “<text>”" option
 //     (`onManual`): the typed name is then kept as a manual city (no GeoNames id). Without `structured` (every other service) the text is the answer.
+//   - `localized` (every form with a city field: app/request/step1.js with Private Charter, Mortal Remains, Medical Value Travel, Marine Medical Safety):
+//     the searching, empty and error messages are in the app's language. Only the words change: search, filtering and choosing are the same either way.
+//   - `searchCountry` (Private Charter's Origin / Destination City): an ISO code. The server then searches only that country (GET /geo/cities?country=XX), so the best matches OF that
+//     country are listed. Without it the search is worldwide, as for every other service. When it changes, the list on screen is dropped.
+//   - `needsCountryHint`: text shown instead of the placeholder while the field's country has not been chosen yet; the field cannot be typed into until then.
 // The "problem" kept while offline: it makes the field try again when the connection returns, and is never shown.
 const QUIET_OFFLINE = Object.freeze({ kind: 'network', retry: true, message: '' });
 
-export default function CityField({ label, required, value = '', city = null, onChangeText, onSelect, error, testID, structured = false, countryIso = '', countryName = '', restrictToCountry = false, onManual }) {
+export default function CityField({ label, required, value = '', city = null, onChangeText, onSelect, error, testID, structured = false, countryIso = '', countryName = '', restrictToCountry = false, onManual, localized = false, placeholderKey = 'ph_city_country', searchCountry = '', needsCountryHint = '' }) {
   const { t } = useApp();
   const { isOffline } = useNetwork();
   // Offline (or when the search cannot reach the server) the person just types: no search is made and nothing is shown about it. The field is a normal text field; the form says what it needs
@@ -63,7 +71,7 @@ export default function CityField({ label, required, value = '', city = null, on
     if (offline.current) { shown.current = ''; setCities([]); setProblem(QUIET_OFFLINE); setState('error'); return; } // offline: no search, no message
     setState('loading');
     setProblem(null);
-    searchCitiesCached(apiGet, query)
+    searchCitiesCached(apiGet, query, searchCountry ? { country: searchCountry } : undefined)
       .then((result) => {
         if (mine !== latest.current) return; // a newer search has started: this answer is stale
         shown.current = key;
@@ -122,6 +130,19 @@ export default function CityField({ label, required, value = '', city = null, on
 
   useEffect(() => () => { clearTimeout(timer.current); clearTimeout(blurTimer.current); }, []);
 
+  // A different country is a different list: whatever was searched or shown for the old one is dropped (an answer still on its way is ignored).
+  const firstCountry = useRef(true);
+  useEffect(() => {
+    if (firstCountry.current) { firstCountry.current = false; return; }
+    clearTimeout(timer.current);
+    latest.current += 1;
+    shown.current = '';
+    setCities([]);
+    setProblem(null);
+    setState('idle');
+    setOpen(false);
+  }, [searchCountry]);
+
   // What is listed: the verified results, of the selected country when this field is held to it.
   const listed = suggestionsFor(cities, { countryIso, restrict: restrictToCountry, max: 10 });
   const inCountry = restrictToCountry && countryIso ? ` in ${countryName || 'the selected country'}` : '';
@@ -150,7 +171,7 @@ export default function CityField({ label, required, value = '', city = null, on
       <FieldLabel required={required}>{label}</FieldLabel>
       <Input
         value={value} onChangeText={onType} onFocus={onFocus} onBlur={onBlur}
-        placeholder={t('ph_city_country')} autoCorrect={false} autoCapitalize="words" maxLength={80}
+        placeholder={needsCountryHint || t(placeholderKey)} editable={!needsCountryHint} autoCorrect={false} autoCapitalize="words" maxLength={80}
         accessibilityLabel={label} autoComplete="off"
       />
       {error ? <Text className="mt-1 text-[12px] text-danger">{error}</Text> : null}
@@ -176,17 +197,19 @@ export default function CityField({ label, required, value = '', city = null, on
           {state === 'loading' ? (
             <View className="flex-row items-center gap-2.5 px-3.5 py-3" accessibilityRole="progressbar" accessibilityLabel={t('a11y_searching_cities')}>
               <Spinner size={16} color={COLORS.primary} trackColor={COLORS.primarySoft} />
-              <Text className="text-[13px] text-muted">Searching…</Text>
+              <Text className="text-[13px] text-muted">{localized ? t('city_searching') : 'Searching…'}</Text>
             </View>
           ) : null}
           {state === 'done' && listed.length === 0 ? (
             <Text className="px-3.5 py-3 text-[13px] leading-[19px] text-muted">
-              {structured ? `No matching city${inCountry}. Check the spelling, or use what you typed.` : `No matching city${inCountry}. You can keep what you typed.`}
+              {localized
+                ? cityNoMatchText(t, { restricted: !!inCountry, country: countryDisplay(countryIso, countryName), structured })
+                : structured ? `No matching city${inCountry}. Check the spelling, or use what you typed.` : `No matching city${inCountry}. You can keep what you typed.`}
             </Text>
           ) : null}
           {state === 'error' && problem ? (
             <View className="px-3.5 py-3">
-              <Text className="text-[13px] leading-[19px] text-danger">{problem.message}</Text>
+              <Text className="text-[13px] leading-[19px] text-danger">{localized ? cityErrorText(t, problem) : problem.message}</Text>
               {problem.retry ? (
                 <Pressable
                   onPress={() => { shown.current = ''; run(value); }} accessibilityRole="button" accessibilityLabel={t('a11y_retry_city')}
@@ -204,10 +227,11 @@ export default function CityField({ label, required, value = '', city = null, on
                   <Pressable
                     key={result.geonameId}
                     onPressIn={() => { pressing.current = true; }} onPressOut={() => { pressing.current = false; }}
-                    onPress={() => pick(result)} accessibilityRole="button" accessibilityLabel={result.label}
+                    onPress={() => pick(result)} accessibilityRole="button" accessibilityLabel={placeDisplay(result.label, { countryCode: result.countryCode })}
                     className={`min-h-[44px] justify-center px-3.5 py-2.5 active:bg-soft ${i > 0 ? 'border-t border-divider' : ''} ${chosen === result.geonameId ? 'bg-primary-soft' : ''}`}
                   >
-                    <Text className="text-[14.5px] leading-5 text-ink" style={WRAP}>{result.label}</Text>
+                    {/* shown in the person's language ("मुंबई, महाराष्ट्र, भारत"); what is picked, and sent, is the result itself (its GeoNames id) */}
+                    <Text className="text-[14.5px] leading-5 text-ink" style={WRAP}>{placeDisplay(result.label, { countryCode: result.countryCode })}</Text>
                   </Pressable>
                 ))}
               </ScrollView>

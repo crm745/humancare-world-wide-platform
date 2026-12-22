@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react-native';
 import { COLORS, NOTICE } from '../../theme/colors';
 import { Button, Text } from '../ui';
 import { NETWORK_ICONS } from './icons';
+import { TYPE } from '../../theme/typography';
 
 // The ONE layout of "something is not available right now": a screen that could not load (components/LoadFailure.js) and the Can't Connect screen (app/cant-connect.js) both use it.
 //   a 128 px soft circle, an 84 px white circle with a soft shadow inside it, the 38 px icon in the brand blue, and a small warning badge with "!" at its bottom right
@@ -24,7 +25,7 @@ export function StateView({ icon, title, body, retryLabel, onRetry, retrying = f
           </View>
         </View>
       </View>
-      <Text accessibilityRole="header" style={{ marginTop: 28, textAlign: 'center', fontFamily: FONT[800], fontSize: 22, lineHeight: 28, color: '#0D2340' }}>{title}</Text>
+      <Text accessibilityRole="header" style={{ marginTop: 28, textAlign: 'center', ...TYPE.title, color: '#0D2340' }}>{title}</Text>
       {body ? <Text style={{ marginTop: 10, maxWidth: 300, textAlign: 'center', fontFamily: FONT[400], fontSize: 15, lineHeight: 22, color: '#5B6B84' }}>{body}</Text> : null}
       {onRetry ? (
         <View style={{ width: '100%', maxWidth: 300, marginTop: 28 }}>

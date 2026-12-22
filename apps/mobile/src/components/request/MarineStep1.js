@@ -4,18 +4,21 @@ import { router } from 'expo-router';
 import { ChevronDown } from 'lucide-react-native';
 import { genderLabels } from '../../lib/genderLabels';
 import { useApp } from '../../state/AppContext';
-import { displayNameOf, countryDisplay } from '../../lib/countryNames';
+import { countryDisplay } from '../../lib/countryNames';
 import { pickRequestCountry, pickRequestPhoneCountry } from '../../lib/requestForm';
 import { isValidMobileNumber } from '../../lib/validators';
 import {
   AGE_MAX, CITY_MAX, GENDERS, MARINE_SCOPES, cityErrorMessage, cityProblems, freeTextProblem, isValidMarineAge, isValidMarineName, marineStep1Problems, marineText,
   textErrorMessage,
 } from '../../lib/marineMedicalSafety';
-import { CountryPicker } from '../NationalityPhone';
+import { CountryPicker, PhoneCodeButton } from '../NationalityPhone';
 import CityField from './CityField';
 import { Anchor, RequestFrame } from './RequestFrame';
+import { PatientRelationshipField } from './PatientRelationshipField';
+import { DestinationCountryField } from './DestinationCountryField';
 import { Field, FieldLabel, Input, Text } from '../ui';
 import { Select } from '../widgets';
+import { TYPE } from '../../theme/typography';
 
 // Step 1 of 3 for Marine Medical Safety: the Service Scope (Domestic or International), the patient, the Country, the contact number and the Origin and Destination
 // (a city or a port: suggestions from the verified list, or typed by hand when it is not listed). The medical details (date, Medical History, Critical Level, Oxygen,
@@ -38,7 +41,7 @@ export function MarineStep1() {
       step={1} firstError={firstError} onInvalid={() => setAttempted(true)} onNext={() => router.push('/request/step2')}
       nextKey="req_next_medical"
     >
-      <Text className="font-inter-black text-[17px] text-navy">{t('step1_heading')}</Text>
+      <Text accessibilityRole="header" style={{ ...TYPE.sectionTitle, color: '#0D2340' }}>{t('step1_heading')}</Text>
 
       <Anchor id="scope">
         <FieldLabel required>{marineText(t, 'marine_scope')}</FieldLabel>
@@ -65,16 +68,18 @@ export function MarineStep1() {
           />
           <View className="flex-1">
             <FieldLabel required>{t('field_gender')}</FieldLabel>
-            <Select value={draft.gender} options={GENDERS} onChange={(gender) => updateDraft({ gender })} title={t('field_gender')} labels={genderLabels(t)} keepSize placeholder={t('gender_placeholder')} />
+            <Select value={draft.gender} options={GENDERS} onChange={(gender) => updateDraft({ gender })} title={t('field_gender')} labels={genderLabels(t)} keepSize placeholder={t('gender_placeholder')} wrap />
             {attempted && !draft.gender ? <Text className="mt-1 text-[12px] text-danger">{required}</Text> : null}
           </View>
         </View>
       </Anchor>
 
+      <PatientRelationshipField attempted={attempted} />
+
       <Anchor id="country">
-        <FieldLabel required>{t('field_country')}</FieldLabel>
+        <FieldLabel required>{t('field_origin_country')}</FieldLabel>
         <Pressable
-          onPress={() => setPicking('country')} accessibilityRole="button" accessibilityLabel={`${t('field_country')}, ${countryDisplay(draft.countryIso, draft.country) || t('ph_select_country')}`}
+          onPress={() => setPicking('country')} accessibilityRole="button" accessibilityLabel={`${t('field_origin_country')}, ${countryDisplay(draft.countryIso, draft.country) || t('ph_select_country')}`}
           className="min-h-[48px] flex-row items-center justify-between gap-2 rounded-[10px] border-[1.5px] border-field bg-input px-3 py-3 active:opacity-80"
         >
           <Text className={`flex-1 text-[15px] ${draft.country ? '' : 'text-faint'}`} numberOfLines={1}>{countryDisplay(draft.countryIso, draft.country) || t('ph_select_country')}</Text>
@@ -86,13 +91,7 @@ export function MarineStep1() {
       <Anchor id="phone">
         <FieldLabel required>{t('field_contact_number')}</FieldLabel>
         <View className="flex-row gap-2">
-          <Pressable
-            onPress={() => setPicking('phone')} accessibilityRole="button" accessibilityLabel={`${t('phone_country_code_label')}, ${displayNameOf(draft.phoneCountry)} ${draft.cc}`}
-            className="min-h-[48px] min-w-[96px] flex-row items-center justify-center gap-1 rounded-[10px] border-[1.5px] border-field bg-input px-3 active:opacity-80"
-          >
-            <Text className="text-[13px]">{draft.phoneCountry} {draft.cc}</Text>
-            <ChevronDown size={16} color="#97A4B8" />
-          </Pressable>
+          <PhoneCodeButton iso={draft.phoneCountry} dial={draft.cc} label={t('phone_country_code_label')} onPress={() => setPicking('phone')} />
           <Input className="flex-1" placeholder={t('ph_enter_number')} keyboardType="phone-pad" value={draft.phone} onChangeText={(phone) => updateDraft({ phone })} />
         </View>
         {(attempted || draft.phone) && !isValidMobileNumber(draft.phone, draft.cc)
@@ -101,7 +100,7 @@ export function MarineStep1() {
 
       <Anchor id="location">
         <CityField
-          required label={marineText(t, 'marine_origin')} testID="origin-city" structured={false}
+          required label={marineText(t, 'marine_origin')} testID="origin-city" structured={false} localized placeholderKey="ph_city"
           value={draft.location} city={draft.originCity}
           countryIso={draft.countryIso} countryName={draft.country} restrictToCountry
           onChangeText={(location) => updateDraft({ location, originCity: null })}
@@ -110,9 +109,11 @@ export function MarineStep1() {
         />
       </Anchor>
 
+      <DestinationCountryField attempted={attempted} />
+
       <Anchor id="dest">
         <CityField
-          required label={marineText(t, 'marine_destination')} testID="destination-city" structured={false}
+          required label={t('field_destination_location')} testID="destination-city" structured={false} localized placeholderKey="ph_city"
           value={draft.dest} city={draft.destCity}
           // A Domestic destination is held to the selected country (only its cities are suggested); an International one may be anywhere else.
           {...(draft.serviceScope === 'domestic' ? { countryIso: draft.countryIso, countryName: draft.country, restrictToCountry: true } : {})}
@@ -123,11 +124,11 @@ export function MarineStep1() {
       </Anchor>
 
       <CountryPicker
-        visible={picking === 'country'} title={t('field_country')} selected={draft.countryIso}
+        visible={picking === 'country'} title={t('field_origin_country')} selected={draft.countryIso}
         onPick={(code) => { setPicking(null); updateDraft(pickRequestCountry(draft, code)); }} onClose={() => setPicking(null)}
       />
       <CountryPicker
-        visible={picking === 'phone'} title={t('phone_country_code_label')} selected={draft.phoneCountry}
+        visible={picking === 'phone'} title={t('phone_country_code_label')} selected={draft.phoneCountry} showDial
         onPick={(code) => { setPicking(null); updateDraft(pickRequestPhoneCountry(draft, code)); }} onClose={() => setPicking(null)}
       />
     </RequestFrame>

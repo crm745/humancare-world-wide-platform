@@ -4,10 +4,11 @@ import * as ImagePicker from 'expo-image-picker';
 import { Camera, FileText, Upload, X } from 'lucide-react-native';
 import { useApp } from '../../state/AppContext';
 import { MAX_REPORT_FILES } from '../../data/mock';
-import { vetPickedFile } from '../../lib/fileSize';
-import { readFileSize } from '../../lib/fileSizeDevice';
+import { readFileHead, readFileSize } from '../../lib/fileSizeDevice';
+import { CHARTER_REPORT_MIME_TYPES, vetReportFile } from '../../lib/charterReportFiles';
 import { Text } from '../ui';
 import { COLORS } from '../../theme/colors';
+import { formatFileSizeText } from '../../lib/fileSizeText';
 
 // Label row for a field on the medical page: the name on the left, a hint or link on the right.
 export function FieldHeader({ title, hint, required, right }) {
@@ -84,16 +85,26 @@ export function ChoiceChips({ label, options, value, onChange, clearable, multip
   );
 }
 
+// How the switch itself is laid out: always left to right inside, and mirrored as a whole in a right-to-left language (Arabic), so "on" is at the start of the
+// reading direction there (the left). The app turns on right to left with a CSS `direction: 'rtl'` on its root view (app/_layout.js), not with I18nManager.
+// react-native-web places the thumb with logical properties (start / marginStart / insetInlineStart) that IT turns into left / margin-left by its own idea of
+// the direction (still left to right), while the browser lays the thumb out (alignSelf: flex-start) right to left: the two disagree and the thumb lands outside
+// the track. With the switch's own box left to right the two always agree, on the web and on phones; the mirror then gives the right-to-left look. Same size
+// in every language; nothing about the value, the callback or the row's touch area and accessibility changes.
+export const switchBoxStyle = (isRTL) => (isRTL ? { direction: 'ltr', transform: [{ scaleX: -1 }] } : { direction: 'ltr' });
+
 // A labelled on/off switch. The whole row is the control, so it is easy to hit.
 export function SwitchRow({ label, value, onChange, last }) {
+  const { isRTL } = useApp();
   return (
     <Pressable
       onPress={() => onChange(!value)} accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }}
       className={`min-h-[48px] flex-row items-center justify-between gap-3 py-1.5 ${last ? '' : 'border-b border-divider'}`}
     >
       <Text className="flex-1 text-[14.5px] text-navy">{label}</Text>
-      <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
-        <Switch value={value} trackColor={{ false: '#E1E7F0', true: COLORS.primary }} thumbColor="#FFFFFF" ios_backgroundColor="#E1E7F0" />
+      <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={switchBoxStyle(isRTL)}>
+        {/* `activeThumbColor` is for the browser only: react-native-web ignores `thumbColor` while a switch is on and would draw its own teal thumb. */}
+        <Switch value={value} trackColor={{ false: '#E1E7F0', true: COLORS.primary }} thumbColor="#FFFFFF" activeThumbColor="#FFFFFF" ios_backgroundColor="#E1E7F0" />
       </View>
     </Pressable>
   );
@@ -109,19 +120,23 @@ export const ALLOWED_MIME_TYPES = [
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ];
 
+// "42 KB", "1.4 MB" in the language the app shows (lib/fileSizeText.js); the numbers are unchanged.
 export function formatFileSize(bytes) {
   if (!bytes) return '';
-  return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return formatFileSizeText(bytes);
 }
 
 // The medical reports on the form: a tile for each file (with a remove button), an "Add file"
 // tile and a "Camera" link. Each file is checked here, before the request is sent, so a bad
 // one is caught while the person can still fix it.
 //
+// `charterFormats` (Private Charter only): PDF and JPEG are the only formats. The picker is told so, and every file (picked or from the camera) is checked by name, MIME type and its first bytes
+// BEFORE anything else (lib/charterReportFiles.js); a refused file is dropped here and never reaches the form's files, so it can never be queued for upload. The size rules below apply as always.
+//
 // `maxFiles` and `multiple` are for adding to a request that exists already (default: the request
 // form's own limit, any number of files). With `multiple={false}` it holds one file: picking another
 // replaces it (and a pick that is not accepted leaves the current one alone).
-export function ReportTiles({ files, onChange, title, maxFiles = MAX_REPORT_FILES, multiple = true }) {
+export function ReportTiles({ files, onChange, title, maxFiles = MAX_REPORT_FILES, multiple = true, charterFormats = false }) {
   const { t, toast } = useApp();
   const limit = multiple ? maxFiles : 1;
 
@@ -129,9 +144,10 @@ export function ReportTiles({ files, onChange, title, maxFiles = MAX_REPORT_FILE
   // limit is applied to camera photos, picked documents and files added to an existing request alike. A size that cannot be read stays unknown and the file is accepted (the server holds it to
   // 10 MB too); an empty file is refused.
   const add = async (pickedFiles) => {
-    const vetted = await Promise.all(pickedFiles.map((file) => vetPickedFile(file, readFileSize, ALLOWED_MIME_TYPES)));
+    const vetted = await Promise.all(pickedFiles.map((file) => vetReportFile(file, { charter: charterFormats, readSize: readFileSize, readHead: readFileHead, allowedTypes: ALLOWED_MIME_TYPES })));
     const next = multiple ? [...files] : [];
     for (const { file, problem } of vetted) {
+      if (problem === 'charter_type') { toast(t('req_file_type_charter')); continue; }
       if (problem === 'type') { toast(t('req_file_type')); continue; }
       if (problem === 'too_big') { toast(t('req_file_big')); continue; }
       if (problem === 'empty') { toast(t('srv_file_empty')); continue; }
@@ -143,7 +159,7 @@ export function ReportTiles({ files, onChange, title, maxFiles = MAX_REPORT_FILE
   };
 
   const pickFiles = async () => {
-    const result = await DocumentPicker.getDocumentAsync({ type: ALLOWED_MIME_TYPES, multiple, copyToCacheDirectory: true });
+    const result = await DocumentPicker.getDocumentAsync({ type: charterFormats ? CHARTER_REPORT_MIME_TYPES : ALLOWED_MIME_TYPES, multiple, copyToCacheDirectory: true });
     if (result.canceled) return;
     // The picker's `type` is only a hint to the OS file dialog, so each file is checked in add().
     await add(result.assets.map((a) => ({ uri: a.uri, name: a.name, mimeType: a.mimeType, size: a.size })));
@@ -181,7 +197,7 @@ export function ReportTiles({ files, onChange, title, maxFiles = MAX_REPORT_FILE
             <FileText size={20} color={COLORS.primary} />
             <View>
               <Text className="font-inter-bold text-[11.5px] text-navy" numberOfLines={2}>{file.name}</Text>
-              <Text className="mt-0.5 text-[10.5px] text-muted">{formatFileSize(file.size)}</Text>
+              <Text className="mt-0.5 text-[12px] text-muted">{formatFileSize(file.size)}</Text>
             </View>
             <Pressable
               onPress={() => remove(file.uri)} accessibilityRole="button" accessibilityLabel={`${t('req_file_remove')} ${file.name}`}
@@ -200,7 +216,7 @@ export function ReportTiles({ files, onChange, title, maxFiles = MAX_REPORT_FILE
           <Text className="font-inter-bold text-[12px] text-muted">{t('req_add_file')}</Text>
         </Pressable>
       </View>
-      <Text className="mt-2 text-[11.5px] text-faint">{t('upload_hint')}</Text>
+      <Text className="mt-2 text-[11.5px] text-faint">{t(charterFormats ? 'upload_hint_charter' : 'upload_hint')}</Text>
     </View>
   );
 }

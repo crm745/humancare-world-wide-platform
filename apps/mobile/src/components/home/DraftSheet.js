@@ -9,6 +9,7 @@ import { Button, Text } from '../ui';
 import { shouldDismissSheet, sheetOffset } from '../../lib/sheetDrag';
 import { TextButton } from '../network/TextButton';
 import { Spinner } from '../Spinner';
+import { TYPE } from '../../theme/typography';
 
 // "Saved draft found": the question asked when a new request is started while an unfinished one is saved on the phone. A bottom sheet over a dimmed screen (it replaces the native alert):
 // a drag handle, a pencil in a soft circle, the title and the text, then Resume (primary), Start new (outline, red: it deletes the saved draft) and Cancel. The three actions are exactly the old
@@ -48,7 +49,7 @@ export function DraftSheetBody({ busy = null, onResume, onStartNew, onCancel }) 
           <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ alignSelf: 'center', marginTop: 20, width: 64, height: 64, borderRadius: 32, backgroundColor: COLORS.primarySoft, alignItems: 'center', justifyContent: 'center' }}>
             <PencilLine size={28} color={COLORS.primary} strokeWidth={2} />
           </View>
-          <Text accessibilityRole="header" style={{ marginTop: 14, textAlign: 'center', fontFamily: FONT[800], fontSize: 22, lineHeight: 28, color: '#0D2340' }}>{t('draft_prompt_title')}</Text>
+          <Text accessibilityRole="header" style={{ marginTop: 14, textAlign: 'center', ...TYPE.title, color: '#0D2340' }}>{t('draft_prompt_title')}</Text>
           <Text style={{ marginTop: 8, textAlign: 'center', fontFamily: FONT[400], fontSize: 15, lineHeight: 22, color: '#5B6B84' }}>{t('draft_prompt_body')}</Text>
           <View style={{ marginTop: 20, gap: 10 }}>
             <Button title={t('draft_resume')} loading={busy === 'resume'} disabled={busy === 'new'} onPress={onResume} className="min-h-[52px] rounded-2xl" />

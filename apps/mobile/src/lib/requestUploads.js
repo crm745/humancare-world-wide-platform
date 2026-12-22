@@ -26,6 +26,12 @@ export function submissionState({ sentRequest, files, uploaded }) {
   return pendingFiles(files, uploaded).length ? 'partial' : 'complete';
 }
 
+export function uploadOutcome(state) {
+  const base = submissionState(state);
+  if (base !== 'draft') return base;
+  return (state.files || []).length ? 'saved_failed' : 'saved_no_file';
+}
+
 // Saves the request if that has not happened yet, then uploads the files that may be sent (not accepted, not waiting to be checked), one at a time. Resolves the new upload state:
 // { sentRequest, uploaded, uploadErrors, uploadUnknown, files, note }. Throws only if the request itself could not be saved (nothing is then marked as sent).
 //   createRequest()          -> { id, referenceNumber, title }  (called at most once, and never again once saved)

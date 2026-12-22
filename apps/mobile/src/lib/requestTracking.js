@@ -15,6 +15,8 @@ export const TRACKING_STEPS = [
   { key: 'completed', title: 'trk_completed', sub: 'trk_completed_sub', chip: 'trk_chip_completed' },
 ];
 
+export const stageTitleKey = (stage) => (stage === 'cancelled' ? 'trk_chip_cancelled' : (TRACKING_STEPS.find((s) => s.key === stage) || {}).title || '');
+
 export const COMMERCIAL_STEPS = TRACKING_STEPS.filter((s) => s.key !== 'scheduled');
 export const GROUND_STEPS = TRACKING_STEPS.filter((s) => s.key !== 'scheduled');
 export const MVT_STEPS = TRACKING_STEPS.filter((s) => s.key !== 'scheduled');

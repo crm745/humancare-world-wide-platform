@@ -5,7 +5,9 @@
 // Nothing is invented: a time is shown only when the model carries one, and there is no ETA, distance,
 // aircraft or coordinator anywhere.
 import { MILESTONE_STATE } from './privateCharterTracking';
+import { stageOfStep, stageTextKey } from './stageDescriptions';
 import { COLORS as BRAND } from '../../theme/colors';
+import { placeDisplay } from '../cityNames';
 
 // UI-only colours for these screens. (tracking/palette.js and the Tailwind theme are left as they are.)
 export const COLORS = Object.freeze({
@@ -72,7 +74,8 @@ export function timelineRows(model) {
       key: m.key,
       titleKey: cancelled ? 'tcp_cancelled_label' : m.titleKey,
       stepTitleKey: m.titleKey,
-      subKey: cancelled ? 'tcp_cancelled_sub' : m.subKey,
+      // Private Charter is the Air Ambulance service: its In Progress / Completed rows read the Air Ambulance wording (lib/tracking/stageDescriptions.js).
+      subKey: cancelled ? 'tcp_cancelled_sub' : stageOfStep(m.key) ? stageTextKey('air', stageOfStep(m.key)) : m.subKey,
       dot: DOT[m.state],
       time: pending ? '' : formatTime(cancelled ? model?.cancellation?.cancelledAt : m.occurredAt),
       showPendingLabel: pending,
@@ -89,10 +92,11 @@ export const rowAccessibilityLabel = (row, t) => [t(row.stepTitleKey), t(STATE_T
 // Right-to-left languages mirror a direction arrow, as the back button in TopBar does.
 export const mirrorStyle = (isRTL) => (isRTL ? { transform: [{ scaleX: -1 }] } : null);
 
-// The two ends of the route: the city, or null when the request has none (the screen shows a dash).
+// The two ends of the route: the city in the person's language ("मुंबई" in Hindi; display only, lib/cityNames.js), or null when the request has none (the screen shows a dash).
+const shownCity = (end) => (end && end.city ? placeDisplay(end.city, { countryCode: end.countryCode || '' }) : null);
 export const routeEnds = (model) => ({
-  origin: model?.origin?.city || null,
-  destination: model?.destination?.city || null,
+  origin: shownCity(model?.origin),
+  destination: shownCity(model?.destination),
 });
 
 // The Admin's message, shown only while changes are requested (the model already withholds it otherwise).
