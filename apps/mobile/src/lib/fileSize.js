@@ -55,10 +55,23 @@ export function oversizedUploadError(file) {
   return sizeVerdict(file && file.size) === 'too_big' ? uploadAnswered(400, { error: FILE_TOO_BIG_MESSAGE, code: 'file_too_large' }) : null;
 }
 
+const ALLOWED_EXTENSIONS = ['.pdf', '.jpg', '.jpeg'];
+
+function fileExtension(file) {
+  const raw = String((file && (file.name || file.fileName || file.uri)) || '').split('?')[0].split('#')[0].toLowerCase();
+  const dot = raw.lastIndexOf('.');
+  const slash = raw.lastIndexOf('/');
+  if (dot <= slash || dot === -1) return '';
+  return raw.slice(dot);
+}
+
 // One picked file, checked: { file, problem } where problem is null (accept), 'type' (not an allowed type), 'too_big' or 'empty'. The size is resolved first (see above), so the same checks
 // run whether or not the picker gave one. `file` carries the resolved size (a number, or null when unknown).
 export async function vetPickedFile(file, readSize, allowedTypes) {
   if (file.mimeType && !allowedTypes.includes(file.mimeType)) return { file, problem: 'type' };
+  const ext = fileExtension(file);
+  if (ext && !ALLOWED_EXTENSIONS.includes(ext)) return { file, problem: 'type' };
+  if (!file.mimeType && !ext) return { file, problem: 'type' };
   const sized = await withResolvedSize(file, readSize);
   const verdict = sizeVerdict(sized.size);
   if (verdict === 'too_big') return { file: sized, problem: 'too_big' };

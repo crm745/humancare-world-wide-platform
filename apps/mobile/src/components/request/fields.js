@@ -99,14 +99,10 @@ export function SwitchRow({ label, value, onChange, last }) {
   );
 }
 
-// Matches the backend's allowed types (backend src/middleware/upload.middleware.js).
+// Matches the backend's patient upload policy (backend src/middleware/upload.middleware.js).
 export const ALLOWED_MIME_TYPES = [
   'application/pdf',
   'image/jpeg',
-  'image/png',
-  'image/webp',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ];
 
 export function formatFileSize(bytes) {

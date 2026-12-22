@@ -119,7 +119,7 @@ describe('the policy constants', () => {
 });
 
 describe('a valid upload is stored as before (ClamAV scanning intact)', () => {
-  test.each([['pdf', () => PDF, MIME.pdf], ['jpg', () => JPEG, MIME.jpg], ['png', () => PNG, MIME.png], ['webp', () => WEBP, MIME.webp]])('%s', async (ext, content, mimetype) => {
+  test.each([['pdf', () => PDF, MIME.pdf], ['jpg', () => JPEG, MIME.jpg], ['jpeg', () => JPEG, MIME.jpg]])('%s', async (ext, content, mimetype) => {
     const out = await upload({ file: makeFile({ name: `scan.${ext}`, mimetype, content }) });
     expect({ ext, status: out.status }).toEqual({ ext, status: 201 });
     expect(mockState.scans).toHaveLength(1); // scanned BEFORE it was stored
@@ -135,19 +135,16 @@ describe('a valid upload is stored as before (ClamAV scanning intact)', () => {
     expect(exists(out.file)).toBe(false); // the temporary file is gone: the object in storage is the document
     expect(storedObjects()).toHaveLength(1);
   });
-  test('a structurally valid .docx is not a patient document type (the patient upload policy of the storage service: PDF, JPG, PNG, WEBP): 400 file_type_not_allowed, never scanned or stored (a corporate case upload accepts it)', async () => {
-    const out = await upload({ file: makeFile({ name: 'scan.docx', mimetype: MIME.docx, content: DOCX }) });
-    expect(out.err && out.err.publicCode).toBe('file_type_not_allowed');
+  test.each([
+    ['png', () => PNG, MIME.png],
+    ['webp', () => WEBP, MIME.webp],
+    ['docx', () => DOCX, MIME.docx],
+    ['doc', () => DOC, MIME.doc],
+  ])('unsupported patient format (%s) is refused (400 file_type_mismatch): never scanned, never stored, no row, temporary file deleted', async (ext, content, mimetype) => {
+    const out = await upload({ file: makeFile({ name: `scan.${ext}`, mimetype, content }) });
+    expect(out.status).toBe(400);
+    expect(out.body && out.body.code).toBe('file_type_mismatch');
     expect(mockState.scans).toHaveLength(0);
-    expect(mockState.docs).toHaveLength(0);
-    expect(storedObjects()).toHaveLength(0);
-    expect(exists(out.file)).toBe(false);
-  });
-  test('a legacy .doc is refused (400 file_type_not_allowed): never scanned, never stored, no row, the temporary file is deleted', async () => {
-    const out = await upload({ file: makeFile({ name: 'scan.doc', mimetype: MIME.doc, content: DOC }) });
-    expect(out.err && out.err.statusCode).toBe(400);
-    expect(out.err.publicCode).toBe('file_type_not_allowed');
-    expect(mockState.scans).toHaveLength(0); // the storage service's rules run BEFORE the scan
     expect(mockState.docs).toHaveLength(0);
     expect(storedObjects()).toHaveLength(0);
     expect(exists(out.file)).toBe(false);

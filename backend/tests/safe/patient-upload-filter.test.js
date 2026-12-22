@@ -25,6 +25,8 @@ afterAll(() => { delete process.env.HC_UPLOAD_DIR; fs.rmSync(dir, { recursive: t
 
 describe('upload filters', () => {
   test.each([
+    ['image/png', 'a.png'],
+    ['image/webp', 'a.webp'],
     ['application/msword', 'a.doc'],
     [DOCX, 'a.docx'],
     ['application/zip', 'a.zip'],
@@ -32,9 +34,18 @@ describe('upload filters', () => {
   ])('patient endpoint refuses %s before writing it', async (type, name) => {
     const res = await request(app).post('/patient').attach('file', Buffer.from('x'), { filename: name, contentType: type });
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/PDF, JPG, PNG, WEBP/);
-    expect(res.body.error).not.toMatch(/DOC/);
+    expect(res.body.error).toMatch(/PDF, JPG, JPEG/);
+    expect(res.body.error).not.toMatch(/PNG|WEBP|DOC/);
     expect(fs.readdirSync(dir)).toEqual([]);
+  });
+  test.each([
+    ['application/pdf', 'report.pdf'],
+    ['image/jpeg', 'photo.jpg'],
+    ['image/jpeg', 'photo.jpeg'],
+  ])('patient endpoint accepts %s (%s)', async (type, name) => {
+    const res = await request(app).post('/patient').attach('file', Buffer.from('x'), { filename: name, contentType: type });
+    expect(res.status).toBe(201);
+    for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f));
   });
   test('the organization endpoint still lets DOCX reach the (stricter) content checks', async () => {
     const res = await request(app).post('/organization').attach('file', Buffer.from('x'), { filename: 'a.docx', contentType: DOCX });

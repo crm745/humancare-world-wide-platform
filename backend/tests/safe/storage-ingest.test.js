@@ -51,15 +51,20 @@ describe('validation and format policy', () => {
     await expect(validateUpload(tempFile(Buffer.alloc(0)))).rejects.toMatchObject({ publicCode: 'file_empty' });
     await expect(validateUpload(tempFile(Buffer.concat([PDF, Buffer.alloc(10 * 1024 * 1024)])))).rejects.toMatchObject({ statusCode: 413 });
   });
-  test('patient policy: PDF and images only; Word documents are refused', async () => {
-    await expect(validateUpload(tempFile(fx.validPng(), 'a.png', 'image/png'), { policy: 'patient' })).resolves.toMatchObject({ type: 'png' });
-    await expect(validateUpload(tempFile(fx.validWebp(), 'a.webp', 'image/webp'))).resolves.toMatchObject({ type: 'webp' });
-    await expect(validateUpload(tempFile(fx.validDocx(), 'a.docx', DOCX_MIME))).rejects.toMatchObject({ statusCode: 400, publicCode: 'file_type_not_allowed' });
+  test('patient policy: PDF and JPEG (.jpg / .jpeg) only; PNG, WEBP and Word documents are refused', async () => {
+    await expect(validateUpload(tempFile(PDF, 'a.pdf', 'application/pdf'), { policy: 'patient' })).resolves.toMatchObject({ type: 'pdf' });
+    await expect(validateUpload(tempFile(JPG, 'a.jpg', 'image/jpeg'), { policy: 'patient' })).resolves.toMatchObject({ type: 'jpeg' });
+    await expect(validateUpload(tempFile(JPG, 'a.jpeg', 'image/jpeg'), { policy: 'patient' })).resolves.toMatchObject({ type: 'jpeg' });
+    await expect(validateUpload(tempFile(fx.validPng(), 'a.png', 'image/png'), { policy: 'patient' })).rejects.toMatchObject({ statusCode: 400, publicCode: 'file_type_not_allowed' });
+    await expect(validateUpload(tempFile(fx.validWebp(), 'a.webp', 'image/webp'), { policy: 'patient' })).rejects.toMatchObject({ statusCode: 400, publicCode: 'file_type_not_allowed' });
+    await expect(validateUpload(tempFile(fx.validDocx(), 'a.docx', DOCX_MIME), { policy: 'patient' })).rejects.toMatchObject({ statusCode: 400, publicCode: 'file_type_not_allowed' });
     const ole = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(40)]);
     await expect(validateUpload(tempFile(ole, 'a.doc', 'application/msword'), { policy: 'patient' })).rejects.toMatchObject({ publicCode: 'file_type_not_allowed' });
     await expect(validateUpload(tempFile(ole, 'a.doc', 'application/msword'), { policy: 'organization' })).rejects.toMatchObject({ publicCode: 'file_type_not_allowed' }); // DOC is accepted nowhere
   });
-  test('organization policy (corporate and registration uploads) also accepts a valid DOCX', async () => {
+  test('organization policy (corporate and registration uploads) also accepts PNG, WEBP and a valid DOCX', async () => {
+    await expect(validateUpload(tempFile(fx.validPng(), 'a.png', 'image/png'), { policy: 'organization' })).resolves.toMatchObject({ type: 'png' });
+    await expect(validateUpload(tempFile(fx.validWebp(), 'a.webp', 'image/webp'), { policy: 'organization' })).resolves.toMatchObject({ type: 'webp' });
     await expect(validateUpload(tempFile(fx.validDocx(), 'a.docx', DOCX_MIME), { policy: 'organization' })).resolves.toMatchObject({ type: 'docx', extension: '.docx' });
     await expect(validateUpload(tempFile(PDF), { policy: 'organization' })).resolves.toMatchObject({ type: 'pdf' });
   });

@@ -31,7 +31,7 @@ const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 // Which detected types each upload policy accepts. Unknown policy names accept nothing.
 const POLICIES = Object.freeze({
-  patient: ['pdf', 'jpeg', 'png', 'webp'],
+  patient: ['pdf', 'jpeg'],
   organization: ['pdf', 'jpeg', 'png', 'webp', 'docx'],
 });
 

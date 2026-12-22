@@ -97,14 +97,14 @@ const upload = multer({
   },
 });
 
-// Patient-facing uploads: PDF, JPEG, PNG and WEBP only (no Word documents). The same policy is enforced again, on the file's real
+// Patient-facing uploads: PDF and JPEG (.jpg / .jpeg) only. The same policy is enforced again, on the file's real
 // content, in src/storage/ingest.js; this filter only refuses the obvious case early.
-const PATIENT_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+const PATIENT_MIME_TYPES = ['application/pdf', 'image/jpeg'];
 const uploadPatient = multer({
   storage,
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    if (!PATIENT_MIME_TYPES.includes(file.mimetype)) return cb(new Error('Unsupported file type. Allowed: PDF, JPG, PNG, WEBP.'));
+    if (!PATIENT_MIME_TYPES.includes(file.mimetype)) return cb(new Error('Unsupported file type. Allowed: PDF, JPG, JPEG.'));
     return cb(null, true);
   },
 });

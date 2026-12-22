@@ -10,7 +10,7 @@
 //
 // Pure helpers plus one small file read; no database, no network. ClamAV scanning, idempotent uploads (clientUploadId) and upload recovery are in the callers and are not touched here.
 const fs = require('fs');
-const { SIGNATURE_BYTES, contentMatchesDeclared } = require('../../common/utils/file-signature');
+const { SIGNATURE_BYTES, detectFileKind, contentMatchesDeclared } = require('../../common/utils/file-signature');
 const { MAX_DOCUMENTS_PER_REQUEST } = require('../request-review/request-review.config');
 const { isMortalRequestKey } = require('./mortal-remains.validation');
 
@@ -53,8 +53,9 @@ async function fileContentProblem(file) {
   } catch {
     return { status: 400, body: { error: 'The uploaded file could not be read.', code: 'file_unreadable' } };
   }
-  if (!contentMatchesDeclared(head, file.mimetype, file.originalname)) {
-    return { status: 400, body: { error: 'The file content does not match its type. Allowed: PDF, JPG, PNG, WEBP, DOC, DOCX.', code: 'file_type_mismatch' } };
+  const kind = detectFileKind(head);
+  if ((kind !== 'pdf' && kind !== 'jpeg') || !contentMatchesDeclared(head, file.mimetype, file.originalname)) {
+    return { status: 400, body: { error: 'The file content does not match its type. Allowed: PDF, JPG, JPEG.', code: 'file_type_mismatch' } };
   }
   return null;
 }

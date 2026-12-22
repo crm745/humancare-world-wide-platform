@@ -123,12 +123,25 @@ describe('vetPickedFile: the same checks for the camera, the picker and added fi
   test('an empty file is refused; a type that is not allowed is refused before anything is read', async () => {
     expect((await vetPickedFile(CAMERA({ size: 0 }), async () => 0, ALLOWED)).problem).toBe('empty');
     const readSize = jest.fn(async () => 10);
-    expect((await vetPickedFile({ uri: 'file:///a.exe', name: 'a.exe', mimeType: 'application/x-msdownload', size: 10 }, readSize, ALLOWED)).problem).toBe('type');
+    for (const bad of [
+      { uri: 'file:///a.png', name: 'a.png', mimeType: 'image/png', size: 10 },
+      { uri: 'file:///a.webp', name: 'a.webp', mimeType: 'image/webp', size: 10 },
+      { uri: 'file:///a.doc', name: 'a.doc', mimeType: 'application/msword', size: 10 },
+      { uri: 'file:///a.docx', name: 'a.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 10 },
+      { uri: 'file:///a.png', name: 'a.png', size: 10 },
+      { uri: 'file:///a.exe', name: 'a.exe', mimeType: 'application/x-msdownload', size: 10 },
+    ]) {
+      expect((await vetPickedFile(bad, readSize, ALLOWED)).problem).toBe('type');
+    }
     expect(readSize).not.toHaveBeenCalled();
   });
-  test('a file with no type is judged on its size alone (as before)', async () => {
-    expect((await vetPickedFile({ uri: 'file:///a', size: 5 }, async () => 5, ALLOWED)).problem).toBeNull();
-    expect((await vetPickedFile({ uri: 'file:///a', size: 11 * MB }, async () => 5, ALLOWED)).problem).toBe('too_big');
+  test('accepts PDF, JPG and JPEG (and rejects a file with no mimeType and no allowed extension)', async () => {
+    expect((await vetPickedFile({ uri: 'file:///a.pdf', name: 'a.pdf', mimeType: 'application/pdf', size: 5 }, async () => 5, ALLOWED)).problem).toBeNull();
+    expect((await vetPickedFile({ uri: 'file:///a.jpg', name: 'a.jpg', mimeType: 'image/jpeg', size: 5 }, async () => 5, ALLOWED)).problem).toBeNull();
+    expect((await vetPickedFile({ uri: 'file:///a.jpeg', name: 'a.jpeg', mimeType: 'image/jpeg', size: 5 }, async () => 5, ALLOWED)).problem).toBeNull();
+    expect((await vetPickedFile({ uri: 'file:///a.pdf', size: 5 }, async () => 5, ALLOWED)).problem).toBeNull();
+    expect((await vetPickedFile({ uri: 'file:///a.pdf', size: 11 * MB }, async () => 5, ALLOWED)).problem).toBe('too_big');
+    expect((await vetPickedFile({ uri: 'file:///a', size: 5 }, async () => 5, ALLOWED)).problem).toBe('type');
   });
   test('the dictionary text for each problem exists in all six languages', () => {
     for (const lang of ['EN', 'HI', 'MR', 'GU', 'TE', 'AR']) for (const key of ['req_file_type', 'req_file_big', 'srv_file_empty']) expect(translate(I18N, lang, key)).not.toBe(key);
