@@ -115,6 +115,7 @@ export function Select({ value, options, onChange, title, large, bare, labels, k
       <TextInput
         value={query} onChangeText={setQuery} autoCorrect={false} autoCapitalize="none" autoFocus={Platform.OS === 'web'}
         accessibilityLabel={t('country_picker_search')} placeholder={t('country_picker_search')} placeholderTextColor="#97A4B8"
+        style={Platform.OS === 'web' ? { outlineStyle: 'none', outlineWidth: 0, borderWidth: 0 } : { borderWidth: 0 }}
         className="min-h-[44px] flex-1 font-inter text-[14px] text-ink"
       />
     </View>
@@ -190,7 +191,7 @@ export function OtpInput({ value, onChange, large, error }) {
           textContentType={i === 0 ? 'oneTimeCode' : 'none'}
           autoComplete={i === 0 ? 'sms-otp' : 'off'}
           // Zero basis + minWidth 0: web inputs otherwise keep an intrinsic width and overflow the row.
-          style={{ flexGrow: 1, flexBasis: 0, minWidth: 0 }}
+          style={[{ flexGrow: 1, flexBasis: 0, minWidth: 0 }, Platform.OS === 'web' ? { outlineStyle: 'none', outlineWidth: 0 } : null]}
           className={`rounded-[10px] border-2 ${error ? 'border-danger' : 'border-field'} bg-input text-center font-inter-bold text-ink ${large ? 'py-3.5 text-[21.5px]' : 'py-3 text-[19.5px]'}`}
         />
       ))}

@@ -5,10 +5,12 @@ import { ChevronDown } from 'lucide-react-native';
 import { genderLabels } from '../../lib/genderLabels';
 import { useApp } from '../../state/AppContext';
 import { displayNameOf, countryDisplay } from '../../lib/countryNames';
+import { nameOf } from '../../lib/phoneCountry';
 import { pickRequestCountry, pickRequestPhoneCountry } from '../../lib/requestForm';
 import { isValidMobileNumber } from '../../lib/validators';
 import {
-  AGE_MAX, CITY_MAX, GENDERS, MARINE_SCOPES, cityErrorMessage, cityProblems, freeTextProblem, isValidMarineAge, isValidMarineName, marineStep1Problems, marineText,
+  AGE_MAX, CITY_MAX, GENDERS, MARINE_SCOPES, cityErrorMessage, cityProblems, destCountryErrorMessage, destCountryProblem,
+  freeTextProblem, isValidMarineAge, isValidMarineName, marineDestCountryPatch, marineOriginCountryPatch, marineStep1Problems, marineText,
   textErrorMessage,
 } from '../../lib/marineMedicalSafety';
 import { CountryPicker } from '../NationalityPhone';
@@ -25,11 +27,13 @@ export function MarineStep1() {
   const { t, draft, updateDraft } = useApp();
   // Flips true the first time Continue is tapped while something required is still blank (no red borders on a form not yet started).
   const [attempted, setAttempted] = useState(false);
-  const [picking, setPicking] = useState(null); // 'country' | 'phone' | null
+  const [picking, setPicking] = useState(null); // 'country' | 'destCountry' | 'phone' | null
   const problems = marineStep1Problems(draft);
   const firstError = () => problems.find(([, bad]) => bad)?.[0] || null;
   const required = t('req_required');
-  const places = cityProblems({ scope: draft.serviceScope, countryIso: draft.countryIso, location: draft.location, originCity: draft.originCity, dest: draft.dest, destCity: draft.destCity });
+  const places = cityProblems({ scope: draft.serviceScope, countryIso: draft.countryIso, destCountryIso: draft.marineDestCountryIso, location: draft.location, originCity: draft.originCity, dest: draft.dest, destCity: draft.destCity });
+  const destCountryIssue = destCountryProblem({ scope: draft.serviceScope, countryIso: draft.countryIso, destCountryIso: draft.marineDestCountryIso });
+  const destCountryError = destCountryErrorMessage(destCountryIssue, t, { attempted, countryName: draft.country || t('field_country') });
   const scopeLabels = Object.fromEntries(MARINE_SCOPES.map((scope) => [scope, marineText(t, `marine_scope_${scope}`)]));
   const cityTextError = (text) => textErrorMessage(freeTextProblem(text, { max: CITY_MAX, oneLine: true }), t, { max: CITY_MAX, attempted: false });
 
@@ -71,18 +75,6 @@ export function MarineStep1() {
         </View>
       </Anchor>
 
-      <Anchor id="country">
-        <FieldLabel required>{t('field_country')}</FieldLabel>
-        <Pressable
-          onPress={() => setPicking('country')} accessibilityRole="button" accessibilityLabel={`${t('field_country')}, ${countryDisplay(draft.countryIso, draft.country) || t('ph_select_country')}`}
-          className="min-h-[48px] flex-row items-center justify-between gap-2 rounded-[10px] border-[1.5px] border-field bg-input px-3 py-3 active:opacity-80"
-        >
-          <Text className={`flex-1 text-[15px] ${draft.country ? '' : 'text-faint'}`} numberOfLines={1}>{countryDisplay(draft.countryIso, draft.country) || t('ph_select_country')}</Text>
-          <ChevronDown size={16} color="#97A4B8" />
-        </Pressable>
-        {attempted && !draft.countryIso ? <Text className="mt-1 text-[12px] text-danger">{required}</Text> : null}
-      </Anchor>
-
       <Anchor id="phone">
         <FieldLabel required>{t('field_contact_number')}</FieldLabel>
         <View className="flex-row gap-2">
@@ -99,6 +91,18 @@ export function MarineStep1() {
           ? <Text className="mt-1 text-[12px] text-danger">{draft.phone ? t('err_number_for_country') : required}</Text> : null}
       </Anchor>
 
+      <Anchor id="country">
+        <FieldLabel required>{marineText(t, 'marine_current_country')}</FieldLabel>
+        <Pressable
+          onPress={() => setPicking('country')} accessibilityRole="button" accessibilityLabel={`${marineText(t, 'marine_current_country')}, ${countryDisplay(draft.countryIso, draft.country) || t('ph_select_country')}`}
+          className="min-h-[48px] flex-row items-center justify-between gap-2 rounded-[10px] border-[1.5px] border-field bg-input px-3 py-3 active:opacity-80"
+        >
+          <Text className={`flex-1 text-[15px] ${draft.country ? '' : 'text-faint'}`} numberOfLines={1}>{countryDisplay(draft.countryIso, draft.country) || t('ph_select_country')}</Text>
+          <ChevronDown size={16} color="#97A4B8" />
+        </Pressable>
+        {attempted && !draft.countryIso ? <Text className="mt-1 text-[12px] text-danger">{required}</Text> : null}
+      </Anchor>
+
       <Anchor id="location">
         <CityField
           required label={marineText(t, 'marine_origin')} testID="origin-city" structured={false}
@@ -110,21 +114,36 @@ export function MarineStep1() {
         />
       </Anchor>
 
+      <Anchor id="destCountry">
+        <FieldLabel required>{marineText(t, 'marine_dest_country')}</FieldLabel>
+        <Pressable
+          onPress={() => setPicking('destCountry')} accessibilityRole="button" accessibilityLabel={`${marineText(t, 'marine_dest_country')}, ${countryDisplay(draft.marineDestCountryIso, draft.marineDestCountry) || t('ph_select_country')}`}
+          className="min-h-[48px] flex-row items-center justify-between gap-2 rounded-[10px] border-[1.5px] border-field bg-input px-3 py-3 active:opacity-80"
+        >
+          <Text className={`flex-1 text-[15px] ${draft.marineDestCountry ? '' : 'text-faint'}`} numberOfLines={1}>{countryDisplay(draft.marineDestCountryIso, draft.marineDestCountry) || t('ph_select_country')}</Text>
+          <ChevronDown size={16} color="#97A4B8" />
+        </Pressable>
+        {destCountryError ? <Text className="mt-1 text-[12px] text-danger">{destCountryError}</Text> : null}
+      </Anchor>
+
       <Anchor id="dest">
         <CityField
           required label={marineText(t, 'marine_destination')} testID="destination-city" structured={false}
           value={draft.dest} city={draft.destCity}
-          // A Domestic destination is held to the selected country (only its cities are suggested); an International one may be anywhere else.
-          {...(draft.serviceScope === 'domestic' ? { countryIso: draft.countryIso, countryName: draft.country, restrictToCountry: true } : {})}
+          countryIso={draft.marineDestCountryIso} countryName={draft.marineDestCountry} restrictToCountry
           onChangeText={(dest) => updateDraft({ dest, destCity: null })}
           onSelect={(city) => updateDraft({ destCity: city, dest: city.label })}
-          error={cityErrorMessage(places.dest, 'dest', t, { attempted, countryName: draft.country }) || cityTextError(draft.dest)}
+          error={cityErrorMessage(places.dest, 'dest', t, { attempted, countryName: draft.marineDestCountry }) || cityTextError(draft.dest)}
         />
       </Anchor>
 
       <CountryPicker
-        visible={picking === 'country'} title={t('field_country')} selected={draft.countryIso}
-        onPick={(code) => { setPicking(null); updateDraft(pickRequestCountry(draft, code)); }} onClose={() => setPicking(null)}
+        visible={picking === 'country'} title={marineText(t, 'marine_current_country')} selected={draft.countryIso}
+        onPick={(code) => { setPicking(null); updateDraft(marineOriginCountryPatch(draft, code, pickRequestCountry(draft, code))); }} onClose={() => setPicking(null)}
+      />
+      <CountryPicker
+        visible={picking === 'destCountry'} title={marineText(t, 'marine_dest_country')} selected={draft.marineDestCountryIso}
+        onPick={(code) => { setPicking(null); updateDraft(marineDestCountryPatch(draft, code, nameOf(code))); }} onClose={() => setPicking(null)}
       />
       <CountryPicker
         visible={picking === 'phone'} title={t('phone_country_code_label')} selected={draft.phoneCountry}

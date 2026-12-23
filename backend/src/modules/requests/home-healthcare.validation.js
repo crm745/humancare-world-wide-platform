@@ -34,8 +34,8 @@ const HOME_SERVICE_KEY = 'homecare';
 const HOME_SERVICE_TYPE = 'Home Healthcare Services';
 
 const CARETAKERS = { nurse: 'Nurse', caretaker: 'Caretaker' }; // the only options; this is also the canonical order
-const HOURS = { '12_hours': '12 Hours', '24_hours': '24 Hours' };
-const LEVELS = { full_icu: 'Full ICU', semi_icu: 'Semi ICU' };
+const HOURS = { '12_hours': '12 Hours', '24_hours': '24 Hours', one_time: 'One Time' };
+const LEVELS = { bedridden: 'Bedridden', moving: 'Moving' };
 const GENDERS = { male: 'Male', female: 'Female', other: 'Other' };
 
 const TEXT_MAX = 2000; // Unicode code points, for the address and for Medical History (the patient-facing limit)
@@ -52,7 +52,7 @@ const OFFSET_MAX = 840;
 
 const ALLOWED_FIELDS = new Set([
   'serviceType', 'serviceKey', 'patientName', 'patientAge', 'patientGender', 'country', 'patientContact', 'homeAddress', 'preferredDate', 'utcOffsetMinutes',
-  'caretakerTypes', 'careRequirement', 'careLevel', 'equipOxygen', 'equipOxygenLpm', 'medicalHistory', 'expectedMedicalReportCount',
+  'caretakerTypes', 'careRequirement', 'careLevel', 'durationDays', 'equipOxygen', 'equipOxygenLpm', 'medicalHistory', 'expectedMedicalReportCount',
 ]);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -145,21 +145,22 @@ const HEADER = /^Home Healthcare v1 \(address (0|[1-9]\d{0,3}), history (0|[1-9]
 // The care lines, in their fixed order. Each is matched exactly; none ever holds patient text.
 const CARE_LINES = [
   ['caretaker', /^Nurse \/ Caretaker: (Nurse|Caretaker|Nurse, Caretaker)$/],
-  ['hours', /^Care Requirement: (12 Hours|24 Hours)$/],
-  ['level', /^Care Level: (Full ICU|Semi ICU)$/],
+  ['hours', /^Care Requirement: (12 Hours|24 Hours|One Time)$/],
+  ['level', /^Care Level: (Bedridden|Moving|Full ICU|Semi ICU)$/],
+  ['duration', /^Duration of Service Requirement: ([1-9]\d*) days?$/],
   ['oxygen', /^Oxygen: (No|Yes \((\d{1,2}(?:\.\d)?) LPM\))$/],
 ];
 
-// The description of a NEW request: only the Complete Home Address and the Medical History. The care answers (caretaker types, care requirement, care level, oxygen) are
-// stored in their own columns and are NOT repeated here. `care` is only for the care lines that rows saved BEFORE this change carry (the parser below still reads them);
-// the validator never passes it.
-// `care`: { caretakerTypes: ['nurse', ...], careRequirement, careLevel, equipOxygen: true|false|undefined, equipOxygenLpm } (all optional).
-function composeHomeDescription({ care = {}, address, history = '' }) {
+// The description of a NEW request: the Complete Home Address, optional Duration of Service Requirement, and optional Medical History. The care answers (caretaker types,
+// care requirement, care level, oxygen) are stored in their own columns and are NOT repeated here. `care` is only for the care lines that rows saved BEFORE this change carry
+// (the parser below still reads them); the validator never passes `care` except `durationDays`.
+function composeHomeDescription({ care = {}, durationDays = null, address, history = '' }) {
   const lines = [];
   const caretakers = (care.caretakerTypes || []).map((key) => CARETAKERS[key]).filter(Boolean);
   if (caretakers.length) lines.push(`Nurse / Caretaker: ${caretakers.join(', ')}`);
   if (care.careRequirement) lines.push(`Care Requirement: ${HOURS[care.careRequirement]}`);
   if (care.careLevel) lines.push(`Care Level: ${LEVELS[care.careLevel]}`);
+  if (Number.isInteger(durationDays) && durationDays >= 1) lines.push(`Duration of Service Requirement: ${durationDays} ${durationDays === 1 ? 'day' : 'days'}`);
   if (care.equipOxygen === true) lines.push(`Oxygen: Yes (${care.equipOxygenLpm} LPM)`);
   else if (care.equipOxygen === false) lines.push('Oxygen: No');
   const parts = [`Home Healthcare v1 (address ${address.length}, history ${history.length})`, ...lines, `${ADDRESS_LABEL}\n${address}`];
@@ -192,6 +193,7 @@ function parseHomeDescription(text) {
         const found = CARE_LINES[next][1].exec(line);
         if (found) {
           care[CARE_LINES[next][0]] = found[1];
+          if (CARE_LINES[next][0] === 'duration') care.durationDays = Number(found[1]);
           if (CARE_LINES[next][0] === 'oxygen' && found[2] !== undefined) care.oxygenLpm = Number(found[2]);
           matched = true;
           next += 1;
@@ -303,6 +305,16 @@ function validateHomeRequest(body, { now = new Date() } = {}) {
   if (!missing(body.careLevel) && (typeof body.careLevel !== 'string' || !Object.hasOwn(LEVELS, body.careLevel))) {
     return { error: `careLevel must be one of: ${Object.keys(LEVELS).join(', ')}` };
   }
+  if (missing(body.durationDays) || (typeof body.durationDays === 'string' && body.durationDays.trim() === '')) {
+    return { error: 'durationDays is required' };
+  }
+  const durationText = typeof body.durationDays === 'number'
+    ? (Number.isInteger(body.durationDays) ? String(body.durationDays) : '')
+    : (typeof body.durationDays === 'string' ? body.durationDays.trim() : '');
+  if (!/^[1-9]\d{0,4}$/.test(durationText)) {
+    return { error: 'durationDays must be a positive whole number of days' };
+  }
+  const durationDays = Number(durationText);
   let oxygen;
   let oxygenLpm = null;
   if (!missing(body.equipOxygen)) {
@@ -341,8 +353,8 @@ function validateHomeRequest(body, { now = new Date() } = {}) {
       careLevel: careLevel ? LEVELS[careLevel] : null,
       ...(oxygen !== undefined ? { equipOxygen: oxygen } : {}),
       ...(oxygen === true ? { equipOxygenLpm: oxygenLpm } : {}),
-      // Only the address and the medical history: the care answers are in their columns above and are not repeated.
-      description: composeHomeDescription({ address: body.homeAddress, history }),
+      // Address, durationDays and medical history: the care answers are in their columns above and are not repeated.
+      description: composeHomeDescription({ durationDays, address: body.homeAddress, history }),
     },
   };
 }

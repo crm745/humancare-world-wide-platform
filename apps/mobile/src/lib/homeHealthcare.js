@@ -17,14 +17,36 @@ export const isHomeService = (serviceKey) => serviceKey === HOME_SERVICE_KEY;
 // The only options. i18n keys of what each says on screen.
 export const CARETAKER_KEYS = ['nurse', 'caretaker'];
 export const CARETAKER_LABEL_KEYS = { nurse: 'caretaker_nurse', caretaker: 'caretaker_caretaker' };
-export const HOURS_KEYS = ['12_hours', '24_hours'];
-export const HOURS_LABEL_KEYS = { '12_hours': 'care_hours_12', '24_hours': 'care_hours_24' };
-export const LEVEL_KEYS = ['full_icu', 'semi_icu'];
-export const LEVEL_LABEL_KEYS = { full_icu: 'home_level_full_icu', semi_icu: 'home_level_semi_icu' };
+export const HOURS_KEYS = ['12_hours', '24_hours', 'one_time'];
+export const HOURS_LABEL_KEYS = { '12_hours': 'care_hours_12', '24_hours': 'care_hours_24', one_time: 'care_hours_one_time' };
+export const LEVEL_KEYS = ['bedridden', 'moving'];
+export const LEVEL_LABEL_KEYS = { bedridden: 'home_level_bedridden', moving: 'home_level_moving' };
 // The Care Level is stored (and sent to Bitrix) as this English text; older rows and the PDF read it the same way.
-export const LEVEL_STORED = { full_icu: 'Full ICU', semi_icu: 'Semi ICU' };
-export const LEVEL_FROM_STORED = { 'Full ICU': 'home_level_full_icu', 'Semi ICU': 'home_level_semi_icu' };
+export const LEVEL_STORED = { bedridden: 'Bedridden', moving: 'Moving' };
+export const LEVEL_FROM_STORED = {
+  Bedridden: 'home_level_bedridden',
+  Moving: 'home_level_moving',
+  'Full ICU': 'home_level_full_icu',
+  'Semi ICU': 'home_level_semi_icu',
+};
 export const GENDERS = ['Male', 'Female', 'Other'];
+
+export const HOME_TEXT = Object.freeze({
+  home_caretaker_placeholder: 'Select service',
+  care_hours_one_time: 'One Time',
+  home_level_bedridden: 'Bedridden',
+  home_level_moving: 'Moving',
+  home_medical_history: 'Diagnosis / Medical History',
+  home_duration_label: 'Duration of Service Requirement (in days)',
+  home_duration_placeholder: 'Enter duration in days',
+  home_duration_required: 'This field is required.',
+  home_duration_invalid: 'Enter a positive whole number of days.',
+});
+
+export function homeText(t, key, values) {
+  const found = typeof t === 'function' ? t(key, values) : key;
+  return found && found !== key ? found : HOME_TEXT[key] || key;
+}
 
 export const TEXT_MAX = 2000; // Unicode code points (what the person sees in the counter) for the address and for Medical History
 export const FRAME_MAX = 4000; // the largest UTF-16 framing length the parser accepts (2,000 code points are at most 4,000 code units)
@@ -123,10 +145,25 @@ export function homeStep1Problems(d, now = new Date()) {
     ['date', !isValidServiceDate(d.date, now)],
   ];
 }
-// Every care selection is optional; only the flow rate (when Oxygen is Yes) and the free text can be wrong.
+// Duration of Service Requirement: positive whole number of days, mandatory.
+export function parseDurationDays(value) {
+  if (typeof value === 'number') return Number.isInteger(value) && value >= 1 && value <= 99999 ? value : null;
+  const text = String(value == null ? '' : value).trim();
+  if (!/^[1-9]\d{0,4}$/.test(text)) return null;
+  return Number(text);
+}
+
+export function homeDurationProblem(draft) {
+  const raw = draft && draft.homeDurationDays;
+  if (raw === undefined || raw === null || String(raw).trim() === '') return 'required';
+  return parseDurationDays(raw) === null ? 'invalid' : null;
+}
+
+// Duration is mandatory; care selections are optional; flow rate (when Oxygen is Yes) and free text can be wrong.
 export function homeStep2Problems(d) {
   return [
     ['oxygenLpm', homeOxygenProblem(d) !== null],
+    ['duration', homeDurationProblem(d) !== null],
     ['history', freeTextProblem(d.desc, { required: false }) !== null],
   ];
 }
@@ -163,6 +200,7 @@ export function buildHomePayload(draft, now = new Date()) {
     ...(caretakers.length ? { caretakerTypes: caretakers } : {}),
     ...(HOURS_KEYS.includes(d.homeCareHours) ? { careRequirement: d.homeCareHours } : {}),
     ...(LEVEL_KEYS.includes(d.homeCareLevel) ? { careLevel: d.homeCareLevel } : {}),
+    durationDays: parseDurationDays(d.homeDurationDays),
     ...(d.homeOxygen === 'yes' ? { equipOxygen: true, equipOxygenLpm: parseHomeOxygenLpm(d.oxygenLpm) } : {}),
     ...(d.homeOxygen === 'no' ? { equipOxygen: false } : {}),
     // Whitespace-only counts as not entered; otherwise the text goes exactly as typed.
@@ -179,8 +217,9 @@ const HISTORY_LABEL = 'Medical History:';
 const HEADER = /^Home Healthcare v1 \(address (0|[1-9]\d{0,3}), history (0|[1-9]\d{0,3})\)$/;
 const CARE_LINES = [
   ['caretaker', /^Nurse \/ Caretaker: (Nurse|Caretaker|Nurse, Caretaker)$/],
-  ['hours', /^Care Requirement: (12 Hours|24 Hours)$/],
-  ['level', /^Care Level: (Full ICU|Semi ICU)$/],
+  ['hours', /^Care Requirement: (12 Hours|24 Hours|One Time)$/],
+  ['level', /^Care Level: (Bedridden|Moving|Full ICU|Semi ICU)$/],
+  ['duration', /^Duration of Service Requirement: ([1-9]\d*) days?$/],
   ['oxygen', /^Oxygen: (No|Yes \((\d{1,2}(?:\.\d)?) LPM\))$/],
 ];
 const INVALID = Object.freeze({ ok: false });
@@ -207,6 +246,7 @@ export function parseHomeDescription(text) {
         const found = CARE_LINES[next][1].exec(line);
         if (found) {
           care[CARE_LINES[next][0]] = found[1];
+          if (CARE_LINES[next][0] === 'duration') care.durationDays = Number(found[1]);
           if (CARE_LINES[next][0] === 'oxygen' && found[2] !== undefined) care.oxygenLpm = Number(found[2]);
           matched = true;
           next += 1;
@@ -247,10 +287,13 @@ export const isNewHomeRequest = (request) => !!request && request.serviceKey ===
 // when it was not answered. `t` is the app's translate function.
 export function homeCareFromRequest(request, t) {
   const keys = String((request && request.caretakerTypes) || '').split(',').filter((key) => CARETAKER_KEYS.includes(key));
-  const hours = request && HOURS_KEYS.includes(request.careRequirement) ? t(HOURS_LABEL_KEYS[request.careRequirement]) : null;
-  const level = request && request.careLevel ? (LEVEL_FROM_STORED[request.careLevel] ? t(LEVEL_FROM_STORED[request.careLevel]) : String(request.careLevel)) : null;
+  const hours = request && HOURS_KEYS.includes(request.careRequirement) ? homeText(t, HOURS_LABEL_KEYS[request.careRequirement]) : null;
+  const level = request && request.careLevel ? (LEVEL_FROM_STORED[request.careLevel] ? homeText(t, LEVEL_FROM_STORED[request.careLevel]) : String(request.careLevel)) : null;
+  const parsed = request && request.description ? parseHomeDescription(request.description) : null;
+  const durationDays = parsed && parsed.ok && parsed.care && parsed.care.durationDays ? parsed.care.durationDays : null;
+  const duration = durationDays ? `${durationDays} ${durationDays === 1 ? 'day' : 'days'}` : null;
   let oxygen = null;
   if (request && request.equipOxygen === true) oxygen = request.equipOxygenLpm != null ? t('home_oxygen_lpm_value', { n: request.equipOxygenLpm }) : t('answer_yes');
   else if (request && request.equipOxygen === false) oxygen = t('answer_no');
-  return { caretakers: keys.length ? keys.map((key) => t(CARETAKER_LABEL_KEYS[key])).join(', ') : null, hours, level, oxygen };
+  return { caretakers: keys.length ? keys.map((key) => t(CARETAKER_LABEL_KEYS[key])).join(', ') : null, hours, level, duration, oxygen };
 }

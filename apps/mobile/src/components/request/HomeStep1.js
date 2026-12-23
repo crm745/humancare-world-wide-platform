@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { ChevronDown, MapPin } from 'lucide-react-native';
 import { genderLabels } from '../../lib/genderLabels';
@@ -98,7 +98,8 @@ export function HomeStep1() {
           <MultilineInput
             multiline textAlignVertical="top" value={draft.homeAddress} onChangeText={(homeAddress) => updateDraft({ homeAddress })}
             accessibilityLabel={t('field_home_address')} placeholder={t('field_home_address_placeholder')} placeholderTextColor="#97A4B8"
-            className="min-h-[72px] flex-1 p-0 font-inter text-[14px] leading-[21px] text-ink"
+            className="min-h-[72px] flex-1 border-0 p-0 font-inter text-[14px] leading-[21px] text-ink outline-none"
+            style={Platform.OS === 'web' ? { outlineStyle: 'none', outlineWidth: 0, borderWidth: 0 } : { borderWidth: 0 }}
           />
         </View>
         <FieldError>{addressError}</FieldError>

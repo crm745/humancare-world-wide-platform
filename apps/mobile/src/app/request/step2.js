@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { Platform, TextInput, View } from 'react-native';
 import { useFormInput } from '../../components/keyboard';
 import { router } from 'expo-router';
 import { Accessibility, Activity, BedDouble, PersonStanding } from 'lucide-react-native';
@@ -25,9 +25,9 @@ import { isCorporateService } from '../../lib/corporateMedical';
 
 // The description is multiline: Return adds a line, and the cursor line stays above the keyboard while it grows. It is its own component
 // because it has to sit below the form (the hook reads the form it is in).
-function DescriptionInput(props) {
+function DescriptionInput({ style, ...props }) {
   const form = useFormInput({ multiline: true });
-  return <TextInput {...form} {...props} />;
+  return <TextInput {...form} {...props} style={[Platform.OS === 'web' ? { outlineStyle: 'none', outlineWidth: 0, borderWidth: 0 } : { borderWidth: 0 }, style]} />;
 }
 
 const MOBILITY_ICONS = { bedridden: BedDouble, wheelchair: Accessibility, walking: PersonStanding };
@@ -65,7 +65,7 @@ function GenericStep2() {
   // The other services keep their own questions (Travel type for Commercial Air, care level, mobility, on-board equipment, urgency).
   const problems = charter ? [
     ['critical', !organ && !orderedCriticalLevels(draft.criticalLevel).length],
-    ['oxygen', !organ && (typeof draft.oxygenRequired !== 'boolean' || (draft.oxygenRequired && !isOxygenFlow(draft.oxygenFlowLpm)))],
+    ['oxygen', !organ && draft.oxygenRequired === true && !isOxygenFlow(draft.oxygenFlowLpm)],
     ['files', needsDocument(draft)],
   ] : [
     ['desc', presentIssueMissing(draft)],
@@ -112,14 +112,14 @@ function GenericStep2() {
 
       {charter && (
         <Anchor id="oxygen">
-          <FieldHeader title={t('req_oxygen_required')} required={!organ} />
+          <FieldHeader title={t('req_oxygen_required')} />
           <ChoiceChips
-            columns={2} label={t('req_oxygen_required')} disabled={organ} value={organ ? '' : draft.oxygenRequired === true ? 'yes' : draft.oxygenRequired === false ? 'no' : ''}
-            // Choosing No hides the flow rate and forgets what was typed, so it can never be sent with "No".
+            clearable columns={2} label={t('req_oxygen_required')} disabled={organ} value={organ ? '' : draft.oxygenRequired === true ? 'yes' : draft.oxygenRequired === false ? 'no' : ''}
+            // Choosing No or clearing hides the flow rate and forgets what was typed, so it can never be sent without "Yes".
             onChange={(v) => updateDraft(v === 'yes' ? { oxygenRequired: true } : { oxygenRequired: v === 'no' ? false : null, oxygenFlowLpm: '' })}
             options={[{ value: 'yes', label: t('req_yes') }, { value: 'no', label: t('req_no') }]}
           />
-          <FieldError>{organ ? null : attempted && typeof draft.oxygenRequired !== 'boolean' ? t('req_required') : serverError('oxygenRequired')}</FieldError>
+          <FieldError>{organ ? null : serverError('oxygenRequired')}</FieldError>
           {!organ && draft.oxygenRequired === true && (
             <Field
               required className="mt-3" label={t('req_oxygen_flow')} placeholder={t('req_oxygen_flow_placeholder')} keyboardType="number-pad"

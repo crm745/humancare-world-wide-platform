@@ -29,9 +29,9 @@ const t = (key, values) => {
 const day = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const OFFICE = 'Plot 14, Andheri East,\nMumbai, Maharashtra 400069';
 const DRAFT = {
-  service: 'corporate', name: 'Asha Nair', gender: 'Female', corpCompany: 'Acme Industries Pvt Ltd', corpEmployees: '250', corpProgrammes: ['events', 'doctor'],
+  service: 'corporate', name: 'Asha Nair', gender: 'Female', corpCompany: 'Acme Industries Pvt Ltd', corpProgrammes: ['ambulance'],
   corpAny: 'Two doctors on site.', corpSpecial: 'Night shift cover.',
-  cc: '+91', phone: '9876543210', phoneCountry: 'IN', date: day(5), corpOfficeAddress: OFFICE, corpOfficeCountry: 'United Arab Emirates', corpOfficeCountryIso: 'AE',
+  cc: '+91', phone: '9876543210', phoneCountry: 'IN', date: day(5), corpOfficeAddress: OFFICE,
 };
 // A request as saved NOW: all eleven fields (REQ- reference; the office is in origin / country).
 const STORED = {
@@ -45,9 +45,9 @@ const EARLIER = { ...STORED, referenceNumber: 'CASE-1042', patientContact: null,
 const OLD = { ...STORED, referenceNumber: 'REQ-1010', origin: 'Pune', destination: 'Pune', companyName: null, employeeCount: null, selectedProgrammes: null, description: 'Annual checkups for 200 staff.', urgency: 'planned' };
 
 describe('the contract with the server', () => {
-  test('the seven programmes, their English names, the genders and the limits are the backend\'s', () => {
+  test('the eight programmes, their English names, the genders and the limits are the backend\'s', () => {
     expect(PROGRAMME_KEYS).toEqual(backend.PROGRAMME_KEYS);
-    expect(PROGRAMME_KEYS).toHaveLength(7);
+    expect(PROGRAMME_KEYS).toHaveLength(8);
     expect(PROGRAMME_LABELS).toEqual(backend.PROGRAMMES);
     expect(GENDERS).toEqual(['Male', 'Female', 'Other']);
     expect([COMPANY_MAX, EMPLOYEES_MAX, TEXT_MAX]).toEqual([backend.COMPANY_MAX, backend.EMPLOYEES_MAX, backend.TEXT_MAX]);
@@ -82,21 +82,18 @@ describe('the eleven fields: what is required', () => {
   });
   test('each required field is checked on its own, in page order', () => {
     expect(wrong({ ...DRAFT, corpCompany: '' })).toEqual(['company']);
-    expect(wrong({ ...DRAFT, corpEmployees: '' })).toEqual(['employees']);
     expect(wrong({ ...DRAFT, name: '' })).toEqual(['name']);
     expect(wrong({ ...DRAFT, gender: '' })).toEqual(['gender']);
     expect(wrong({ ...DRAFT, phone: '' })).toEqual(['phone']);
     expect(wrong({ ...DRAFT, corpProgrammes: [] })).toEqual(['programmes']);
     expect(wrong({ ...DRAFT, date: '' })).toEqual(['date']);
     expect(wrong({ ...DRAFT, corpOfficeAddress: '' })).toEqual(['address']);
-    expect(wrong({ ...DRAFT, corpOfficeCountryIso: '', corpOfficeCountry: '' })).toEqual(['country']);
-    expect(wrong({ service: 'corporate', name: '', gender: '', corpCompany: '', corpEmployees: '', corpProgrammes: [], phone: '', cc: '+91', date: '', corpOfficeAddress: '', corpOfficeCountryIso: '' }))
-      .toEqual(['company', 'employees', 'name', 'gender', 'phone', 'programmes', 'date', 'address', 'country']);
+    expect(wrong({ service: 'corporate', name: '', gender: '', corpCompany: '', corpProgrammes: [], phone: '', cc: '+91', date: '', corpOfficeAddress: '' }))
+      .toEqual(['company', 'name', 'gender', 'phone', 'programmes', 'date', 'address']);
   });
-  test('No. of Employees and Name of Employee are separate: neither satisfies the other', () => {
-    expect(wrong({ ...DRAFT, name: '', corpEmployees: '250' })).toEqual(['name']);
-    expect(wrong({ ...DRAFT, name: '250', corpEmployees: '' })).toEqual(['employees', 'name']);
-    expect(wrong({ ...DRAFT, corpEmployees: 'Asha Nair' })).toEqual(['employees']);
+  test('Name of Employee is validated independently', () => {
+    expect(wrong({ ...DRAFT, name: '' })).toEqual(['name']);
+    expect(wrong({ ...DRAFT, name: '250' })).toEqual(['name']);
   });
   test('Patient Contact: a number valid for the selected country code (the usual phone rule)', () => {
     expect(wrong({ ...DRAFT, phone: '98765 43210' })).toEqual([]);
@@ -112,7 +109,7 @@ describe('the eleven fields: what is required', () => {
     expect(wrong({ ...DRAFT, date: day(0) })).toEqual([]); // today
     expect(wrong({ ...DRAFT, date: day(-1) })).toEqual(['date']);
   });
-  test('Office Address: required, any lines, at most 2,000 characters, refused (never cut) above that', () => {
+  test('Service Required Location: required, any lines, at most 2,000 characters, refused (never cut) above that', () => {
     const { officeAddressProblem, ADDRESS_MAX } = lib;
     expect(ADDRESS_MAX).toBe(2000);
     expect(officeAddressProblem(OFFICE)).toBeNull();
@@ -122,15 +119,6 @@ describe('the eleven fields: what is required', () => {
     for (const empty of ['', '   ', '\n\n', null, undefined]) expect(officeAddressProblem(empty)).toBe('required');
     expect(officeAddressProblem('a\u0000b')).toBe('characters');
     expect(wrong({ ...DRAFT, corpOfficeAddress: 'A'.repeat(2001) })).toEqual(['address']);
-  });
-  test('Office Country: a country from the list, chosen on its own; the phone\'s country code neither sets nor satisfies it', () => {
-    const { isValidOfficeCountry } = lib;
-    for (const ok of ['IN', 'AE', 'GB', 'US']) expect(isValidOfficeCountry(ok)).toBe(true);
-    for (const bad of ['', 'ZZ', 'XX', 'India', 'IND', 'in', null, undefined, 91]) expect({ bad, valid: isValidOfficeCountry(bad) }).toEqual({ bad, valid: false });
-    // an Indian phone code, no office country chosen: the country is still missing
-    expect(wrong({ ...DRAFT, cc: '+91', phoneCountry: 'IN', corpOfficeCountryIso: '', corpOfficeCountry: '' })).toEqual(['country']);
-    // a +971 phone with an Indian office is fine, and so is the reverse
-    expect(wrong({ ...DRAFT, cc: '+971', phone: '501234567', phoneCountry: 'AE', corpOfficeCountryIso: 'IN', corpOfficeCountry: 'India' })).toEqual([]);
   });
   test('Company Name: not blank, one line, at most 191 characters', () => {
     expect(companyProblem('Acme')).toBeNull();
@@ -164,53 +152,34 @@ describe('what is sent', () => {
   test('exactly the fields the server accepts, accepted by the real backend validator', () => {
     const payload = buildCorporatePayload(DRAFT);
     expect(Object.keys(payload).sort()).toEqual([
-      'anyRequirement', 'companyName', 'employeeCount', 'officeAddress', 'officeCountry', 'patientContact', 'patientGender', 'patientName', 'preferredDate', 'programmes', 'serviceKey', 'serviceType',
+      'anyRequirement', 'companyName', 'officeAddress', 'patientContact', 'patientGender', 'patientName', 'preferredDate', 'programmes', 'serviceKey', 'serviceType',
       'specialRequirement', 'utcOffsetMinutes',
     ]);
     expect(payload).toEqual({
-      serviceType: 'Corporate Medical Solutions', serviceKey: 'corporate', companyName: 'Acme Industries Pvt Ltd', employeeCount: 250, patientName: 'Asha Nair', patientGender: 'Female',
-      patientContact: '+91 98765 43210', preferredDate: day(5), utcOffsetMinutes: 0 - new Date().getTimezoneOffset(), officeAddress: OFFICE, officeCountry: 'AE',
-      programmes: ['doctor', 'events'], anyRequirement: 'Two doctors on site.', specialRequirement: 'Night shift cover.',
+      serviceType: 'Corporate Medical Solutions', serviceKey: 'corporate', companyName: 'Acme Industries Pvt Ltd', patientName: 'Asha Nair', patientGender: 'Female',
+      patientContact: '+91 98765 43210', preferredDate: day(5), utcOffsetMinutes: 0 - new Date().getTimezoneOffset(), officeAddress: OFFICE,
+      programmes: ['ambulance'], anyRequirement: 'Two doctors on site.', specialRequirement: 'Night shift cover.',
     });
-    expect(typeof payload.employeeCount).toBe('number');
     const { data, error } = backend.validateCorporateRequest(payload);
     expect(error).toBeUndefined();
     expect(data).toMatchObject({
-      companyName: 'Acme Industries Pvt Ltd', employeeCount: 250, patientName: 'Asha Nair', patientGender: 'Female', selectedProgrammes: ['doctor', 'events'],
-      patientContact: '+91 98765 43210', origin: OFFICE, country: 'United Arab Emirates', destination: '',
+      companyName: 'Acme Industries Pvt Ltd', employeeCount: null, patientName: 'Asha Nair', patientGender: 'Female', selectedProgrammes: ['ambulance'],
+      patientContact: '+91 98765 43210', origin: OFFICE, country: '', destination: '',
     });
     expect(data.preferredDate).toBe(day(5));
   });
-  test('the phone number and the Office Country are separate in the body: the office country is the picked ISO code whatever the phone code is', () => {
-    const a = buildCorporatePayload({ ...DRAFT, cc: '+971', phone: '501234567', phoneCountry: 'AE', corpOfficeCountryIso: 'IN', corpOfficeCountry: 'India' });
-    expect([a.patientContact, a.officeCountry]).toEqual(['+971 50 123 4567', 'IN']);
-    expect(backend.validateCorporateRequest(a).data).toMatchObject({ patientContact: '+971 50 123 4567', country: 'India' });
-    const b = buildCorporatePayload({ ...DRAFT, cc: '+91', phone: '9876543210', phoneCountry: 'IN', corpOfficeCountryIso: 'GB', corpOfficeCountry: 'United Kingdom' });
-    expect([b.patientContact, b.officeCountry]).toEqual(['+91 98765 43210', 'GB']);
-    expect(backend.validateCorporateRequest(b).data.country).toBe('United Kingdom');
+  test('the phone number uses its own country code', () => {
+    const a = buildCorporatePayload({ ...DRAFT, cc: '+971', phone: '501234567', phoneCountry: 'AE' });
+    expect(a.patientContact).toBe('+971 50 123 4567');
+    expect(backend.validateCorporateRequest(a).data).toMatchObject({ patientContact: '+971 50 123 4567', country: '' });
   });
-  test('the Office Address goes exactly as typed (never trimmed or cut), up to 2,000 characters', () => {
-    const typed = '  Plot 14\r\n  Andheri East  ';
-    expect(buildCorporatePayload({ ...DRAFT, corpOfficeAddress: typed }).officeAddress).toBe(typed);
-    const longest = 'A'.repeat(2000);
-    const body = buildCorporatePayload({ ...DRAFT, corpOfficeAddress: longest });
-    expect(body.officeAddress).toHaveLength(2000);
-    expect(backend.validateCorporateRequest(body).data.origin).toHaveLength(2000);
-  });
-  test('the contact formatter and the date rule agree with Home Healthcare\'s (these are copies, kept in step)', () => {
-    const home = require('../homeHealthcare');
-    for (const [cc, number] of [['+91', '9876543210'], ['+91', '09876543210'], ['+971', '501234567'], ['+44', '7911123456'], ['+1', '2025550123'], ['+91', '12'], ['', '']]) {
-      expect({ cc, number, same: lib.contactNumber(cc, number) }).toEqual({ cc, number, same: home.contactNumber(cc, number) });
-    }
-    const now = new Date(2026, 10, 18, 9, 30);
-    for (const value of ['2026-11-17', '2026-11-18', '2026-11-19', '2026-02-30', '', 'x', null]) expect({ value, same: lib.isValidServiceDate(value, now) }).toEqual({ value, same: home.isValidServiceDate(value, now) });
-  });
-  test('the programmes go as keys in the list\'s order, whatever order they were tapped in; every combination is accepted by the server', () => {
-    expect(buildCorporatePayload({ ...DRAFT, corpProgrammes: ['events', 'pre_employment_health_checkup', 'doctor'] }).programmes).toEqual(['doctor', 'events', 'pre_employment_health_checkup']);
-    expect(buildCorporatePayload({ ...DRAFT, corpProgrammes: PROGRAMME_KEYS.slice().reverse() }).programmes).toEqual(PROGRAMME_KEYS);
+  test('only one programme is sent as a single-element array and every option is accepted by the server', () => {
+    expect(buildCorporatePayload({ ...DRAFT, corpProgrammes: ['teleconsultation'] }).programmes).toEqual(['teleconsultation']);
+    expect(buildCorporatePayload({ ...DRAFT, corpProgrammes: ['hmr'] }).programmes).toEqual(['hmr']);
+    expect(buildCorporatePayload({ ...DRAFT, corpProgrammes: ['teleconsultation', 'hmr'] }).programmes).toEqual(['teleconsultation']);
     for (const key of PROGRAMME_KEYS) expect(backend.validateCorporateRequest(buildCorporatePayload({ ...DRAFT, corpProgrammes: [key] })).error).toBeUndefined();
     // a key the form does not know is dropped, never sent
-    expect(buildCorporatePayload({ ...DRAFT, corpProgrammes: ['doctor', 'dentist'] }).programmes).toEqual(['doctor']);
+    expect(buildCorporatePayload({ ...DRAFT, corpProgrammes: ['dentist', 'ambulance'] }).programmes).toEqual(['ambulance']);
   });
   test('an empty requirement is left out; the text is otherwise sent exactly as typed', () => {
     const none = buildCorporatePayload({ ...DRAFT, corpAny: '', corpSpecial: '   \n ' });
@@ -240,8 +209,10 @@ describe('reading a stored request', () => {
     // the same answer as the server's reader
     expect(corporateFieldsOf(STORED)).toEqual(backend.corporateFieldsOf(STORED));
   });
-  test('every older Corporate Medical request is not new, here and on the server', () => {
-    for (const old of [OLD, { serviceKey: 'corporate' }, { ...STORED, companyName: null }, { ...STORED, employeeCount: null }, { ...STORED, selectedProgrammes: null }, { ...STORED, selectedProgrammes: '["doctor"]' },
+  test('every older Corporate Medical request is not new, here and on the server (null employeeCount is valid)', () => {
+    expect(isNewCorporateRequest({ ...STORED, employeeCount: null })).toBe(true);
+    expect(backend.isNewCorporateFormat({ ...STORED, employeeCount: null })).toBe(true);
+    for (const old of [OLD, { serviceKey: 'corporate' }, { ...STORED, companyName: null }, { ...STORED, selectedProgrammes: null }, { ...STORED, selectedProgrammes: '["doctor"]' },
       { ...STORED, selectedProgrammes: [] }, { ...STORED, selectedProgrammes: ['dentist'] }, { ...STORED, employeeCount: '250' }, { ...STORED, description: 'free text' }, { ...STORED, serviceKey: 'homecare' }, null]) {
       expect(isNewCorporateRequest(old)).toBe(false);
       expect(backend.isNewCorporateFormat(old)).toBe(false);
@@ -268,21 +239,21 @@ describe('reading a stored request', () => {
 
 describe('the review step', () => {
   const v = reviewView(DRAFT, { key: 'corporate', title: 'Corporate Medical Solutions' }, t);
-  test('Patient shows the company, the employees, the Name of Employee, the Gender, the Patient Contact, the Preferred Date, the Office Address and the Office Country, each on its own', () => {
+  test('Patient shows the company, Name of Employee, Gender, Patient Contact, Preferred Date, and Service Required Location, each on its own', () => {
     const shownDate = require('../requestDetailsView').formatDateOnly(DRAFT.date);
     expect(v.patient.fields.map((f) => [f.key, f.label, f.value])).toEqual([
-      ['company', 'Company Name', 'Acme Industries Pvt Ltd'], ['employees', 'No. of Employees', '250'], ['name', 'Name of Employee', 'Asha Nair'], ['gender', 'Gender', 'Female'],
-      ['contact', 'Patient Contact', '+91 98765 43210'], ['serviceDate', 'Preferred Date', shownDate], ['officeAddress', 'Office Address', OFFICE], ['officeCountry', 'Office Country', 'United Arab Emirates'],
+      ['company', 'Company Name', 'Acme Industries Pvt Ltd'], ['name', 'Name of Employee', 'Asha Nair'], ['gender', 'Gender', 'Female'],
+      ['contact', 'Patient Contact', '+91 98765 43210'], ['serviceDate', 'Preferred Date', shownDate], ['officeAddress', 'Service Required Location', OFFICE],
     ]);
     expect(v.patient.fields.map((f) => f.label)).not.toContain('Country'); // never labelled as the patient's country
   });
-  test('the Office Address keeps its line breaks on the review step and is not drawn as a route', () => {
+  test('the Service Required Location keeps its line breaks on the review step and is not drawn as a route', () => {
     expect(v.patient.fields.find((f) => f.key === 'officeAddress').value).toContain('\n');
     expect(v.trip).toEqual({ from: '', to: '', rows: [] });
   });
-  test('the medical section shows the programmes by name (in the list\'s order) and the two requirements as typed', () => {
+  test('the medical section shows the selected programme by name and the two requirements as typed', () => {
     expect(v.medical.details.map((f) => [f.key, f.label, f.value])).toEqual([
-      ['programmes', 'Programmes', 'Doctor, Events'], ['anyRequirement', 'Any Requirement', 'Two doctors on site.'], ['specialRequirement', 'Special Requirement', 'Night shift cover.'],
+      ['programmes', 'Programmes', 'Ambulance'], ['anyRequirement', 'Any Requirement', 'Two doctors on site.'], ['specialRequirement', 'Special Requirement', 'Night shift cover.'],
     ]);
     expect(v.medical.details[0].value).not.toMatch(/[[\]"]/);
   });
@@ -299,7 +270,7 @@ describe('the review step', () => {
   });
   test('fieldsFor lists exactly the fields this form collects', () => {
     expect(Object.keys(fieldsFor('corporate')).sort()).toEqual([
-      'cc', 'corpAny', 'corpCompany', 'corpEmployees', 'corpOfficeAddress', 'corpOfficeCountry', 'corpProgrammes', 'corpSpecial', 'date', 'gender', 'name', 'phone',
+      'cc', 'corpAny', 'corpCompany', 'corpOfficeAddress', 'corpProgrammes', 'corpSpecial', 'date', 'gender', 'name', 'phone',
     ]);
   });
 });
@@ -315,7 +286,7 @@ describe('Request Details', () => {
     expect(view.patient.fields.find((f) => f.key === 'name').label).toBe('Name of Employee');
     expect(view.patient.fields.find((f) => f.key === 'contact').label).toBe('Patient Contact');
     expect(view.patient.fields.find((f) => f.key === 'serviceDate').label).toBe('Preferred Date');
-    expect(view.patient.fields.find((f) => f.key === 'officeAddress').label).toBe('Office Address');
+    expect(view.patient.fields.find((f) => f.key === 'officeAddress').label).toBe('Service Required Location');
     expect(view.patient.fields.find((f) => f.key === 'officeCountry').label).toBe('Office Country');
     expect(view.patient.fields.map((f) => f.key)).not.toContain('country'); // the generic patient-country row is never drawn for it
     const medical = Object.fromEntries(view.medical.details.map((f) => [f.key, f.value]));
@@ -407,20 +378,18 @@ describe('the form screens', () => {
     expect(read('app/request/step1.js')).toContain('if (isCorporateService(draft.service)) return <CorporateStep1 />;');
     expect(read('app/request/step2.js')).toContain('if (isCorporateService(draft.service)) return <CorporateStep2 />;');
   });
-  test('Step 1 asks the nine required fields, Step 2 the two optional ones; neither asks for documents or urgency', () => {
+  test('Step 1 asks the seven required fields, Step 2 the two optional ones; neither asks for documents or urgency', () => {
     const one = read('components/request/CorporateStep1.js');
-    for (const id of ['company', 'employees', 'name', 'gender', 'phone', 'programmes', 'date', 'address', 'country']) expect(one).toContain(`<Anchor id="${id}">`);
-    for (const key of ['corpCompany', 'corpEmployees', 'corpProgrammes', 'draft.name', 'draft.gender', 'draft.phone', 'draft.cc', 'draft.date', 'corpOfficeAddress', 'corpOfficeCountry', 'corpOfficeCountryIso']) expect(one).toContain(key);
+    for (const id of ['company', 'name', 'gender', 'phone', 'programmes', 'date', 'address']) expect(one).toContain(`<Anchor id="${id}">`);
+    for (const key of ['corpCompany', 'corpProgrammes', 'draft.name', 'draft.gender', 'draft.phone', 'draft.cc', 'draft.date', 'corpOfficeAddress']) expect(one).toContain(key);
     expect(one).toContain('<HomeDateField'); // Home Healthcare's date picker (today or later)
     expect(one).toContain('pickRequestPhoneCountry(draft, code)'); // the usual international phone input and code picker
-    expect(one).toContain('<MultilineInput'); // the Office Address is multiline
-    // the office country has its own picker and its own draft keys: the phone's picker only changes the dialling code, and neither touches the patient-country keys
-    expect(one).toContain('updateDraft({ corpOfficeCountryIso: code, corpOfficeCountry: nameOf(code) })');
+    expect(one).toContain('<MultilineInput'); // Service Required Location is multiline
     expect(one).not.toContain('pickRequestCountry'); // (the patient-country helper)
     expect(one).not.toMatch(/draft\.country\b|draft\.countryIso|countryIso: /); // never the patient-country fields
-    expect(one).toContain('multiple columns={2}'); // the programmes are a multi-select
-    expect(one).toContain('PROGRAMME_KEYS.map');
-    expect(one).toContain("replace(/[^0-9]/g, '')"); // the count takes digits only
+    expect(one).toContain('<Select'); // the programmes use single-select dropdown
+    expect(one).not.toContain('MultiSelect');
+    expect(one).toContain('PROGRAMME_KEYS');
     const two = read('components/request/CorporateStep2.js');
     for (const id of ['any', 'special']) expect(two).toContain(`id="${id}"`);
     for (const key of ['corpAny', 'corpSpecial']) expect(two).toContain(key);

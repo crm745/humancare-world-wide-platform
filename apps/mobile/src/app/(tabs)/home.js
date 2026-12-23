@@ -5,6 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Plus } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../../state/AppContext';
+import { useNetwork } from '../../state/NetworkContext';
 import { HOME_SERVICES } from '../../data/mock';
 import { apiGet } from '../../lib/api';
 import { registerForPushNotifications } from '../../lib/pushNotifications';
@@ -29,6 +30,7 @@ import { SosBar } from '../../components/home/SosBar';
 import { COLORS } from '../../theme/colors';
 import { useRetryOnRestore } from '../../lib/useRetryOnRestore';
 import { useRefreshOnFocus } from '../../lib/useTabRefresh';
+import { useFitScroll } from '../../lib/useFitScroll';
 
 const TAB_BAR = 64;
 const MAX_WIDTH = 720;
@@ -36,6 +38,7 @@ const HOME_TILES = HOME_SERVICES;
 
 export default function Home() {
   const { t, toast, isCorporate, profile } = useApp();
+  const net = useNetwork();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const tablet = width >= 600;
@@ -77,6 +80,12 @@ export default function Home() {
 
   // The active requests (the SAME rule as the Active filter of My Requests, lib/myRequestsView.js isActiveRequest): the card for exactly one; nothing for none or for two or more (the Tracking tab).
   const activeSection = homeActiveSection(requests.map(toListItem));
+  const unavailable = net.isOffline || net.isServerDown || (!isCorporate && Boolean(error) && !home);
+  const fit = useFitScroll(unavailable);
+  const handleRetry = useCallback(() => {
+    if (net.isOffline || net.isServerDown || isCorporate) net.check();
+    if (!isCorporate) reload();
+  }, [net, isCorporate, reload]);
 
   const openTile = (s) => (s.route ? router.push(s.route) : openService(s.key));
 
@@ -89,44 +98,53 @@ export default function Home() {
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: TAB_BAR + insets.bottom + sosH + 16 }}
         showsVerticalScrollIndicator={false}
+        scrollEnabled={fit.scrollEnabled}
+        onLayout={fit.onLayout}
+        onContentSizeChange={fit.onContentSizeChange}
         refreshControl={isCorporate ? undefined : <AppRefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
         <View style={{ width: '100%', maxWidth: MAX_WIDTH, alignSelf: 'center', paddingHorizontal: 18, paddingTop: 18 }}>
-          <Greeting name={isCorporate ? profile.name : firstName} />
-
-          {isCorporate ? (
-            <Pressable onPress={() => router.push('/corporate-new-case')} style={{ marginBottom: 18, borderRadius: 18, overflow: 'hidden' }}>
-              <LinearGradient colors={[COLORS.primary, COLORS.primaryPressed]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
-                <View style={{ flex: 1 }}>
-                  <Text className="font-inter-black" style={{ fontSize: 16.5, color: '#FFFFFF' }}>{t('btn_initiate_new_case')}</Text>
-                  <Text style={{ marginTop: 7, fontSize: 13.5, color: '#FFFFFF', opacity: 0.9 }}>{t('createReqSub')}</Text>
-                </View>
-                <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center' }}>
-                  <Plus size={17} color="#FFFFFF" strokeWidth={2.4} />
-                </View>
-              </LinearGradient>
-            </Pressable>
+          {unavailable ? (
+            <LoadFailure titleKey="lf_title_home" error={error} onRetry={handleRetry} />
           ) : (
             <>
-              <DraftNotice />
-              <BannerCarousel width={contentW - 36} tablet={tablet} onRequest={() => router.push('/all-services')} />
-              {error && !home && <LoadFailure titleKey="lf_title_home" error={error} onRetry={reload} />}
-              {activeSection.visible && (
-                <Reveal animate={arrivesLater}>
-                  <ActiveRequestsSection
-                    section={activeSection}
-                    onOpen={(item) => router.push({ pathname: '/request-details', params: { id: item.rawId } })}
-                    onTrack={(item) => router.push({ pathname: '/request-tracking', params: { id: item.rawId } })}                  />
-                </Reveal>
+              <Greeting name={isCorporate ? profile.name : firstName} />
+
+              {isCorporate ? (
+                <Pressable onPress={() => router.push('/corporate-new-case')} style={{ marginBottom: 18, borderRadius: 18, overflow: 'hidden' }}>
+                  <LinearGradient colors={[COLORS.primary, COLORS.primaryPressed]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ padding: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
+                    <View style={{ flex: 1 }}>
+                      <Text className="font-inter-black" style={{ fontSize: 16.5, color: '#FFFFFF' }}>{t('btn_initiate_new_case')}</Text>
+                      <Text style={{ marginTop: 7, fontSize: 13.5, color: '#FFFFFF', opacity: 0.9 }}>{t('createReqSub')}</Text>
+                    </View>
+                    <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center' }}>
+                      <Plus size={17} color="#FFFFFF" strokeWidth={2.4} />
+                    </View>
+                  </LinearGradient>
+                </Pressable>
+              ) : (
+                <>
+                  <DraftNotice />
+                  <BannerCarousel width={contentW - 36} tablet={tablet} onRequest={() => router.push('/all-services')} />
+                  {activeSection.visible && (
+                    <Reveal animate={arrivesLater}>
+                      <ActiveRequestsSection
+                        section={activeSection}
+                        onOpen={(item) => router.push({ pathname: '/request-details', params: { id: item.rawId } })}
+                        onTrack={(item) => router.push({ pathname: '/request-tracking', params: { id: item.rawId } })}
+                      />
+                    </Reveal>
+                  )}
+                </>
               )}
+
+              <ServicesGrid
+                services={HOME_TILES}
+                onPressService={openTile}
+                onViewAll={() => router.push('/all-services')}
+              />
             </>
           )}
-
-          <ServicesGrid
-            services={HOME_TILES}
-            onPressService={openTile}
-            onViewAll={() => router.push('/all-services')}
-          />
         </View>
       </ScrollView>
 

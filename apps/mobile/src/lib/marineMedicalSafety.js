@@ -17,8 +17,8 @@ export const isMarineService = (serviceKey) => serviceKey === MARINE_SERVICE_KEY
 
 // The patient sees this choice as "Service Scope". Sent as `serviceScope`; the server keeps it in transfer_scope.
 export const MARINE_SCOPES = ['domestic', 'international'];
-// The Critical Level options, in the order shown, and the keys the server accepts (the same four as Ground Ambulance and Commercial Air). One or more, or none.
-export const CRITICAL_LEVEL_KEYS = ['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo'];
+// The Critical Level options, in the order shown, and the keys the server accepts. One or more, or none.
+export const CRITICAL_LEVEL_KEYS = ['crit_minor', 'crit_major'];
 export const GENDERS = ['Male', 'Female', 'Other'];
 
 export const NAME_MAX = 191;
@@ -36,20 +36,25 @@ export const MARINE_TEXT = {
   marine_scope_domestic: 'Domestic',
   marine_scope_international: 'International',
   marine_scope_placeholder: 'Domestic or International',
-  marine_origin: 'Origin City / Port',
-  marine_destination: 'Destination City / Port',
+  marine_current_country: 'Current Country',
+  marine_origin: 'Current Location / Port',
+  marine_dest_country: 'Destination Country',
+  marine_destination: 'Destination Location / Port',
   marine_date: 'Date of Service',
   marine_date_clear: 'Clear date',
   marine_history: 'Medical History',
   marine_history_placeholder: 'e.g. Crew member with chest pain since this morning, stable on oxygen.',
   marine_critical: 'Critical Level',
+  crit_minor: 'Minor',
+  crit_major: 'Major',
   marine_oxygen: 'Oxygen',
   marine_oxygen_unanswered: 'Please choose Yes or No.',
   marine_err_age: 'Enter an age from 0 to {{max}}.',
   marine_err_date: 'Enter today or a later date.',
-  marine_err_origin_country: 'This city is not in {{country}}. Pick a city in {{country}}, or change the country.',
-  marine_err_domestic_destination: 'For a Domestic request the destination must be in {{country}}.',
-  marine_err_international_destination: 'For an International request the destination must be in a different country than {{country}}.',
+  marine_err_origin_country: 'This location is not in {{country}}. Pick a location in {{country}}, or change the Current Country.',
+  marine_err_dest_country: 'This location is not in {{country}}. Pick a location in {{country}}, or change the Destination Country.',
+  marine_err_domestic_destination: 'For a Domestic request, Destination Country must be {{country}}.',
+  marine_err_international_destination: 'For an International request, Destination Country must be different from {{country}}.',
   marine_err_too_long: 'Use at most {{max}} characters.',
   marine_err_chars: 'This text contains characters that cannot be saved.',
   marine_err_one_line: 'Enter this on a single line.',
@@ -147,14 +152,53 @@ export function isValidServiceDate(value, now = new Date()) {
 // nothing about a typed one).
 const code = (value) => String(value == null ? '' : value).trim().toUpperCase();
 
-// What is wrong with the two places, or null for each: 'required'; for a picked city 'wrong_country' (the Origin, or a Domestic destination, outside the selected
-// country) or 'same_country' (an International destination inside it).
-export function cityProblems({ scope, countryIso, location, originCity, dest, destCity }) {
+// What is wrong with the Destination Country, or null: 'required', 'wrong_country' (Domestic with a different country), or 'same_country' (International with the same country).
+export function destCountryProblem({ scope, countryIso, destCountryIso }) {
   const iso = code(countryIso);
+  const destIso = code(destCountryIso);
+  if (!destIso) return 'required';
+  if (iso && scope === 'domestic' && destIso !== iso) return 'wrong_country';
+  if (iso && scope === 'international' && destIso === iso) return 'same_country';
+  return null;
+}
+export function destCountryErrorMessage(problem, t, { attempted, countryName }) {
+  if (problem === 'wrong_country') return marineText(t, 'marine_err_domestic_destination', { country: countryName });
+  if (problem === 'same_country') return marineText(t, 'marine_err_international_destination', { country: countryName });
+  if (problem === 'required' && attempted) return t('req_required');
+  return undefined;
+}
+
+// Clear the previously selected location when its country changes and the location no longer belongs to that country.
+export function marineOriginCountryPatch(draft, isoCode, basePatch) {
+  const nextIso = code(isoCode);
+  const prevIso = code(draft && draft.countryIso);
+  const city = draft && draft.originCity;
+  const shouldClear = city ? code(city.countryCode) !== nextIso : Boolean(prevIso && prevIso !== nextIso && String((draft && draft.location) || '').trim());
+  return shouldClear ? { ...basePatch, location: '', originCity: null } : basePatch;
+}
+export function marineDestCountryPatch(draft, isoCode, countryName) {
+  const nextIso = code(isoCode);
+  const prevIso = code(draft && draft.marineDestCountryIso);
+  const city = draft && draft.destCity;
+  const shouldClear = city ? code(city.countryCode) !== nextIso : Boolean(prevIso && prevIso !== nextIso && String((draft && draft.dest) || '').trim());
+  return {
+    marineDestCountry: countryName,
+    marineDestCountryIso: isoCode,
+    ...(shouldClear ? { dest: '', destCity: null } : {}),
+  };
+}
+
+// What is wrong with the two places, or null for each: 'required'; for a picked city 'wrong_country' (Origin outside Current Country, or Domestic dest without destCountry),
+// 'wrong_dest_country' (Destination outside Destination Country), or 'same_country' (International dest inside Current Country when destCountry is absent).
+export function cityProblems({ scope, countryIso, destCountryIso, location, originCity, dest, destCity }) {
+  const iso = code(countryIso);
+  const destIso = code(destCountryIso);
   const out = { location: null, dest: null };
   if (!originCity) { if (!String(location || '').trim()) out.location = 'required'; } else if (iso && code(originCity.countryCode) !== iso) out.location = 'wrong_country';
   if (!destCity) {
     if (!String(dest || '').trim()) out.dest = 'required';
+  } else if (destIso) {
+    if (code(destCity.countryCode) !== destIso) out.dest = 'wrong_dest_country';
   } else if (iso) {
     const inside = code(destCity.countryCode) === iso;
     if (scope === 'domestic' && !inside) out.dest = 'wrong_country';
@@ -164,18 +208,18 @@ export function cityProblems({ scope, countryIso, location, originCity, dest, de
 }
 // The message under a city field, or undefined (a "required" waits for Continue).
 export function cityErrorMessage(problem, kind, t, { attempted, countryName }) {
+  if (problem === 'wrong_dest_country') return marineText(t, 'marine_err_dest_country', { country: countryName });
   if (problem === 'wrong_country') return marineText(t, kind === 'location' ? 'marine_err_origin_country' : 'marine_err_domestic_destination', { country: countryName });
   if (problem === 'same_country') return marineText(t, 'marine_err_international_destination', { country: countryName });
   if (problem === 'required' && attempted) return t('req_required');
   return undefined;
 }
 
-// ---- Oxygen: not answered, Yes (the flow rate is required) or No (no flow rate) ---------------------------------------------------------------------
-// The draft's `marineOxygen` is '' (not answered yet), 'yes' or 'no'. The person must answer before sending. null = nothing wrong; 'unanswered'; 'lpm_required'
-// (Yes, and nothing typed); 'lpm_invalid' (typed, but not 0 < n <= 15 with at most one decimal).
+// ---- Oxygen: optional; unanswered or No (no flow rate), or Yes (the flow rate is required) -----------------------------------------------------
+// The draft's `marineOxygen` is '' (not answered yet), 'yes' or 'no'. null = nothing wrong; 'lpm_required' (Yes, and nothing typed);
+// 'lpm_invalid' (typed, but not 0 < n <= 15 with at most one decimal).
 export function marineOxygenProblem(draft) {
-  if (!draft || (draft.marineOxygen !== 'yes' && draft.marineOxygen !== 'no')) return 'unanswered';
-  if (draft.marineOxygen === 'no') return null;
+  if (!draft || draft.marineOxygen !== 'yes') return null;
   if (!String(draft.oxygenLpm == null ? '' : draft.oxygenLpm).trim()) return 'lpm_required';
   return parseOxygenLpm(draft.oxygenLpm) === null ? 'lpm_invalid' : null;
 }
@@ -183,14 +227,16 @@ export function marineOxygenProblem(draft) {
 // ---- what is wrong, in page order ---------------------------------------------------------------------------------------------------------------------
 // Each is [anchor id, wrong?]; the first wrong one is where the page scrolls to.
 export function marineStep1Problems(d) {
-  const cities = cityProblems({ scope: d.serviceScope, countryIso: d.countryIso, location: d.location, originCity: d.originCity, dest: d.dest, destCity: d.destCity });
+  const cities = cityProblems({ scope: d.serviceScope, countryIso: d.countryIso, destCountryIso: d.marineDestCountryIso, location: d.location, originCity: d.originCity, dest: d.dest, destCity: d.destCity });
+  const destCountryBad = destCountryProblem({ scope: d.serviceScope, countryIso: d.countryIso, destCountryIso: d.marineDestCountryIso }) !== null;
   return [
     ['scope', !MARINE_SCOPES.includes(d.serviceScope)],
     ['name', !isValidMarineName(d.name)],
     ['age', !isValidMarineAge(d.age) || !GENDERS.includes(d.gender)],
-    ['country', !d.countryIso],
     ['phone', !isValidMobileNumber(d.phone, d.cc)],
+    ['country', !d.countryIso],
     ['location', cities.location !== null || freeTextProblem(d.location, { max: CITY_MAX, oneLine: true }) !== null],
+    ['destCountry', destCountryBad],
     ['dest', cities.dest !== null || freeTextProblem(d.dest, { max: CITY_MAX, oneLine: true }) !== null],
   ];
 }
@@ -239,6 +285,7 @@ export function buildMarinePayload(draft, now = new Date()) {
     patientAge: Number(String(d.age).trim()),
     patientGender: d.gender,
     country: d.countryIso,
+    ...(d.marineDestCountryIso ? { destinationCountry: d.marineDestCountryIso } : {}),
     patientContact: contactE164(d.cc, d.phone),
     originCity: cityRef(d.originCity, d.location),
     destinationCity: cityRef(d.destCity, d.dest),
@@ -295,7 +342,7 @@ export function marineFromRequest(request, t) {
   const parsed = parseMarineDescription(request && request.description);
   if (!parsed.ok || !request || !MARINE_SCOPES.includes(request.transferScope)) return null;
   const keys = String(request.careLevel || '').split(',').map((piece) => piece.trim()).filter(Boolean);
-  const levels = keys.map((key) => (CRITICAL_LEVEL_KEYS.includes(key) ? t(key) : key));
+  const levels = keys.map((key) => (CRITICAL_LEVEL_KEYS.includes(key) ? marineText(t, key) : t(key)));
   const lpm = Number(request.equipOxygenLpm);
   let oxygen = null;
   if (request.equipOxygen === true) oxygen = request.equipOxygenLpm != null && Number.isFinite(lpm) && lpm > 0 ? t('equip_oxygen_lpm', { n: lpm }) : t('equip_oxygen');

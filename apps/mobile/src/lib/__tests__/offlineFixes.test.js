@@ -299,7 +299,8 @@ describe('P2: the Can\'t Connect and load-failure designs are reused', () => {
     expect(gate).toContain('<StateView');
     expect(gate).toContain('cantConnectState({ authStatus: reason === \'storage\' ? \'error\' : \'unreachable\', net })');
     expect(gate).not.toMatch(/We can't reach the server|We couldn't open your saved session|'Try again'|Check your connection and try again/);
-    expect(gate).toContain("t('login_btn')");
+    expect(gate).not.toContain("t('login_btn')");
+    expect(gate).toContain('<SosModal');
   });
   test('Personal details uses LoadFailure with its own title, in all six languages', () => {
     expect(read('app/personal-details.js')).toContain('<LoadFailure titleKey="lf_title_profile"');

@@ -49,6 +49,16 @@ const CORPORATE_SERVICE_TYPE = 'Corporate Medical Solutions';
 // The seven programmes, in the order shown. The keys are what is stored and sent; the labels are the English names (the mobile app holds the same list in
 // lib/corporateMedical.js, and a test fails when the two differ).
 const PROGRAMMES = {
+  ambulance: 'Ambulance',
+  teleconsultation: 'Teleconsultation',
+  second_opinion: 'Second Opinion',
+  hospital_assistance: 'Hospital Assistance',
+  home_healthcare: 'Home Healthcare',
+  specialist_consultation: 'Specialist Consultation',
+  diagnostic_test: 'Diagnostic Test',
+  hmr: 'HMR',
+};
+const LEGACY_PROGRAMMES = {
   doctor: 'Doctor',
   nurse: 'Nurse',
   medical_room_management: 'Medical room management',
@@ -57,6 +67,7 @@ const PROGRAMMES = {
   events: 'Events',
   pre_employment_health_checkup: 'Pre-employment health checkup',
 };
+const ALL_PROGRAMMES = { ...PROGRAMMES, ...LEGACY_PROGRAMMES };
 const PROGRAMME_KEYS = Object.keys(PROGRAMMES);
 
 const GENDERS = { male: 'Male', female: 'Female', other: 'Other' };
@@ -190,26 +201,25 @@ function parseCorporateDescription(text) {
 // ---- reading a stored request ------------------------------------------------------------------------------------------------------------------------
 // The programmes of a stored row as an array of valid, distinct keys, or null when it is not one (a JSON string, an object, an empty list, an unknown key ...).
 function storedProgrammes(value) {
-  if (!Array.isArray(value) || value.length === 0 || value.length > PROGRAMME_KEYS.length) return null;
-  if (!value.every((key) => typeof key === 'string' && Object.hasOwn(PROGRAMMES, key))) return null;
+  if (!Array.isArray(value) || value.length === 0 || value.length > Object.keys(ALL_PROGRAMMES).length) return null;
+  if (!value.every((key) => typeof key === 'string' && Object.hasOwn(ALL_PROGRAMMES, key))) return null;
   return new Set(value).size === value.length ? [...value] : null;
 }
 
 // The fields of a stored NEW-format request: { ok: true, companyName, employeeCount, programmes (keys), anyRequirement, specialRequirement, patientContact, preferredDate,
-// officeAddress, officeCountry } or { ok: false }. The last four are '' / null for a request saved before they existed (nothing is invented for it): officeAddress is the origin
-// column and officeCountry the country column, both read ONLY for a new-format request, where they mean the company's office.
+// officeAddress, officeCountry } or { ok: false }. employeeCount may be null and officeCountry '' for requests submitted after those fields were removed.
 function corporateFieldsOf(request) {
   if (!request || request.serviceKey !== CORPORATE_SERVICE_KEY) return INVALID;
   const { companyName, employeeCount } = request;
   if (typeof companyName !== 'string' || companyName.trim() === '') return INVALID;
-  if (!Number.isInteger(employeeCount) || employeeCount < EMPLOYEES_MIN || employeeCount > STORED_EMPLOYEES_MAX) return INVALID;
+  if (employeeCount !== null && employeeCount !== undefined && (!Number.isInteger(employeeCount) || employeeCount < EMPLOYEES_MIN || employeeCount > STORED_EMPLOYEES_MAX)) return INVALID;
   const programmes = storedProgrammes(request.selectedProgrammes);
   if (!programmes) return INVALID;
   const parsed = parseCorporateDescription(request.description);
   if (!parsed.ok) return INVALID;
   const text = (value) => (typeof value === 'string' ? value : '');
   return {
-    ok: true, companyName, employeeCount, programmes, anyRequirement: parsed.any, specialRequirement: parsed.special,
+    ok: true, companyName, employeeCount: employeeCount ?? null, programmes, anyRequirement: parsed.any, specialRequirement: parsed.special,
     patientContact: text(request.patientContact), preferredDate: request.preferredDate || null, officeAddress: text(request.origin), officeCountry: text(request.country),
   };
 }
@@ -237,16 +247,17 @@ function validateCorporateRequest(body, { now = new Date() } = {}) {
   if (hasLineBreak(body.companyName) || /\t/.test(body.companyName)) return { error: 'companyName must be a single line' };
   const companyName = body.companyName.trim();
 
-  // 2. No. of Employees: a whole number (a JSON integer, or a text of digits) from 1 to 10,000
+  // 2. No. of Employees: optional (omitted on new forms; validated if sent by older clients)
   const countMessage = `employeeCount must be a whole number from ${EMPLOYEES_MIN} to ${EMPLOYEES_MAX}`;
-  if (missing(body.employeeCount)) return { error: 'employeeCount is required' };
   let employeeCount = null;
-  if (typeof body.employeeCount === 'number') {
-    employeeCount = Number.isInteger(body.employeeCount) ? body.employeeCount : null;
-  } else if (typeof body.employeeCount === 'string' && /^\d{1,7}$/.test(body.employeeCount.trim())) {
-    employeeCount = Number(body.employeeCount.trim());
+  if (!missing(body.employeeCount)) {
+    if (typeof body.employeeCount === 'number') {
+      employeeCount = Number.isInteger(body.employeeCount) ? body.employeeCount : null;
+    } else if (typeof body.employeeCount === 'string' && /^\d{1,7}$/.test(body.employeeCount.trim())) {
+      employeeCount = Number(body.employeeCount.trim());
+    }
+    if (employeeCount === null || employeeCount < EMPLOYEES_MIN || employeeCount > EMPLOYEES_MAX) return { error: countMessage };
   }
-  if (employeeCount === null || employeeCount < EMPLOYEES_MIN || employeeCount > EMPLOYEES_MAX) return { error: countMessage };
 
   // 3. Name of Employee (a separate field from the count: neither replaces the other)
   if (typeof body.patientName !== 'string') return { error: 'patientName is required' };
@@ -293,10 +304,13 @@ function validateCorporateRequest(body, { now = new Date() } = {}) {
   if (addressProblem) return { error: addressProblem };
   const officeAddress = body.officeAddress.trim();
 
-  // 11. Office Country: an ISO code from the existing country list, stored as its name. Independent of the phone's country code.
-  if (missing(body.officeCountry)) return { error: 'officeCountry is required' };
-  const countryCode = typeof body.officeCountry === 'string' ? body.officeCountry.trim().toUpperCase() : '';
-  if (!/^[A-Z]{2}$/.test(countryCode) || !COUNTRY_NAME.has(countryCode)) return { error: 'officeCountry must be a two-letter ISO 3166-1 country code, for example "IN"' };
+  // 11. Office Country: optional (omitted on new forms; validated if sent by older clients)
+  let countryName = '';
+  if (!missing(body.officeCountry) && String(body.officeCountry).trim() !== '') {
+    const countryCode = typeof body.officeCountry === 'string' ? body.officeCountry.trim().toUpperCase() : '';
+    if (!/^[A-Z]{2}$/.test(countryCode) || !COUNTRY_NAME.has(countryCode)) return { error: 'officeCountry must be a two-letter ISO 3166-1 country code, for example "IN"' };
+    countryName = COUNTRY_NAME.get(countryCode);
+  }
 
   return {
     data: {
@@ -306,9 +320,9 @@ function validateCorporateRequest(body, { now = new Date() } = {}) {
       patientGender: gender,
       patientContact: phone.formatInternational(),
       preferredDate: body.preferredDate,
-      origin: officeAddress, // the Office Address (the column is VARCHAR(2000))
+      origin: officeAddress, // Service Required Location (the column is VARCHAR(2000))
       destination: '',
-      country: COUNTRY_NAME.get(countryCode), // the Office Country's name (NOT the patient's country)
+      country: countryName,
       companyName,
       employeeCount,
       selectedProgrammes,
@@ -318,7 +332,7 @@ function validateCorporateRequest(body, { now = new Date() } = {}) {
 }
 
 module.exports = {
-  CORPORATE_SERVICE_KEY, CORPORATE_SERVICE_TYPE, PROGRAMMES, PROGRAMME_KEYS, GENDERS,
+  CORPORATE_SERVICE_KEY, CORPORATE_SERVICE_TYPE, PROGRAMMES, LEGACY_PROGRAMMES, ALL_PROGRAMMES, PROGRAMME_KEYS, GENDERS,
   COMPANY_MAX, NAME_MIN, NAME_MAX, EMPLOYEES_MIN, EMPLOYEES_MAX, STORED_EMPLOYEES_MAX, TEXT_MAX, FRAME_MAX, ADDRESS_MAX,
   isCorporateStructuredRequest, validateCorporateRequest, composeCorporateDescription, parseCorporateDescription, corporateFieldsOf, isNewCorporateFormat,
   hasDisallowedControl, hasUnpairedSurrogate, calendarDate, patientToday,

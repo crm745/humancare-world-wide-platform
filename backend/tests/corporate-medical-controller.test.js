@@ -37,20 +37,20 @@ const stored = () => mockStore.rows[mockStore.rows.length - 1];
 const inDays = (n) => new Date(Date.now() + n * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 const OFFICE = 'Plot 14, Andheri East,\nMumbai, Maharashtra 400069';
 const goodBody = (extra = {}) => ({
-  serviceType: 'Corporate Medical Solutions', serviceKey: 'corporate', companyName: 'Acme Industries', employeeCount: 250, patientName: 'Asha Nair', patientGender: 'Female',
-  programmes: ['nurse', 'doctor', 'events'], anyRequirement: 'Two doctors on site.', specialRequirement: 'Night shift cover.',
-  patientContact: '+91 98765 43210', preferredDate: inDays(3), utcOffsetMinutes: 0, officeAddress: OFFICE, officeCountry: 'IN', ...extra,
+  serviceType: 'Corporate Medical Solutions', serviceKey: 'corporate', companyName: 'Acme Industries', patientName: 'Asha Nair', patientGender: 'Female',
+  programmes: ['teleconsultation', 'ambulance', 'hmr'], anyRequirement: 'Two doctors on site.', specialRequirement: 'Night shift cover.',
+  patientContact: '+91 98765 43210', preferredDate: inDays(3), utcOffsetMinutes: 0, officeAddress: OFFICE, ...extra,
 });
 
 describe('submitting a Corporate Medical Solutions request', () => {
-  it('saves all eleven fields in their own places', async () => {
+  it('saves all fields in their own places', async () => {
     const r = await post(goodBody());
     expect(r.err).toBeUndefined();
     expect(r.status).toBe(201);
     expect(stored()).toMatchObject({
       userId: 7, serviceType: 'Corporate Medical Solutions', serviceKey: 'corporate', patientName: 'Asha Nair', patientGender: 'Female', destination: '',
-      companyName: 'Acme Industries', employeeCount: 250, selectedProgrammes: ['doctor', 'nurse', 'events'],
-      patientContact: '+91 98765 43210', origin: OFFICE, country: 'India',
+      companyName: 'Acme Industries', employeeCount: null, selectedProgrammes: ['ambulance', 'teleconsultation', 'hmr'],
+      patientContact: '+91 98765 43210', origin: OFFICE, country: null,
     });
     expect(stored().preferredDate).toEqual(new Date(`${inDays(3)}T00:00:00.000Z`));
     // the office is not the patient's location, and nothing unrelated is invented
@@ -61,12 +61,12 @@ describe('submitting a Corporate Medical Solutions request', () => {
     expect(corporateFieldsOf(stored())).toMatchObject({ ok: true, anyRequirement: 'Two doctors on site.', specialRequirement: 'Night shift cover.' });
   });
 
-  it('the response returns every one of the eleven fields (the programmes as a list of keys, not a JSON string)', async () => {
+  it('the response returns every one of the fields (the programmes as a list of keys, not a JSON string)', async () => {
     const r = await post(goodBody());
     const request = r.body.request;
     expect(request).toMatchObject({
-      companyName: 'Acme Industries', employeeCount: 250, patientName: 'Asha Nair', patientGender: 'Female', selectedProgrammes: ['doctor', 'nurse', 'events'],
-      patientContact: '+91 98765 43210', origin: OFFICE, country: 'India',
+      companyName: 'Acme Industries', employeeCount: null, patientName: 'Asha Nair', patientGender: 'Female', selectedProgrammes: ['ambulance', 'teleconsultation', 'hmr'],
+      patientContact: '+91 98765 43210', origin: OFFICE, country: null,
     });
     expect(new Date(request.preferredDate).toISOString().slice(0, 10)).toBe(inDays(3));
     expect(request).not.toHaveProperty('patientLocation', expect.anything());
@@ -80,7 +80,7 @@ describe('submitting a Corporate Medical Solutions request', () => {
     const r = await post(goodBody({ anyRequirement: undefined, specialRequirement: undefined }));
     expect(r.status).toBe(201);
     expect(stored().description).toBeNull();
-    expect(r.body.request).toMatchObject({ companyName: 'Acme Industries', employeeCount: 250, patientName: 'Asha Nair', patientGender: 'Female', selectedProgrammes: ['doctor', 'nurse', 'events'] });
+    expect(r.body.request).toMatchObject({ companyName: 'Acme Industries', employeeCount: null, patientName: 'Asha Nair', patientGender: 'Female', selectedProgrammes: ['ambulance', 'teleconsultation', 'hmr'] });
     expect(isNew(r.body.request)).toBe(true);
   });
 
@@ -88,7 +88,7 @@ describe('submitting a Corporate Medical Solutions request', () => {
     await post(goodBody({ anyRequirement: 'Cover for the plant.', specialRequirement: 'Wheelchair access.' }));
     const text = stored().description;
     expect(text).toContain('Cover for the plant.');
-    for (const leaked of ['Acme Industries', '250', 'Asha Nair', 'Female', 'doctor', 'Doctor', 'nurse', 'Nurse', 'events', 'Programmes']) expect(text).not.toContain(leaked);
+    for (const leaked of ['Acme Industries', 'Asha Nair', 'Female', 'ambulance', 'Ambulance', 'teleconsultation', 'Teleconsultation', 'hmr', 'Programmes']) expect(text).not.toContain(leaked);
   });
 
   it('the reference is the standard REQ-<1000 + request id>, never the Case id, and the Case copies it', async () => {
@@ -111,7 +111,7 @@ describe('submitting a Corporate Medical Solutions request', () => {
     expect(kase.serviceRequestId).toBe(stored().id);
     expect(kase.corporateId).toBeUndefined(); // an employee's request: the Case has no corporate (NULL in the database)
     expect(kase).toMatchObject({
-      patientName: 'Asha Nair', patientGender: 'Female', patientContact: '+91 98765 43210', serviceType: 'Corporate Medical Solutions', origin: OFFICE, destination: '', country: 'India', status: 'submitted',
+      patientName: 'Asha Nair', patientGender: 'Female', patientContact: '+91 98765 43210', serviceType: 'Corporate Medical Solutions', origin: OFFICE, destination: '', country: null, status: 'submitted',
     });
     expect(mockStore.events).toEqual([{ caseId: kase.id, stage: 'submitted', note: 'Request received from patient app.' }]);
   });
@@ -156,7 +156,6 @@ describe('invalid requests are refused and nothing is saved', () => {
   it.each([
     ['no company name', { companyName: undefined }, /companyName/],
     ['a blank company name', { companyName: '   ' }, /companyName is required/],
-    ['no employee count', { employeeCount: undefined }, /employeeCount is required/],
     ['a zero employee count', { employeeCount: 0 }, /employeeCount must be a whole number/],
     ['a negative employee count', { employeeCount: -5 }, /employeeCount must be a whole number/],
     ['a fractional employee count', { employeeCount: 2.5 }, /employeeCount must be a whole number/],
@@ -177,7 +176,6 @@ describe('invalid requests are refused and nothing is saved', () => {
     ['no office address', { officeAddress: undefined }, /officeAddress is required/],
     ['a blank office address', { officeAddress: '  \n ' }, /officeAddress is required/],
     ['an office address over 2,000 characters', { officeAddress: 'A'.repeat(2001) }, /officeAddress can be at most 2000 characters/],
-    ['no office country', { officeCountry: undefined }, /officeCountry is required/],
     ['an unknown office country code', { officeCountry: 'ZZ' }, /officeCountry must be a two-letter ISO/],
     ['an office country name instead of a code', { officeCountry: 'India' }, /officeCountry must be a two-letter ISO/],
     ['an employee count of 10,001', { employeeCount: 10001 }, /employeeCount must be a whole number from 1 to 10000/],

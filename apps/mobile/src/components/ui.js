@@ -1,4 +1,5 @@
-import { Pressable, Text as RNText, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { Platform, Pressable, Text as RNText, TextInput, View } from 'react-native';
 import { Check } from 'lucide-react-native';
 import { useApp } from '../state/AppContext';
 import { useNetwork } from '../state/NetworkContext';
@@ -162,15 +163,19 @@ export function FieldLabel({ children, large, required, className = '' }) {
 // like its own separate field.
 // Every input takes part in the form's "next / done" (components/keyboard/formFocus.js): its return key says Next (Done on the last field,
 // nothing special on a multiline one), and moves on to the next field. A caller's own returnKeyType, onSubmitEditing, onLayout, onFocus and onContentSizeChange still run.
-export function Input({ large, multiline, bare, className = '', returnKeyType, onSubmitEditing, onLayout, onFocus, onContentSizeChange, ...props }) {
+export function Input({ large, multiline, bare, className = '', style, returnKeyType, onSubmitEditing, onLayout, onFocus, onBlur, onContentSizeChange, ...props }) {
+  const [focused, setFocused] = useState(false);
   const form = useFormInput({ multiline, returnKeyType, onSubmitEditing, onLayout, onFocus, onContentSizeChange });
   return (
     <TextInput
       {...form}
+      onFocus={(e) => { setFocused(true); form.onFocus?.(e); }}
+      onBlur={(e) => { setFocused(false); onBlur?.(e); }}
       placeholderTextColor="#97A4B8"
       multiline={multiline}
       textAlignVertical={multiline ? 'top' : 'center'}
-      className={cx(`min-w-0 font-inter text-ink ${bare ? '' : 'bg-input border-[1.5px] border-field rounded-[10px]'} ${large ? 'text-[16.5px] px-3 py-3.5' : 'text-[15px] px-3 py-3'} ${multiline ? 'min-h-[84px]' : ''}`, className)}
+      style={[Platform.OS === 'web' ? { outlineStyle: 'none', outlineWidth: 0 } : null, bare ? { borderWidth: 0 } : null, style]}
+      className={cx(`min-w-0 font-inter text-ink ${bare ? '' : `bg-input border-[1.5px] ${focused ? 'border-primary' : 'border-field'} rounded-[10px]`} ${large ? 'text-[16.5px] px-3 py-3.5' : 'text-[15px] px-3 py-3'} ${multiline ? 'min-h-[84px]' : ''}`, className)}
       {...props}
     />
   );

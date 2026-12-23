@@ -97,7 +97,7 @@ export const FIELD_VALIDATORS = {
   otherSpecialty: text(SHORT),
   // Marine Medical Safety
   serviceScope: oneOf(SCOPES),
-  marineCare: listOf(['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo'], 4),
+  marineCare: listOf(['crit_minor', 'crit_major', 'crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo'], 4),
   marineOxygen: oneOf(['yes', 'no']),
   // Corporate Medical Solutions
   corpCompany: text(SHORT),

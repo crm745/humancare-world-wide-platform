@@ -29,7 +29,7 @@ const CODE_SET = new Set(CODES);
 const KNOWN_FIELDS = new Set([
   'patientName', 'patientAge', 'patientGender', 'patientContact', 'patientLocation', 'country', 'origin', 'destination', 'originCity', 'destinationCity', 'currentCity', 'preferredDate',
   'careLevel', 'description', 'mobility', 'urgency', 'equipOxygen', 'equipOxygenLpm', 'equipCardiacMonitor', 'equipVentilator', 'consultationScope', 'consultationType', 'currentAddress',
-  'presentMedicalIssue', 'allergyDetails', 'homeAddress', 'careRequirement', 'caretakerTypes', 'companyName', 'employeeCount', 'programmes', 'officeAddress', 'officeCountry', 'specialty',
+  'presentMedicalIssue', 'allergyDetails', 'homeAddress', 'careRequirement', 'caretakerTypes', 'durationDays', 'companyName', 'employeeCount', 'programmes', 'officeAddress', 'officeCountry', 'specialty',
   'otherSpecialty', 'treatmentScope', 'serviceScope', 'medicalHistory', 'details', 'deceasedName', 'deceasedRelation', 'placeOfDeath', 'dateOfDeath', 'transferScope', 'transportMode',
   'serviceKey', 'serviceType', 'utcOffsetMinutes', 'clientRequestId', 'clientUploadId', 'file',
 ]);

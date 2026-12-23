@@ -195,7 +195,7 @@ export default function Tracking() {
             {item.corporate ? (
               <>
                 <InfoRow className="py-[13px]" label={corporateText(t, 'corp_company')} value={item.corporate.company} />
-                <InfoRow className="py-[13px]" label={corporateText(t, 'corp_employees')} value={String(item.corporate.employees)} />
+                {item.corporate.employees ? <InfoRow className="py-[13px]" label={corporateText(t, 'corp_employees')} value={String(item.corporate.employees)} /> : null}
                 <InfoRow className="py-[13px]" label={corporateText(t, 'corp_programmes')} value={programmeNames(item.corporate.programmes, t).join(', ')} />
                 {item.corporate.preferredDate ? <InfoRow className="py-[13px]" label={corporateText(t, 'corp_preferred_date')} value={formatDisplayDate(item.corporate.preferredDate)} /> : null}
                 {item.corporate.officeAddress ? <InfoRow className="py-[13px]" label={corporateText(t, 'corp_office_address')} value={item.corporate.officeAddress} /> : null}

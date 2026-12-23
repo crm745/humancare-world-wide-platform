@@ -32,7 +32,7 @@ export function FieldError({ children }) {
 // sit centred; without it they flow left to right. Single mode: tapping the chosen chip again
 // clears it when `clearable`. `multiple` mode: `value` and `onChange` use arrays, and an
 // `exclusive` option ("Not applicable") replaces the others instead of joining them.
-export function ChoiceChips({ label, options, value, onChange, clearable, multiple, columns, disabled }) {
+export function ChoiceChips({ label, options, value, onChange, clearable, multiple, columns, disabled, centerLastRow = false }) {
   const chosen = multiple ? value : [value];
   const choose = (option) => {
     if (disabled) return;
@@ -74,12 +74,17 @@ export function ChoiceChips({ label, options, value, onChange, clearable, multip
   for (let i = 0; i < options.length; i += columns) rows.push(options.slice(i, i + columns));
   return (
     <View accessibilityRole={multiple ? undefined : 'radiogroup'} accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} className="gap-2">
-      {rows.map((row) => (
-        <View key={row[0].value} className="flex-row gap-2">
-          {row.map(chip)}
-          {Array.from({ length: columns - row.length }, (_, i) => <View key={`pad${i}`} className="flex-1" />)}
-        </View>
-      ))}
+      {rows.map((row) => {
+        const missing = columns - row.length;
+        const center = centerLastRow && missing === 1 && columns === 2;
+        return (
+          <View key={row[0].value} className="flex-row gap-2">
+            {center ? <View className="flex-[0.5]" /> : null}
+            {row.map(chip)}
+            {center ? <View className="flex-[0.5]" /> : Array.from({ length: missing }, (_, i) => <View key={`pad${i}`} className="flex-1" />)}
+          </View>
+        );
+      })}
     </View>
   );
 }

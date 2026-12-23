@@ -11,6 +11,8 @@ const CARE_LEVEL_LABEL = {
   ga_ward: 'Ward',
   ga_tracheostomy: 'Tracheostomy',
   ga_ventilator: 'Ventilator',
+  crit_minor: 'Minor',
+  crit_major: 'Major',
 };
 const MOBILITY_LABEL = { bedridden: 'Bedridden', wheelchair: 'Wheelchair', walking: 'Walking' };
 

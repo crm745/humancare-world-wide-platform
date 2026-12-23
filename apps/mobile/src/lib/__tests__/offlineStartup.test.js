@@ -443,10 +443,14 @@ describe('what Phase 3 must not change', () => {
 
 describe('9. the emergency call on Can\'t Connect and on the offline banner', () => {
   const read = (relative) => fs.readFileSync(path.join(__dirname, '..', '..', relative), 'utf8');
-  test('Can\'t Connect has no SOS button and no "log in with another account": the message and Try again only', () => {
+  test('Can\'t Connect has an SOS action connected to SosModal and no "log in with another account": the message, Try again, and saved-session pill', () => {
     const screen = read('app/cant-connect.js');
-    expect(screen).not.toMatch(/SosModal|variant="sos"|cc_login_other|router\.replace\('\/login'\)/);
+    expect(screen).toContain("import { SosModal } from '../components/sos/SosModal';");
+    expect(screen).toContain('variant="sos"');
+    expect(screen).toContain('<SosModal visible={sosOpen} onClose={() => setSosOpen(false)} />');
+    expect(screen).not.toMatch(/cc_login_other|router\.replace\('\/login'\)/);
     expect(screen).toMatch(/retryLabel=\{text\('cc_try_again'\)\} onRetry=\{retryAuth\}/);
+    expect(screen).toContain("pill={state.safePill ? { icon: 'shield', text: text('cc_safe') } : null}");
     expect(screen).not.toMatch(/LOGO|Image\b/); // no logo on Can't Connect
   });
   test('the network banner has no SOS and no buttons: a message under the header that takes no touch', () => {

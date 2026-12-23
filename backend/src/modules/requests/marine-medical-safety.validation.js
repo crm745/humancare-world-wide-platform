@@ -55,8 +55,8 @@ const SERVICE_SCOPE_LABEL = 'Service Scope';
 
 const SCOPES = { domestic: 'Domestic', international: 'International' };
 const GENDERS = { male: 'Male', female: 'Female', other: 'Other' };
-// The Critical Level options, in the order shown (the same four keys as Ground Ambulance and Commercial Air).
-const CRITICAL_LEVELS = COMMERCIAL_AIR_CARE_LEVEL_KEYS;
+// The Critical Level options, in the order shown (Minor and Major).
+const CRITICAL_LEVELS = ['crit_minor', 'crit_major'];
 
 const COUNTRY_NAME = new Map(COUNTRIES.map((country) => [country.code, country.name]));
 
@@ -73,7 +73,7 @@ const OFFSET_MAX = 840;
 // of them and keeps the generic rules. (careLevel and equipOxygen are deliberately not markers: nothing says an older body could not carry them.)
 const STRUCTURED_MARKERS = ['serviceScope', 'originCity', 'destinationCity', 'medicalHistory'];
 const ALLOWED_FIELDS = new Set([
-  'serviceType', 'serviceKey', 'serviceScope', 'patientName', 'patientAge', 'patientGender', 'country', 'patientContact', 'originCity', 'destinationCity',
+  'serviceType', 'serviceKey', 'serviceScope', 'patientName', 'patientAge', 'patientGender', 'country', 'destinationCountry', 'patientContact', 'originCity', 'destinationCity',
   'preferredDate', 'utcOffsetMinutes', 'careLevel', 'equipOxygen', 'equipOxygenLpm', 'medicalHistory',
 ]);
 
@@ -217,9 +217,14 @@ function criticalLevelOf(raw) {
   } else {
     return { error: `Invalid careLevel. Use one or more of: ${CRITICAL_LEVELS.join(', ')} (comma-separated).` };
   }
-  const problem = commercialAirCareLevelProblem(text);
-  if (problem) return { error: problem };
-  return { value: text.split(',').map((piece) => piece.trim()).join(',') };
+  const pieces = text.split(',').map((piece) => piece.trim());
+  if (pieces.some((piece) => !CRITICAL_LEVELS.includes(piece))) {
+    return { error: `Invalid careLevel. Use one or more of: ${CRITICAL_LEVELS.join(', ')} (comma-separated).` };
+  }
+  if (new Set(pieces).size !== pieces.length) {
+    return { error: 'Invalid careLevel. Each option can be chosen only once.' };
+  }
+  return { value: pieces.join(',') };
 }
 
 // ---- the validator ------------------------------------------------------------------------------------------------------------------------------------------------
@@ -258,6 +263,22 @@ function validateMarineRequest(body, { now = new Date(), cities = {} } = {}) {
   const countryCode = typeof body.country === 'string' ? body.country.trim().toUpperCase() : '';
   if (!/^[A-Z]{2}$/.test(countryCode) || !COUNTRY_NAME.has(countryCode)) return { error: 'country must be a two-letter ISO 3166-1 country code, for example "IN"' };
 
+  // Destination Country (optional for backward compatibility with older app builds): ISO code, must match scope.
+  let destCountryCode = null;
+  if (!missing(body.destinationCountry)) {
+    const rawDestCountry = typeof body.destinationCountry === 'string' ? body.destinationCountry.trim().toUpperCase() : '';
+    if (!/^[A-Z]{2}$/.test(rawDestCountry) || !COUNTRY_NAME.has(rawDestCountry)) {
+      return { error: 'destinationCountry must be a two-letter ISO 3166-1 country code, for example "IN"' };
+    }
+    if (scope === 'domestic' && rawDestCountry !== countryCode) {
+      return { error: 'destinationCountry must match country for a Domestic request' };
+    }
+    if (scope === 'international' && rawDestCountry === countryCode) {
+      return { error: 'destinationCountry must be a different country for an International request' };
+    }
+    destCountryCode = rawDestCountry;
+  }
+
   const phone = typeof body.patientContact === 'string' && body.patientContact.trim().startsWith('+') ? parsePhoneNumberFromString(body.patientContact.trim()) : null;
   if (!phone || !phone.isValid()) return { error: 'patientContact must be a valid phone number with its country code' };
 
@@ -269,10 +290,16 @@ function validateMarineRequest(body, { now = new Date(), cities = {} } = {}) {
     if (ref.id) {
       const city = cities[field];
       if (!city || city.geonameId !== ref.id) return { error: `${field} is not a valid city: select one from the list or type it` };
-      const inCountry = city.countryCode === countryCode;
-      if (field === 'originCity' && !inCountry) return { error: 'originCity must be in the selected country' };
-      if (field === 'destinationCity' && scope === 'domestic' && !inCountry) return { error: 'destinationCity must be in the selected country for a Domestic request' };
-      if (field === 'destinationCity' && scope === 'international' && inCountry) return { error: 'destinationCity must be in a different country for an International request' };
+      if (field === 'originCity' && city.countryCode !== countryCode) return { error: 'originCity must be in the selected country' };
+      if (field === 'destinationCity') {
+        if (destCountryCode) {
+          if (city.countryCode !== destCountryCode) return { error: 'destinationCity must be in the selected destinationCountry' };
+        } else {
+          const inCountry = city.countryCode === countryCode;
+          if (scope === 'domestic' && !inCountry) return { error: 'destinationCity must be in the selected country for a Domestic request' };
+          if (scope === 'international' && inCountry) return { error: 'destinationCity must be in a different country for an International request' };
+        }
+      }
       places[field] = { text: city.label, verified: city };
     } else {
       const problem = oneLineProblem(field, ref.text, { required: true, max: COLUMN_MAX });
@@ -353,6 +380,8 @@ function validateMarineRequest(body, { now = new Date(), cities = {} } = {}) {
     data.destinationGeonameId = destinationCity.verified.geonameId;
     data.destinationCityName = destinationCity.verified.name;
     data.destinationCountryCode = destinationCity.verified.countryCode;
+  } else if (destCountryCode) {
+    data.destinationCountryCode = destCountryCode;
   }
   return { data };
 }

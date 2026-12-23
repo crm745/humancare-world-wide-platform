@@ -10,34 +10,34 @@ const { renderPdfLines, valueAfter } = require('./helpers/pdf-text');
 const NOW = new Date('2026-11-18T12:00:00.000Z');
 const OFFICE = 'Plot 14, Andheri East,\nMumbai, Maharashtra 400069';
 const body = (extra = {}) => ({
-  serviceType: CORPORATE_SERVICE_TYPE, serviceKey: CORPORATE_SERVICE_KEY, companyName: 'Acme Industries Pvt Ltd', employeeCount: 250, patientName: 'Asha Nair',
-  patientGender: 'Female', programmes: ['doctor', 'nurse'], patientContact: '+91 98765 43210', preferredDate: '2026-12-01', utcOffsetMinutes: 0, officeAddress: OFFICE, officeCountry: 'IN', ...extra,
+  serviceType: CORPORATE_SERVICE_TYPE, serviceKey: CORPORATE_SERVICE_KEY, companyName: 'Acme Industries Pvt Ltd', patientName: 'Asha Nair',
+  patientGender: 'Female', programmes: ['ambulance', 'teleconsultation'], patientContact: '+91 98765 43210', preferredDate: '2026-12-01', utcOffsetMinutes: 0, officeAddress: OFFICE, ...extra,
 });
 const run = (extra) => validateCorporateRequest(body(extra), { now: NOW });
 const errorOf = (extra) => run(extra).error;
 
-describe('the eleven fields', () => {
-  it('a body with the nine required fields is valid; the two requirements are optional', () => {
+describe('the nine fields', () => {
+  it('a body with the seven required fields is valid; the two requirements are optional', () => {
     const { data, error } = run();
     expect(error).toBeUndefined();
     expect(data).toEqual({
       serviceType: 'Corporate Medical Solutions', serviceKey: 'corporate', patientName: 'Asha Nair', patientGender: 'Female', patientContact: '+91 98765 43210', preferredDate: '2026-12-01',
-      origin: OFFICE, destination: '', country: 'India', companyName: 'Acme Industries Pvt Ltd', employeeCount: 250, selectedProgrammes: ['doctor', 'nurse'], description: '',
+      origin: OFFICE, destination: '', country: '', companyName: 'Acme Industries Pvt Ltd', employeeCount: null, selectedProgrammes: ['ambulance', 'teleconsultation'], description: '',
     });
     expect(data).not.toHaveProperty('patientLocation'); // the office is not the patient's location
   });
   it('all seven fields together: each lands in its own place and the requirements are the description', () => {
     const { data } = run({ anyRequirement: 'Two doctors on site.', specialRequirement: 'Night shift cover.' });
-    expect(data).toMatchObject({ companyName: 'Acme Industries Pvt Ltd', employeeCount: 250, patientName: 'Asha Nair', patientGender: 'Female', selectedProgrammes: ['doctor', 'nurse'] });
+    expect(data).toMatchObject({ companyName: 'Acme Industries Pvt Ltd', employeeCount: null, patientName: 'Asha Nair', patientGender: 'Female', selectedProgrammes: ['ambulance', 'teleconsultation'] });
     expect(parseCorporateDescription(data.description)).toEqual({ ok: true, any: 'Two doctors on site.', special: 'Night shift cover.' });
   });
-  it('No. of Employees and Name of Employee are separate: neither can stand in for the other', () => {
+  it('employeeCount is optional on new requests and still validated if provided', () => {
     expect(errorOf({ patientName: undefined })).toBe('patientName is required');
-    expect(errorOf({ employeeCount: undefined })).toBe('employeeCount is required');
+    expect(run({ employeeCount: undefined }).data.employeeCount).toBeNull();
     expect(errorOf({ patientName: '250' })).toMatch(/patientName must be/); // a number is not a name (no letter)
-    expect(run({ patientName: 'Ravi 5' }).data.employeeCount).toBe(250); // a name never changes the count
+    expect(run({ patientName: 'Ravi 5', employeeCount: 250 }).data.employeeCount).toBe(250); // a name never changes the count
   });
-  it.each(['companyName', 'employeeCount', 'patientName', 'patientGender', 'programmes', 'patientContact', 'preferredDate', 'officeAddress', 'officeCountry'])('%s is required', (field) => {
+  it.each(['companyName', 'patientName', 'patientGender', 'programmes', 'patientContact', 'preferredDate', 'officeAddress'])('%s is required', (field) => {
     expect(errorOf({ [field]: undefined })).toMatch(new RegExp(`${field}`));
     expect(errorOf({ [field]: null })).toMatch(new RegExp(`${field}`));
   });
@@ -67,9 +67,9 @@ describe('No. of Employees', () => {
   it.each([0, -1, 1.5, 10001, 10002, 100000, 1000000, NaN, Infinity, '', 'abc', '12abc', '1.5', '-3', '0', '10001', '1000000', '10000000', true, [5], {}])('%p is refused as a count', (n) => {
     expect(errorOf({ employeeCount: n })).toBe('employeeCount must be a whole number from 1 to 10000');
   });
-  it('a missing count is "required"', () => {
-    expect(errorOf({ employeeCount: undefined })).toBe('employeeCount is required');
-    expect(errorOf({ employeeCount: null })).toBe('employeeCount is required');
+  it('a missing count is stored as null', () => {
+    expect(run({ employeeCount: undefined }).data.employeeCount).toBeNull();
+    expect(run({ employeeCount: null }).data.employeeCount).toBeNull();
   });
 });
 
@@ -89,24 +89,24 @@ describe('Gender (the approved options)', () => {
 });
 
 describe('Programmes', () => {
-  it('there are exactly the seven approved options, in order', () => {
-    expect(PROGRAMME_KEYS).toEqual(['doctor', 'nurse', 'medical_room_management', 'first_aid_training', 'acls_bls_training', 'events', 'pre_employment_health_checkup']);
+  it('there are exactly the eight approved options, in order', () => {
+    expect(PROGRAMME_KEYS).toEqual(['ambulance', 'teleconsultation', 'second_opinion', 'hospital_assistance', 'home_healthcare', 'specialist_consultation', 'diagnostic_test', 'hmr']);
     expect(Object.values(PROGRAMMES)).toEqual([
-      'Doctor', 'Nurse', 'Medical room management', 'First aid training', 'ACLS & BLS training', 'Events', 'Pre-employment health checkup',
+      'Ambulance', 'Teleconsultation', 'Second Opinion', 'Hospital Assistance', 'Home Healthcare', 'Specialist Consultation', 'Diagnostic Test', 'HMR',
     ]);
   });
   it('every single programme is accepted', () => {
     for (const key of PROGRAMME_KEYS) expect(run({ programmes: [key] }).data.selectedProgrammes).toEqual([key]);
   });
   it('several programmes are stored as an array of keys, in the canonical order whatever order was sent', () => {
-    expect(run({ programmes: ['events', 'doctor', 'acls_bls_training'] }).data.selectedProgrammes).toEqual(['doctor', 'acls_bls_training', 'events']);
+    expect(run({ programmes: ['hmr', 'ambulance', 'home_healthcare'] }).data.selectedProgrammes).toEqual(['ambulance', 'home_healthcare', 'hmr']);
     expect(run({ programmes: PROGRAMME_KEYS.slice().reverse() }).data.selectedProgrammes).toEqual(PROGRAMME_KEYS);
   });
   it('none, a repeat, an unknown key, a label instead of a key and a non-array are refused', () => {
     expect(errorOf({ programmes: [] })).toBe('programmes must list at least one programme');
-    expect(errorOf({ programmes: 'doctor' })).toBe('programmes must list at least one programme');
-    expect(errorOf({ programmes: ['doctor', 'doctor'] })).toBe('programmes must not repeat a programme');
-    for (const bad of [['dentist'], ['Doctor'], ['Medical room management'], [1], [null], ['doctor', 7]]) expect(errorOf({ programmes: bad })).toMatch(/programmes must only hold/);
+    expect(errorOf({ programmes: 'ambulance' })).toBe('programmes must list at least one programme');
+    expect(errorOf({ programmes: ['ambulance', 'ambulance'] })).toBe('programmes must not repeat a programme');
+    for (const bad of [['dentist'], ['Ambulance'], ['Home Healthcare'], [1], [null], ['ambulance', 7]]) expect(errorOf({ programmes: bad })).toMatch(/programmes must only hold/);
   });
 });
 
@@ -210,9 +210,10 @@ describe('reading a stored request (compatibility)', () => {
       { serviceKey: 'corporate' },
     ]) expect(isNewCorporateFormat(old)).toBe(false);
   });
-  it('a row with a column missing or invalid, or free text in the description, is not new format', () => {
+  it('a row with a column missing or invalid, or free text in the description, is not new format (employeeCount null is valid)', () => {
+    expect(isNewCorporateFormat({ ...NEW, employeeCount: null })).toBe(true);
     for (const bad of [
-      { companyName: '' }, { companyName: '  ' }, { companyName: null }, { employeeCount: 0 }, { employeeCount: -2 }, { employeeCount: 1.5 }, { employeeCount: '12' }, { employeeCount: null },
+      { companyName: '' }, { companyName: '  ' }, { companyName: null }, { employeeCount: 0 }, { employeeCount: -2 }, { employeeCount: 1.5 }, { employeeCount: '12' },
       { selectedProgrammes: null }, { selectedProgrammes: [] }, { selectedProgrammes: '["doctor"]' }, { selectedProgrammes: ['dentist'] }, { selectedProgrammes: ['doctor', 'doctor'] },
       { selectedProgrammes: { 0: 'doctor' } }, { description: 'Annual checkups.' }, { serviceKey: 'homecare' }, { serviceKey: 'mortal' },
     ]) expect(isNewCorporateFormat({ ...NEW, ...bad })).toBe(false);
@@ -230,7 +231,7 @@ describe('the PDF summary', () => {
     });
     expect(valueAfter(lines, 'Patient Contact:')).toBe('+91 98765 43210');
     expect(valueAfter(lines, 'Preferred Date:')).toBe('Tue Dec 01 2026');
-    expect(valueAfter(lines, 'Office Address:')).toBe('Plot 14, Andheri East, Mumbai');
+    expect(valueAfter(lines, 'Service Required Location:')).toBe('Plot 14, Andheri East, Mumbai');
     expect(valueAfter(lines, 'Office Country:')).toBe('India');
     expect(valueAfter(lines, 'Country:')).toBeUndefined(); // never labelled as the patient's country
     expect(valueAfter(lines, 'Company Name:')).toBe('Acme Industries');
@@ -246,7 +247,7 @@ describe('the PDF summary', () => {
   it('a request saved before the four fields existed prints the seven, without them', async () => {
     const lines = await renderPdfLines({ ...base, serviceType: 'Corporate Medical Solutions', serviceKey: 'corporate', origin: '', destination: '', companyName: 'Acme', employeeCount: 12, selectedProgrammes: ['doctor'], description: null });
     expect(valueAfter(lines, 'Company Name:')).toBe('Acme');
-    for (const label of ['Patient Contact:', 'Preferred Date:', 'Office Address:', 'Office Country:']) expect({ label, value: valueAfter(lines, label) }).toEqual({ label, value: undefined });
+    for (const label of ['Patient Contact:', 'Preferred Date:', 'Service Required Location:', 'Office Country:']) expect({ label, value: valueAfter(lines, label) }).toEqual({ label, value: undefined });
   });
   it('an older Corporate Medical request is printed the generic way', async () => {
     const lines = await renderPdfLines({ ...base, serviceType: 'Corporate Medical Solutions', serviceKey: 'corporate', origin: 'Pune', destination: 'Pune', description: 'Annual checkups.' });
@@ -341,12 +342,13 @@ describe('Office Country (an ISO code, stored as the country name)', () => {
   it.each([['IN', 'India'], ['in', 'India'], [' ae ', 'United Arab Emirates'], ['GB', 'United Kingdom'], ['US', 'United States'], ['SG', 'Singapore']])('%p is stored as %p', (code, name) => {
     expect(run({ officeCountry: code }).data.country).toBe(name);
   });
-  it('the ISO code must be real: a name, a wrong-length code or an unknown code is refused', () => {
-    for (const bad of ['India', 'IND', 'I', 'ZZ', 'XX', 'QQ', '91', '', '  ', 'IN,AE', 42, ['IN'], {}]) {
-      expect({ bad, error: errorOf({ officeCountry: bad }) }).toEqual({ bad, error: expect.stringMatching(/^officeCountry (must be a two-letter ISO 3166-1 country code|is required)/) });
+  it('the ISO code must be real when provided: a name, a wrong-length code or an unknown code is refused; empty is optional', () => {
+    for (const bad of ['India', 'IND', 'I', 'ZZ', 'XX', 'QQ', '91', 'IN,AE', 42, ['IN'], {}]) {
+      expect({ bad, error: errorOf({ officeCountry: bad }) }).toEqual({ bad, error: expect.stringMatching(/^officeCountry must be a two-letter ISO 3166-1 country code/) });
     }
-    expect(errorOf({ officeCountry: undefined })).toBe('officeCountry is required');
-    expect(errorOf({ officeCountry: null })).toBe('officeCountry is required');
+    expect(run({ officeCountry: undefined }).data.country).toBe('');
+    expect(run({ officeCountry: null }).data.country).toBe('');
+    expect(run({ officeCountry: '' }).data.country).toBe('');
   });
   it('a client-sent country (the patient\'s country field) is refused: only officeCountry exists', () => {
     expect(errorOf({ country: 'India' })).toBe('country is not accepted for Corporate Medical Solutions requests');

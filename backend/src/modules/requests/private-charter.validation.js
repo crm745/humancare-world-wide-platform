@@ -248,12 +248,12 @@ function validatePrivateCharterRequest(body, { now = Date.now(), cities = {} } =
     data.criticalLevel = CRITICAL_LEVELS.filter((level) => levels.includes(level));
   }
 
-  // --- Oxygen: Yes/No is required; the flow rate (litres per minute) only with Yes -------------
-  if (organTransfer && missing(body.oxygenRequired)) {
+  // --- Oxygen: optional Yes/No; the flow rate (litres per minute) only with Yes -------------
+  if (missing(body.oxygenRequired)) {
     // Absent: left out of `data`. A flow rate with no oxygen answer is contradictory.
     if (!missing(body.oxygenFlowLpm) && body.oxygenFlowLpm !== '') fail('oxygenFlowLpm', 'Oxygen flow rate must not be sent when oxygen is not required.');
   } else if (typeof body.oxygenRequired !== 'boolean') {
-    fail('oxygenRequired', missing(body.oxygenRequired) ? 'Oxygen required is required.' : 'Oxygen required must be true or false.');
+    fail('oxygenRequired', 'Oxygen required must be true or false.');
   } else {
     data.oxygenRequired = body.oxygenRequired;
     const flow = body.oxygenFlowLpm;

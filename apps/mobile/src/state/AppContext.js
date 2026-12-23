@@ -64,8 +64,9 @@ export const INITIAL_DRAFT = {
   // the flow rate is `oxygenLpm` and the reports are `files`.
   homeAddress: '', // the Complete Home Address, exactly as typed
   homeCaretakers: [], // 'nurse' | 'caretaker', any of them
-  homeCareHours: '', // '12_hours' | '24_hours' | ''
-  homeCareLevel: '', // 'full_icu' | 'semi_icu' | ''
+  homeCareHours: '', // '12_hours' | '24_hours' | 'one_time' | ''
+  homeCareLevel: '', // 'bedridden' | 'moving' | ''
+  homeDurationDays: '', // positive whole number of days (mandatory)
   homeOxygen: '', // 'yes' | 'no' | '' (not answered)
   relation: '', // the requester's relation to the deceased
   deathPlace: '',
@@ -89,6 +90,8 @@ export const INITIAL_DRAFT = {
   // Marine Medical Safety only (see lib/marineMedicalSafety.js). The Medical History is `desc`, the Date of Service is `date`, the places are `location` / `dest` (with
   // originCity / destCity when picked from the suggestions), the Oxygen flow rate is `oxygenLpm` and the reports are `files`.
   serviceScope: '', // 'domestic' | 'international' (never preselected)
+  marineDestCountry: '', // Destination Country name for Marine Medical Safety
+  marineDestCountryIso: '', // Destination Country ISO code for Marine Medical Safety
   marineCare: [], // the Critical Level keys chosen (crit_icu, crit_ventilated, crit_tracheostomy, crit_ecmo), in the order chosen; none is valid
   marineOxygen: '', // 'yes' | 'no' | '' (not answered yet: it must be answered before sending)
   // Corporate Medical Solutions only (see lib/corporateMedical.js). The Name of Employee is `name` and the Gender is `gender`.

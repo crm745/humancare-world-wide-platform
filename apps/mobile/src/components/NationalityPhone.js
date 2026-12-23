@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FlatList, Modal, Pressable, TextInput, View } from 'react-native';
+import { FlatList, Modal, Platform, Pressable, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, ChevronDown, Search, X } from 'lucide-react-native';
 import { useApp } from '../state/AppContext';
@@ -36,6 +36,7 @@ export function CountryPicker({ visible, title, selected, onPick, onClose }) {
           <TextInput
             value={query} onChangeText={setQuery} autoCorrect={false} autoCapitalize="none" returnKeyType="search"
             accessibilityLabel={t('country_picker_search')} placeholder={t('country_picker_search')} placeholderTextColor="#97A4B8"
+            style={Platform.OS === 'web' ? { outlineStyle: 'none', outlineWidth: 0, borderWidth: 0 } : { borderWidth: 0 }}
             className="min-h-[46px] flex-1 font-inter text-[15px] text-ink"
           />
         </View>

@@ -55,19 +55,18 @@ export function MarineStep2() {
         <FieldHeader title={marineText(t, 'marine_critical')} />
         <ChoiceChips
           multiple columns={2} label={marineText(t, 'marine_critical')} value={draft.marineCare} onChange={(marineCare) => updateDraft({ marineCare })}
-          options={CRITICAL_LEVEL_KEYS.map((key) => ({ value: key, label: t(key) }))}
+          options={CRITICAL_LEVEL_KEYS.map((key) => ({ value: key, label: marineText(t, key) }))}
         />
       </Anchor>
 
       <Anchor id="oxygen">
-        <FieldHeader title={marineText(t, 'marine_oxygen')} required />
+        <FieldHeader title={marineText(t, 'marine_oxygen')} />
         <ChoiceChips
-          columns={2} label={marineText(t, 'marine_oxygen')} value={draft.marineOxygen}
-          // No drops the flow rate: it is only asked (and sent) when Oxygen is Yes.
+          clearable columns={2} label={marineText(t, 'marine_oxygen')} value={draft.marineOxygen}
+          // Anything other than Yes drops the flow rate: it is only asked (and sent) when Oxygen is Yes.
           onChange={(marineOxygen) => updateDraft(marineOxygen === 'yes' ? { marineOxygen } : { marineOxygen, oxygenLpm: '' })}
           options={[{ value: 'yes', label: t('answer_yes') }, { value: 'no', label: t('answer_no') }]}
         />
-        <FieldError>{attempted && oxygen === 'unanswered' ? marineText(t, 'marine_oxygen_unanswered') : null}</FieldError>
       </Anchor>
 
       {draft.marineOxygen === 'yes' && (

@@ -18,10 +18,10 @@ import { asksEquipment, careLevelOptionsFor, GROUND_TRAVEL_TYPES, parseOxygenLpm
 import { isOrganTransfer } from './privateCharter';
 import { TELE_SCOPE_LABEL_KEYS, TELE_SERVICE_KEY, TELE_TYPE_LABEL_KEYS, isHouseCall } from './teleConsultation';
 import { MORTAL_MODE_LABEL_KEYS, MORTAL_SCOPE_LABEL_KEYS } from './mortalRemains';
-import { CARETAKER_KEYS, CARETAKER_LABEL_KEYS, HOURS_KEYS, HOURS_LABEL_KEYS, LEVEL_KEYS, LEVEL_LABEL_KEYS, HOME_SERVICE_KEY } from './homeHealthcare';
+import { CARETAKER_KEYS, CARETAKER_LABEL_KEYS, HOURS_KEYS, HOURS_LABEL_KEYS, LEVEL_KEYS, LEVEL_LABEL_KEYS, HOME_SERVICE_KEY, homeText, parseDurationDays } from './homeHealthcare';
 import { MVT_OTHER_SPECIALTY, MVT_SERVICE_KEY, MVT_SCOPES, mvtText } from './medicalValueTravel';
 import { MARINE_SCOPES, MARINE_SERVICE_KEY, chosenCriticalLevels, marineText } from './marineMedicalSafety';
-import { CORPORATE_SERVICE_KEY, chosenProgrammes, corporateText, parseEmployeeCount, programmeNames } from './corporateMedical';
+import { CORPORATE_SERVICE_KEY, chosenProgrammes, corporateText, programmeNames } from './corporateMedical';
 
 const field = (key, label, value, full) => (hasValue(value) ? { key, label, value: textOf(value), full: !!full } : null);
 const compact = (list) => list.filter(Boolean);
@@ -46,23 +46,23 @@ export const FORM_FIELDS = {
   // Teleconsultation: Scope, Type and the Current Address are patient details; the allergies and the House Call's visit date (`date`) are medical.
   tele: { teleScope: 'patient', teleType: 'patient', address: 'patient', allergies: 'medical' },
   // Home Healthcare: the Complete Home Address is a patient detail (with the Service Date, `date`); the care selections are medical details.
-  home: { homeAddress: 'patient', homeCaretakers: 'medical', homeCareHours: 'medical', homeCareLevel: 'medical', homeOxygen: 'medical' },
+  home: { homeAddress: 'patient', homeCaretakers: 'medical', homeCareHours: 'medical', homeCareLevel: 'medical', homeDurationDays: 'medical', homeOxygen: 'medical' },
   // Medical Value Travel: the Treatment Scope is a patient detail; the Specialty (and the Other text) and the Preferred Treatment Date (`date`) are medical ones.
   mvt: { treatmentScope: 'patient', specialty: 'medical', otherSpecialty: 'medical' },
   // Marine Medical Safety: the Service Scope is a patient detail; the Critical Level, the Oxygen answer and the Date of Service (`date`) are medical ones.
-  marine: { serviceScope: 'patient', marineCare: 'medical', marineOxygen: 'medical' },
+  marine: { serviceScope: 'patient', marineDestCountry: 'patient', marineCare: 'medical', marineOxygen: 'medical' },
   // Corporate Medical Solutions: the company, the number of employees (and, from the patient fields, the Name of Employee and the Gender) are patient details; the
   // programmes and the two optional requirements are medical ones. It asks nothing else (no age, contact, country, trip, urgency or documents).
   // (Update: it also asks the contact number `phone` / `cc` and the Preferred Date `date` (the usual patient fields), the Office Address and the Office Country, all patient details.)
   corporate: {
-    corpCompany: 'patient', corpEmployees: 'patient', corpOfficeAddress: 'patient', corpOfficeCountry: 'patient', corpProgrammes: 'medical', corpAny: 'medical', corpSpecial: 'medical',
+    corpCompany: 'patient', corpOfficeAddress: 'patient', corpProgrammes: 'medical', corpAny: 'medical', corpSpecial: 'medical',
   },
 };
 // Draft keys that are not answers the person gave (internal bookkeeping), so they are not shown.
 export const NOT_SHOWN = [
-  'service', 'sentRequest', 'uploaded', 'uploadErrors', 'uploadUnknown', 'originCity', 'destCity', 'countryIso', 'phoneCountry', 'ccEdited', 'changingService',
+  'service', 'sentRequest', 'uploaded', 'uploadErrors', 'uploadUnknown', 'originCity', 'destCity', 'countryIso', 'marineDestCountryIso', 'phoneCountry', 'ccEdited', 'changingService',
   'mortalTransfer', // the single "Transfer type" choice of older builds: no longer asked (Transfer Scope and Transport Mode replaced it)
-  'corpOfficeCountryIso', // the ISO code of the Office Country, which is shown by its name (corpOfficeCountry)
+  'corpEmployees', 'corpOfficeCountry', 'corpOfficeCountryIso', // no longer collected on Corporate Medical Solutions
 ];
 
 // Teleconsultation's patient section: Scope, Consultation Type, then the patient and the complete Current Address as typed (it is what is sent).
@@ -76,7 +76,8 @@ function teleFields(d, t) {
     field('name', t('lbl_name'), d.name, true),
     field('age', t('rd_age'), hasValue(d.age) ? String(Number(String(d.age).trim())) : ''),
     field('gender', t('field_gender'), genderLabel(d.gender, t)),
-    field('country', t('field_country'), countryLabel(d.country)),
+    field('country', marineText(t, 'marine_current_country'), countryLabel(d.country)),
+    field('destCountry', marineText(t, 'marine_dest_country'), countryLabel(d.marineDestCountry), true),
     field('contact', t('rd_contact'), hasValue(d.phone) ? phoneLabel(`${textOf(d.cc)} ${textOf(d.phone)}`) : ''),
     field('address', t('field_current_address'), d.address, true),
   ]);
@@ -107,7 +108,8 @@ function mvtPatientFields(d, t) {
     field('name', t('lbl_name'), d.name, true),
     field('age', t('rd_age'), hasValue(d.age) ? String(Number(String(d.age).trim())) : ''),
     field('gender', t('field_gender'), genderLabel(d.gender, t)),
-    field('country', t('field_country'), countryLabel(d.country)),
+    field('country', marineText(t, 'marine_current_country'), countryLabel(d.country)),
+    field('destCountry', marineText(t, 'marine_dest_country'), countryLabel(d.marineDestCountry), true),
     field('contact', t('rd_contact'), hasValue(d.phone) ? phoneLabel(`${textOf(d.cc)} ${textOf(d.phone)}`) : ''),
   ]);
 }
@@ -127,13 +129,14 @@ function marinePatientFields(d, t) {
     field('name', t('lbl_name'), d.name, true),
     field('age', t('rd_age'), hasValue(d.age) ? String(Number(String(d.age).trim())) : ''),
     field('gender', t('field_gender'), genderLabel(d.gender, t)),
-    field('country', t('field_country'), countryLabel(d.country)),
+    field('country', marineText(t, 'marine_current_country'), countryLabel(d.country)),
+    field('destCountry', marineText(t, 'marine_dest_country'), countryLabel(d.marineDestCountry), true),
     field('contact', t('rd_contact'), hasValue(d.phone) ? phoneLabel(`${textOf(d.cc)} ${textOf(d.phone)}`) : ''),
   ]);
 }
 // Its medical rows: the optional Date of Service, the Critical Level names (in the order chosen) and the Oxygen answer (Yes with its flow rate, or No).
 function marineMedicalRows(d, t) {
-  const levels = chosenCriticalLevels(d).map((key) => t(key)).join(', ');
+  const levels = chosenCriticalLevels(d).map((key) => marineText(t, key)).join(', ');
   const lpm = d.marineOxygen === 'yes' ? parseOxygenLpm(d.oxygenLpm) : null;
   const oxygen = d.marineOxygen === 'yes' ? (lpm !== null ? t('equip_oxygen_lpm', { n: lpm }) : t('answer_yes')) : d.marineOxygen === 'no' ? t('answer_no') : '';
   return compact([
@@ -148,13 +151,11 @@ function marineMedicalRows(d, t) {
 function corporatePatientFields(d, t) {
   return compact([
     exactField('company', corporateText(t, 'corp_company'), typeof d.corpCompany === 'string' ? d.corpCompany.trim() : '', true),
-    field('employees', corporateText(t, 'corp_employees'), parseEmployeeCount(d.corpEmployees) !== null ? String(parseEmployeeCount(d.corpEmployees)) : '', true),
     field('name', corporateText(t, 'corp_employee_name'), d.name, true),
     field('gender', t('field_gender'), genderLabel(d.gender, t)),
     field('contact', corporateText(t, 'corp_patient_contact'), hasValue(d.phone) ? phoneLabel(`${textOf(d.cc)} ${textOf(d.phone)}`) : '', true),
     field('serviceDate', corporateText(t, 'corp_preferred_date'), formatDateOnly(d.date), true),
     exactField('officeAddress', corporateText(t, 'corp_office_address'), typeof d.corpOfficeAddress === 'string' && d.corpOfficeAddress.trim() !== '' ? d.corpOfficeAddress.trim() : '', true),
-    field('officeCountry', corporateText(t, 'corp_office_country'), typeof d.corpOfficeCountry === 'string' ? d.corpOfficeCountry : '', true),
   ]);
 }
 // Its medical rows: the programmes chosen, each by its own name (in the list's order, comma-separated), and the two optional requirements exactly as typed.
@@ -175,7 +176,8 @@ function homeFields(d, t) {
     field('name', t('lbl_name'), d.name, true),
     field('age', t('rd_age'), hasValue(d.age) ? String(Number(String(d.age).trim())) : ''),
     field('gender', t('field_gender'), genderLabel(d.gender, t)),
-    field('country', t('field_country'), countryLabel(d.country)),
+    field('country', marineText(t, 'marine_current_country'), countryLabel(d.country)),
+    field('destCountry', marineText(t, 'marine_dest_country'), countryLabel(d.marineDestCountry), true),
     field('contact', t('rd_contact'), hasValue(d.phone) ? phoneLabel(`${textOf(d.cc)} ${textOf(d.phone)}`) : ''),
     exactField('address', t('field_home_address'), d.homeAddress),
     field('serviceDate', t('field_service_date'), formatDateOnly(d.date), true),
@@ -186,10 +188,12 @@ function homeCareRows(d, t) {
   const caretakers = CARETAKER_KEYS.filter((key) => (d.homeCaretakers || []).includes(key)).map((key) => t(CARETAKER_LABEL_KEYS[key])).join(', ');
   const lpm = d.homeOxygen === 'yes' ? parseOxygenLpm(d.oxygenLpm) : null;
   const oxygen = d.homeOxygen === 'yes' ? (lpm !== null ? t('home_oxygen_lpm_value', { n: lpm }) : t('answer_yes')) : d.homeOxygen === 'no' ? t('answer_no') : '';
+  const durationDays = parseDurationDays(d.homeDurationDays);
   return compact([
     field('caretaker', t('field_caretaker'), caretakers, true),
-    field('hours', t('field_care_requirement'), HOURS_KEYS.includes(d.homeCareHours) ? t(HOURS_LABEL_KEYS[d.homeCareHours]) : '', true),
-    field('careLevel', t('field_home_care_level'), LEVEL_KEYS.includes(d.homeCareLevel) ? t(LEVEL_LABEL_KEYS[d.homeCareLevel]) : '', true),
+    field('hours', t('field_care_requirement'), HOURS_KEYS.includes(d.homeCareHours) ? homeText(t, HOURS_LABEL_KEYS[d.homeCareHours]) : '', true),
+    field('careLevel', t('field_home_care_level'), LEVEL_KEYS.includes(d.homeCareLevel) ? homeText(t, LEVEL_LABEL_KEYS[d.homeCareLevel]) : '', true),
+    field('duration', homeText(t, 'home_duration_label'), durationDays ? `${durationDays} ${durationDays === 1 ? 'day' : 'days'}` : '', true),
     field('oxygen', t('equip_oxygen'), oxygen, true),
   ]);
 }
@@ -242,7 +246,7 @@ export function reviewView(draft, service, t) {
   const items = transport ? EQUIPMENT.filter(([flag]) => d[flag] === true && asksEquipment(base, flag)).map(([flag, key]) => (flag === 'equipOxygen' && lpm !== null ? t('equip_oxygen_lpm', { n: lpm }) : t(key))) : [];
   const medical = {
     urgency: tele || home || mvt || marine || corporate ? null : urgencyView(d.urgency, t), // Teleconsultation, Home Healthcare and Medical Value Travel have no urgency
-    conditionLabel: marine ? marineText(t, 'marine_history') : mvt ? mvtText(t, 'mvt_history') : tele || ground ? t('field_present_issue') : home ? t('req_medical_history') : t(mortal ? 'req_details' : charter ? 'req_medical_history' : 'req_condition'),
+    conditionLabel: marine ? marineText(t, 'marine_history') : mvt ? mvtText(t, 'mvt_history') : tele || ground ? t('field_present_issue') : home ? homeText(t, 'home_medical_history') : t(mortal ? 'req_details' : charter ? 'req_medical_history' : 'req_condition'),
     // Home Healthcare's Medical History is shown exactly as typed (whitespace-only counts as not entered).
     condition: corporate ? '' : home || mvt || marine ? (typeof d.desc === 'string' && d.desc.trim() !== '' ? d.desc : '') : textOf(d.desc),
     care: transport ? (Array.isArray(d.care) ? d.care.filter((key) => hasValue(key) && (!ground || careLevelOptionsFor('ground', null, d.travelType).includes(key))).map((key) => t(key)) : []) : [],

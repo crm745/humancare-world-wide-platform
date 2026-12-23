@@ -1,13 +1,15 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { router, usePathname } from 'expo-router';
+import { Phone } from 'lucide-react-native';
 import { useApp } from '../state/AppContext';
 import { useNetwork } from '../state/NetworkContext';
 import { cantConnectState, cantConnectText } from '../lib/cantConnect';
 import { StateView } from './network/StateView';
-import { TextButton } from './network/TextButton';
-import { guardDecision, loginRouteFor, setCurrentPath } from '../lib/authGuard';
+import { guardDecision, setCurrentPath } from '../lib/authGuard';
 import { Spinner } from './Spinner';
+import { Button } from './ui';
+import { SosModal } from './sos/SosModal';
 import { COLORS } from '../theme/colors';
 
 // The state the cover shows: 'storage' (the phone could not read the saved session) or the connection / server.
@@ -23,6 +25,7 @@ export function AuthGate() {
   const { t, authStatus, retryAuth } = useApp();
   const net = useNetwork();
   const pathname = usePathname();
+  const [sosOpen, setSosOpen] = useState(false);
   const decision = guardDecision({ pathname, status: authStatus });
 
   useEffect(() => { setCurrentPath(pathname); }, [pathname]);
@@ -47,7 +50,17 @@ export function AuthGate() {
             {...retryView(decision.reason, net, t)}
             retryLabel={cantConnectText(t, 'cc_try_again')} onRetry={retryAuth} style={{ width: '100%', maxWidth: 360 }}
           />
-          <TextButton title={t('login_btn')} onPress={() => router.replace(loginRouteFor(pathname))} style={{ marginTop: 6 }} />
+          <View style={{ width: '100%', maxWidth: 300, alignSelf: 'center', marginTop: 20 }}>
+            <Button
+              variant="sos"
+              title={t('sos_title')}
+              accessibilityLabel={t('sos_fab_a11y')}
+              onPress={() => setSosOpen(true)}
+              className="min-h-[52px] rounded-2xl"
+              icon={<Phone size={18} color="#FFFFFF" strokeWidth={2.2} />}
+            />
+          </View>
+          <SosModal visible={sosOpen} onClose={() => setSosOpen(false)} />
         </>
       ) : (
         <View accessible accessibilityLabel={t('a11y_loading')} accessibilityRole="progressbar">

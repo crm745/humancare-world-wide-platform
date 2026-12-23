@@ -4,17 +4,16 @@ import { router } from 'expo-router';
 import { Building2, ChevronDown } from 'lucide-react-native';
 import { genderLabels } from '../../lib/genderLabels';
 import { useApp } from '../../state/AppContext';
-import { nameOf } from '../../lib/phoneCountry';
-import { displayNameOf, countryDisplay } from '../../lib/countryNames';
+import { displayNameOf } from '../../lib/countryNames';
 import { pickRequestPhoneCountry } from '../../lib/requestForm';
 import { isValidMobileNumber, isValidName } from '../../lib/validators';
 import {
-  ADDRESS_MAX, COMPANY_MAX, EMPLOYEES_MAX, EMPLOYEES_MIN, GENDERS, PROGRAMME_KEYS, codePointLength, companyProblem, corporateStep1Problems, corporateText, employeeCountProblem,
-  isValidOfficeCountry, isValidServiceDate, officeAddressProblem, programmeName,
+  ADDRESS_MAX, COMPANY_MAX, GENDERS, PROGRAMME_KEYS, codePointLength, companyProblem, corporateStep1Problems, corporateText,
+  isValidServiceDate, officeAddressProblem, programmeName,
 } from '../../lib/corporateMedical';
 import { CountryPicker } from '../NationalityPhone';
 import { Anchor, RequestFrame } from './RequestFrame';
-import { ChoiceChips, FieldError, FieldHeader } from './fields';
+import { FieldError, FieldHeader } from './fields';
 import { HomeDateField } from './HomeDateField';
 import { MultilineInput } from './MultilineInput';
 import { Field, FieldLabel, Input, Text } from '../ui';
@@ -30,7 +29,7 @@ export function CorporateStep1() {
   const serverError = (field) => (serverErrors ? serverErrors[field] : undefined);
   // Flips true the first time Continue is tapped while something required is still blank (no red borders on a form not yet started).
   const [attempted, setAttempted] = useState(false);
-  const [picking, setPicking] = useState(null); // 'phone' | 'country' | null
+  const [picking, setPicking] = useState(null); // 'phone' | null
   const problems = corporateStep1Problems(draft);
   const firstError = () => problems.find(([, bad]) => bad)?.[0] || null;
   const required = text('corp_required');
@@ -39,13 +38,11 @@ export function CorporateStep1() {
   const companyError = company === 'too_long' ? text('corp_err_company_long', { max: COMPANY_MAX })
     : company === 'characters' ? text('corp_err_company_chars')
       : attempted && company === 'required' ? required : serverError('companyName');
-  const employees = employeeCountProblem(draft.corpEmployees);
-  const employeesError = employees === 'invalid' ? text('corp_err_employees', { min: EMPLOYEES_MIN, max: EMPLOYEES_MAX })
-    : attempted && employees === 'required' ? required : serverError('employeeCount');
   const address = officeAddressProblem(draft.corpOfficeAddress);
   const addressError = address === 'too_long' ? text('corp_err_address_long', { max: ADDRESS_MAX })
     : address === 'characters' ? text('corp_err_address_chars')
       : attempted && address === 'required' ? required : serverError('officeAddress');
+  const programmeLabels = Object.fromEntries(PROGRAMME_KEYS.map((key) => [key, programmeName(key, t)]));
 
   return (
     <RequestFrame
@@ -58,15 +55,6 @@ export function CorporateStep1() {
         <Field
           required label={text('corp_company')} placeholder={text('corp_company_placeholder')} value={draft.corpCompany} onChangeText={(corpCompany) => updateDraft({ corpCompany })}
           error={companyError}
-        />
-      </Anchor>
-
-      <Anchor id="employees">
-        <Field
-          required label={text('corp_employees')} placeholder={text('corp_employees_placeholder')} keyboardType="number-pad" maxLength={5}
-          // digits only: a count has no decimal point, sign or letter
-          value={draft.corpEmployees} onChangeText={(value) => updateDraft({ corpEmployees: value.replace(/[^0-9]/g, '') })}
-          error={employeesError}
         />
       </Anchor>
 
@@ -101,10 +89,15 @@ export function CorporateStep1() {
       </Anchor>
 
       <Anchor id="programmes">
-        <FieldHeader title={text('corp_programmes')} required hint={text('corp_programmes_hint')} />
-        <ChoiceChips
-          multiple columns={2} label={text('corp_programmes')} value={draft.corpProgrammes} onChange={(corpProgrammes) => updateDraft({ corpProgrammes })}
-          options={PROGRAMME_KEYS.map((key) => ({ value: key, label: programmeName(key, t) }))}
+        <FieldLabel required>{text('corp_programmes')}</FieldLabel>
+        <Select
+          title={text('corp_programmes')}
+          placeholder={text('corp_programmes_placeholder')}
+          value={(Array.isArray(draft.corpProgrammes) && draft.corpProgrammes[0]) || ''}
+          options={PROGRAMME_KEYS}
+          labels={programmeLabels}
+          keepSize
+          onChange={(key) => updateDraft({ corpProgrammes: key ? [key] : [] })}
         />
         <FieldError>{attempted && draft.corpProgrammes.length === 0 ? text('corp_err_programmes') : serverError('programmes')}</FieldError>
       </Anchor>
@@ -129,27 +122,10 @@ export function CorporateStep1() {
         <FieldError>{addressError}</FieldError>
       </Anchor>
 
-      <Anchor id="country">
-        <FieldLabel required>{text('corp_office_country')}</FieldLabel>
-        <Pressable
-          onPress={() => setPicking('country')} accessibilityRole="button"
-          accessibilityLabel={`${text('corp_office_country')}, ${countryDisplay(draft.corpOfficeCountryIso, draft.corpOfficeCountry) || text('corp_office_country_placeholder')}`}
-          className="min-h-[48px] flex-row items-center justify-between gap-2 rounded-[10px] border-[1.5px] border-field bg-input px-3 py-3 active:opacity-80"
-        >
-          <Text className={`flex-1 text-[15px] ${draft.corpOfficeCountry ? '' : 'text-faint'}`} numberOfLines={1}>{countryDisplay(draft.corpOfficeCountryIso, draft.corpOfficeCountry) || text('corp_office_country_placeholder')}</Text>
-          <ChevronDown size={16} color="#97A4B8" />
-        </Pressable>
-        {attempted && !isValidOfficeCountry(draft.corpOfficeCountryIso) ? <Text className="mt-1 text-[12px] text-danger">{required}</Text> : serverError('officeCountry') ? <Text className="mt-1 text-[12px] text-danger">{serverError('officeCountry')}</Text> : null}
-      </Anchor>
-
-      {/* The phone's code picker only changes the dialling code; the office country has its own picker and its own draft keys, so neither moves the other. */}
+      {/* The phone's code picker only changes the dialling code. */}
       <CountryPicker
         visible={picking === 'phone'} title={t('phone_country_code_label')} selected={draft.phoneCountry}
         onPick={(code) => { setPicking(null); updateDraft(pickRequestPhoneCountry(draft, code)); }} onClose={() => setPicking(null)}
-      />
-      <CountryPicker
-        visible={picking === 'country'} title={text('corp_office_country')} selected={draft.corpOfficeCountryIso}
-        onPick={(code) => { setPicking(null); updateDraft({ corpOfficeCountryIso: code, corpOfficeCountry: nameOf(code) }); }} onClose={() => setPicking(null)}
       />
     </RequestFrame>
   );

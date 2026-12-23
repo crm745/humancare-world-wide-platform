@@ -20,7 +20,7 @@ import { isNewTeleRequest, TELE_SCOPE_LABEL_KEYS, TELE_TYPE_LABEL_KEYS } from '.
 import { corporateFromRequest, corporateText, isNewCorporateRequest } from './corporateMedical';
 import { isEmptyValue } from './emptyValue';
 import { MORTAL_MODE_LABEL_KEYS, MORTAL_SCOPE_LABEL_KEYS, hasScopeAndMode, userDetailsOf } from './mortalRemains';
-import { homeCareFromRequest, parseHomeDescription } from './homeHealthcare';
+import { homeCareFromRequest, homeText, parseHomeDescription } from './homeHealthcare';
 import { isNewMvtRequest, mvtFromRequest, mvtText } from './medicalValueTravel';
 import { isNewMarineRequest, marineFromRequest, marineText } from './marineMedicalSafety';
 
@@ -332,18 +332,22 @@ export function detailsView(request, t) {
         ...(marine ? [field('scope', marineText(t, 'marine_scope'), marine.scope, true)] : []),
         // Corporate Medical Solutions (new format): the Company Name and No. of Employees come first; the employee's name is its own field ("Name of Employee"). Its contact is
         // "Patient Contact", and its country is the "Office Country" (the company office's, not the patient's), so neither takes the generic "Contact" / "Country" labels.
-        ...(corporate ? [exactField('company', corporateText(t, 'corp_company'), corporate.company), field('employees', corporateText(t, 'corp_employees'), corporate.employees, true)] : []),
+        ...(corporate ? [
+          exactField('company', corporateText(t, 'corp_company'), corporate.company),
+          ...(corporate.employees ? [field('employees', corporateText(t, 'corp_employees'), corporate.employees, true)] : []),
+        ] : []),
         field('name', corporate ? corporateText(t, 'corp_employee_name') : t(mortal ? 'lbl_deceased_name' : 'lbl_name'), request.patientName, true),
         field('age', t('rd_age'), request.patientAge),
         field('gender', t('field_gender'), genderLabel(request.patientGender, t)),
-        ...(corporate ? [] : [field('country', t('field_country'), countryLabel(request.country))]),
+        ...(corporate ? [] : [field('country', marine ? marineText(t, 'marine_current_country') : t('field_country'), countryLabel(request.country))]),
+        ...(marine && request.destinationCountryCode ? [field('destCountry', marineText(t, 'marine_dest_country'), countryLabel(request.destinationCountryCode), true)] : []),
         field('contact', corporate ? corporateText(t, 'corp_patient_contact') : t('rd_contact'), phoneLabel(request.patientContact)),
         // The Preferred Date, the Office Address (as stored, line breaks kept: it is NOT a route) and the Office Country: only when the request has them (a request saved before
         // they existed shows none of them).
         ...(corporate ? [
           field('serviceDate', corporateText(t, 'corp_preferred_date'), formatDateOnly(request.preferredDate), true),
           exactField('officeAddress', corporateText(t, 'corp_office_address'), corporate.officeAddress),
-          field('officeCountry', corporateText(t, 'corp_office_country'), countryLabel(corporate.officeCountry), true),
+          ...(corporate.officeCountry ? [field('officeCountry', corporateText(t, 'corp_office_country'), countryLabel(corporate.officeCountry), true)] : []),
         ] : []),
         // A Teleconsultation saved with the consultation_type column: the type and (House Call) scope are their own fields. An older one carries them as
         // "Consultation type:" / "Scope:" lines inside its description, which is still shown as it was.
@@ -379,7 +383,7 @@ export function detailsView(request, t) {
     },
     medical: {
       urgency,
-      conditionLabel: marine ? marineText(t, 'marine_history') : mvt ? mvtText(t, 'mvt_history') : tele ? t('rd_consultation_details') : home ? t('req_medical_history') : t(mortal ? 'req_details' : request.serviceKey === 'privatecharter' ? 'req_medical_history' : baseKeyOf(request) === 'ground' ? 'field_present_issue' : 'req_condition'),
+      conditionLabel: marine ? marineText(t, 'marine_history') : mvt ? mvtText(t, 'mvt_history') : tele ? t('rd_consultation_details') : home ? homeText(t, 'home_medical_history') : t(mortal ? 'req_details' : request.serviceKey === 'privatecharter' ? 'req_medical_history' : baseKeyOf(request) === 'ground' ? 'field_present_issue' : 'req_condition'),
       // Mortal Remains (new format): the stored description starts with the scope and mode lines (written for Bitrix), which are shown as their own rows
       // above; only the person's own Details are shown here. An older request's description is shown as it is.
       // Home Healthcare (new format): the Medical History exactly as typed, read from the parsed description (the care lines are shown as rows below).
@@ -401,6 +405,7 @@ export function detailsView(request, t) {
         field('caretaker', t('field_caretaker'), homeCare.caretakers, true),
         field('hours', t('field_care_requirement'), homeCare.hours, true),
         field('careLevel', t('field_home_care_level'), homeCare.level, true),
+        field('duration', homeText(t, 'home_duration_label'), homeCare.duration, true),
         field('oxygen', t('equip_oxygen'), homeCare.oxygen, true),
       ]) : [],
       care,

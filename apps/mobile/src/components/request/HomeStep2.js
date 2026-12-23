@@ -6,12 +6,13 @@ import { useApp } from '../../state/AppContext';
 import { OXYGEN_LPM_MAX } from '../../lib/requestForm';
 import {
   CARETAKER_KEYS, CARETAKER_LABEL_KEYS, HOURS_KEYS, HOURS_LABEL_KEYS, LEVEL_KEYS, LEVEL_LABEL_KEYS, TEXT_MAX, codePointLength, freeTextProblem,
-  homeOxygenProblem, homeStep2Problems,
+  homeDurationProblem, homeOxygenProblem, homeStep2Problems, homeText,
 } from '../../lib/homeHealthcare';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { ChoiceChips, FieldError, FieldHeader, ReportTiles } from './fields';
 import { MultilineInput } from './MultilineInput';
-import { Field } from '../ui';
+import { Field, FieldLabel } from '../ui';
+import { Select } from '../widgets';
 
 // Step 2 of 3 for Home Healthcare Services: the care selections (Nurse / Caretaker, Care Requirement, Care Level, Oxygen: ALL optional; the oxygen
 // flow rate is required only when Oxygen is Yes), Medical History (the existing Condition & Diagnosis field, relabelled; optional) and Medical Reports
@@ -22,6 +23,10 @@ export function HomeStep2() {
   const problems = homeStep2Problems(draft);
   const firstError = () => problems.find(([, bad]) => bad)?.[0] || null;
   const lpmProblem = homeOxygenProblem(draft);
+  const durationProblem = homeDurationProblem(draft);
+  const durationError = durationProblem === 'required' && attempted ? homeText(t, 'home_duration_required')
+    : durationProblem === 'invalid' ? homeText(t, 'home_duration_invalid') : undefined;
+  const caretakerLabels = Object.fromEntries(CARETAKER_KEYS.map((key) => [key, t(CARETAKER_LABEL_KEYS[key])]));
   const historyProblem = freeTextProblem(draft.desc, { required: false });
   const historyError = historyProblem === 'too_long' ? t('home_err_too_long', { max: TEXT_MAX }) : historyProblem === 'characters' ? t('home_err_text_chars') : null;
 
@@ -31,18 +36,23 @@ export function HomeStep2() {
       nextKey="req_next_review"
     >
       <Anchor id="caretaker">
-        <FieldHeader title={t('field_caretaker')} />
-        <ChoiceChips
-          multiple columns={2} label={t('field_caretaker')} value={draft.homeCaretakers} onChange={(homeCaretakers) => updateDraft({ homeCaretakers })}
-          options={CARETAKER_KEYS.map((key) => ({ value: key, label: t(CARETAKER_LABEL_KEYS[key]) }))}
+        <FieldLabel>{t('field_caretaker')}</FieldLabel>
+        <Select
+          title={t('field_caretaker')}
+          placeholder={homeText(t, 'home_caretaker_placeholder')}
+          value={(Array.isArray(draft.homeCaretakers) && draft.homeCaretakers[0]) || ''}
+          options={CARETAKER_KEYS}
+          labels={caretakerLabels}
+          keepSize
+          onChange={(key) => updateDraft({ homeCaretakers: key ? [key] : [] })}
         />
       </Anchor>
 
       <Anchor id="hours">
         <FieldHeader title={t('field_care_requirement')} />
         <ChoiceChips
-          clearable columns={2} label={t('field_care_requirement')} value={draft.homeCareHours} onChange={(homeCareHours) => updateDraft({ homeCareHours })}
-          options={HOURS_KEYS.map((key) => ({ value: key, label: t(HOURS_LABEL_KEYS[key]) }))}
+          clearable centerLastRow columns={2} label={t('field_care_requirement')} value={draft.homeCareHours} onChange={(homeCareHours) => updateDraft({ homeCareHours })}
+          options={HOURS_KEYS.map((key) => ({ value: key, label: homeText(t, HOURS_LABEL_KEYS[key]) }))}
         />
       </Anchor>
 
@@ -50,7 +60,7 @@ export function HomeStep2() {
         <FieldHeader title={t('field_home_care_level')} />
         <ChoiceChips
           clearable columns={2} label={t('field_home_care_level')} value={draft.homeCareLevel} onChange={(homeCareLevel) => updateDraft({ homeCareLevel })}
-          options={LEVEL_KEYS.map((key) => ({ value: key, label: t(LEVEL_LABEL_KEYS[key]) }))}
+          options={LEVEL_KEYS.map((key) => ({ value: key, label: homeText(t, LEVEL_LABEL_KEYS[key]) }))}
         />
       </Anchor>
 
@@ -74,13 +84,26 @@ export function HomeStep2() {
         </Anchor>
       )}
 
+      <Anchor id="duration">
+        <Field
+          required
+          label={homeText(t, 'home_duration_label')}
+          placeholder={homeText(t, 'home_duration_placeholder')}
+          keyboardType="number-pad"
+          maxLength={5}
+          value={draft.homeDurationDays}
+          onChangeText={(homeDurationDays) => updateDraft({ homeDurationDays })}
+          error={durationError}
+        />
+      </Anchor>
+
       <Anchor id="history">
-        <FieldHeader title={t('req_medical_history')} hint={`${codePointLength(draft.desc)}/${TEXT_MAX}`} />
+        <FieldHeader title={homeText(t, 'home_medical_history')} hint={`${codePointLength(draft.desc)}/${TEXT_MAX}`} />
         <View className="min-h-[88px] flex-row gap-2.5 rounded-2xl border-[1.5px] border-field bg-white p-3.5">
           <View className="pt-0.5"><Activity size={18} color="#97A4B8" strokeWidth={2} /></View>
           <MultilineInput
             multiline textAlignVertical="top" value={draft.desc} onChangeText={(desc) => updateDraft({ desc })}
-            accessibilityLabel={t('req_medical_history')} placeholder={t('req_medical_history_placeholder')} placeholderTextColor="#97A4B8"
+            accessibilityLabel={homeText(t, 'home_medical_history')} placeholder={t('req_medical_history_placeholder')} placeholderTextColor="#97A4B8"
             className="min-h-[64px] flex-1 p-0 font-inter text-[14px] leading-[21px] text-ink"
           />
         </View>

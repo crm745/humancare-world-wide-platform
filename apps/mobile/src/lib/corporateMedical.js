@@ -23,12 +23,22 @@ export const CORPORATE_SERVICE_KEY = 'corporate';
 export const CORPORATE_SERVICE_TYPE = 'Corporate Medical Solutions';
 export const isCorporateService = (serviceKey) => serviceKey === CORPORATE_SERVICE_KEY;
 
-// The seven programmes, in the order shown. The keys are what is sent and stored; the labels are the English names (a test fails when this list and the
+// The eight programmes, in the order shown. The keys are what is sent and stored; the labels are the English names (a test fails when this list and the
 // backend's differ).
 export const PROGRAMME_KEYS = [
-  'doctor', 'nurse', 'medical_room_management', 'first_aid_training', 'acls_bls_training', 'events', 'pre_employment_health_checkup',
+  'ambulance', 'teleconsultation', 'second_opinion', 'hospital_assistance', 'home_healthcare', 'specialist_consultation', 'diagnostic_test', 'hmr',
 ];
 export const PROGRAMME_LABELS = {
+  ambulance: 'Ambulance',
+  teleconsultation: 'Teleconsultation',
+  second_opinion: 'Second Opinion',
+  hospital_assistance: 'Hospital Assistance',
+  home_healthcare: 'Home Healthcare',
+  specialist_consultation: 'Specialist Consultation',
+  diagnostic_test: 'Diagnostic Test',
+  hmr: 'HMR',
+};
+export const LEGACY_PROGRAMME_LABELS = {
   doctor: 'Doctor',
   nurse: 'Nurse',
   medical_room_management: 'Medical room management',
@@ -37,6 +47,7 @@ export const PROGRAMME_LABELS = {
   events: 'Events',
   pre_employment_health_checkup: 'Pre-employment health checkup',
 };
+const ALL_PROGRAMME_LABELS = { ...PROGRAMME_LABELS, ...LEGACY_PROGRAMME_LABELS };
 // The approved gender options (the same three every request form offers).
 export const GENDERS = ['Male', 'Female', 'Other'];
 
@@ -60,8 +71,8 @@ export const CORPORATE_TEXT = {
   corp_employees_placeholder: 'Number of employees',
   corp_patient_contact: 'Patient Contact',
   corp_preferred_date: 'Preferred Date',
-  corp_office_address: 'Office Address',
-  corp_office_address_placeholder: "The company's complete office address",
+  corp_office_address: 'Service Required Location',
+  corp_office_address_placeholder: 'Enter service required location',
   corp_office_country: 'Office Country',
   corp_office_country_placeholder: 'Select the office country',
   corp_err_contact: 'Enter a valid number for the selected country.',
@@ -71,6 +82,7 @@ export const CORPORATE_TEXT = {
   corp_employee_name: 'Name of Employee',
   corp_employee_name_placeholder: "Enter the employee's full name",
   corp_programmes: 'Programmes',
+  corp_programmes_placeholder: 'Select programme',
   corp_programmes_hint: 'Choose one or more',
   corp_any: 'Any Requirement',
   corp_any_placeholder: 'Anything you would like us to know (optional)',
@@ -182,22 +194,24 @@ export function employeeCountProblem(value) {
 // The count as a number, or null when it is not a valid one.
 export const parseEmployeeCount = (value) => (employeeCountProblem(value) === null ? Number(String(value).trim()) : null);
 
-// The programmes chosen, in the canonical order (the order the list shows them, whatever order they were tapped in); anything that is not one of the seven is dropped.
-export const chosenProgrammes = (d) => PROGRAMME_KEYS.filter((key) => Array.isArray(d && d.corpProgrammes) && d.corpProgrammes.includes(key));
+// The single programme chosen (stored as a 1-element array to preserve the backend contract); anything that is not one of the eight is dropped.
+export const chosenProgrammes = (d) => {
+  const list = Array.isArray(d && d.corpProgrammes) ? d.corpProgrammes : [];
+  const valid = list.filter((key) => PROGRAMME_KEYS.includes(key));
+  return valid.length ? [valid[0]] : [];
+};
 
 // ---- what is wrong, in page order ------------------------------------------------------------------------------------------------------------------------
 // Each is [anchor id, wrong?]; the first wrong one is where the page scrolls to.
 export function corporateStep1Problems(d, now = new Date()) {
   return [
     ['company', companyProblem(d.corpCompany) !== null],
-    ['employees', employeeCountProblem(d.corpEmployees) !== null],
     ['name', !isValidName(d.name)],
     ['gender', !GENDERS.includes(d.gender)],
     ['phone', !isValidMobileNumber(d.phone, d.cc)],
     ['programmes', chosenProgrammes(d).length === 0],
     ['date', !isValidServiceDate(d.date, now)],
     ['address', officeAddressProblem(d.corpOfficeAddress) !== null],
-    ['country', !isValidOfficeCountry(d.corpOfficeCountryIso)],
   ];
 }
 // Both requirements are optional: only the characters and the length can be wrong.
@@ -220,14 +234,12 @@ export function buildCorporatePayload(draft, now = new Date()) {
     serviceType: CORPORATE_SERVICE_TYPE,
     serviceKey: CORPORATE_SERVICE_KEY,
     companyName: text(d.corpCompany).trim(),
-    employeeCount: parseEmployeeCount(d.corpEmployees),
     patientName: text(d.name).trim(),
     patientGender: d.gender,
     patientContact: contactNumber(d.cc, d.phone),
     preferredDate: d.date,
     utcOffsetMinutes: 0 - now.getTimezoneOffset(),
     officeAddress: text(d.corpOfficeAddress),
-    officeCountry: d.corpOfficeCountryIso,
     programmes: chosenProgrammes(d),
     ...(text(d.corpAny).trim() !== '' ? { anyRequirement: d.corpAny } : {}),
     ...(text(d.corpSpecial).trim() !== '' ? { specialRequirement: d.corpSpecial } : {}),
@@ -282,8 +294,8 @@ export function parseCorporateDescription(text) {
 // The programmes of a stored row as an array of valid, distinct keys, or null when it is not one. (An older build of the API, or a value that came back as a JSON string,
 // is not a list of keys, so the row is read as an older one rather than guessed at.)
 function storedProgrammes(value) {
-  if (!Array.isArray(value) || value.length === 0 || value.length > PROGRAMME_KEYS.length) return null;
-  if (!value.every((key) => typeof key === 'string' && PROGRAMME_KEYS.includes(key))) return null;
+  if (!Array.isArray(value) || value.length === 0 || value.length > Object.keys(ALL_PROGRAMME_LABELS).length) return null;
+  if (!value.every((key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(ALL_PROGRAMME_LABELS, key))) return null;
   return new Set(value).size === value.length ? [...value] : null;
 }
 
@@ -292,19 +304,19 @@ export function corporateFieldsOf(request) {
   if (!request || request.serviceKey !== CORPORATE_SERVICE_KEY) return INVALID;
   const { companyName, employeeCount } = request;
   if (typeof companyName !== 'string' || companyName.trim() === '') return INVALID;
-  if (!Number.isInteger(employeeCount) || employeeCount < EMPLOYEES_MIN || employeeCount > STORED_EMPLOYEES_MAX) return INVALID;
+  if (employeeCount !== null && employeeCount !== undefined && (!Number.isInteger(employeeCount) || employeeCount < EMPLOYEES_MIN || employeeCount > STORED_EMPLOYEES_MAX)) return INVALID;
   const programmes = storedProgrammes(request.selectedProgrammes);
   if (!programmes) return INVALID;
   const parsed = parseCorporateDescription(request.description);
   if (!parsed.ok) return INVALID;
   const text = (value) => (typeof value === 'string' ? value : '');
   return {
-    ok: true, companyName, employeeCount, programmes, anyRequirement: parsed.any, specialRequirement: parsed.special,
+    ok: true, companyName, employeeCount: employeeCount ?? null, programmes, anyRequirement: parsed.any, specialRequirement: parsed.special,
     patientContact: text(request.patientContact), preferredDate: request.preferredDate || null, officeAddress: text(request.origin), officeCountry: text(request.country),
   };
 }
 
-// A NEW-format Corporate Medical Solutions request: its key is corporate, its three columns are valid and its description is empty or parses. Anything else (every
+// A NEW-format Corporate Medical Solutions request: its key is corporate, its company and programmes are valid and its description is empty or parses. Anything else (every
 // request made before this format) is an older request and keeps the generic display everywhere. Works on a request from the API.
 export const isNewCorporateRequest = (request) => corporateFieldsOf(request).ok;
 
@@ -313,9 +325,9 @@ export const isNewCorporateRequest = (request) => corporateFieldsOf(request).ok;
 export function programmeName(key, t) {
   const textKey = `corp_programme_${key}`;
   const found = typeof t === 'function' ? t(textKey) : textKey;
-  return found && found !== textKey ? found : PROGRAMME_LABELS[key];
+  return found && found !== textKey ? found : ALL_PROGRAMME_LABELS[key];
 }
-export const programmeNames = (keys, t) => (Array.isArray(keys) ? keys : []).filter((key) => PROGRAMME_KEYS.includes(key)).map((key) => programmeName(key, t));
+export const programmeNames = (keys, t) => (Array.isArray(keys) ? keys : []).filter((key) => Object.prototype.hasOwnProperty.call(ALL_PROGRAMME_LABELS, key)).map((key) => programmeName(key, t));
 
 // What a stored new-format request shows, or null for an older one. `t` is the app's translate function.
 export function corporateFromRequest(request, t) {
@@ -323,7 +335,7 @@ export function corporateFromRequest(request, t) {
   if (!fields.ok) return null;
   return {
     company: fields.companyName,
-    employees: String(fields.employeeCount),
+    employees: fields.employeeCount != null ? String(fields.employeeCount) : '',
     programmes: programmeNames(fields.programmes, t),
     anyRequirement: fields.anyRequirement,
     specialRequirement: fields.specialRequirement,

@@ -19,7 +19,7 @@ const { SCOPES, MODES, userDetailsOf } = require('../mortal-remains.validation')
 const { HOURS, CARETAKERS, parseHomeDescription, isNewHomeFormat } = require('../home-healthcare.validation');
 const { SCOPES: MVT_SCOPES, mvtFieldsOf, isNewMvtFormat, OTHER_SPECIALTY } = require('../medical-value-travel.validation');
 const { SCOPES: TELE_SCOPES, TYPES: TELE_TYPES } = require('../tele-consultation.validation');
-const { PROGRAMMES: CORPORATE_PROGRAMMES, corporateFieldsOf, isNewCorporateFormat } = require('../corporate-medical.validation');
+const { ALL_PROGRAMMES: CORPORATE_PROGRAMMES, corporateFieldsOf, isNewCorporateFormat } = require('../corporate-medical.validation');
 const { SCOPES: MARINE_SCOPES, parseMarineDescription, isNewMarineFormat } = require('../marine-medical-safety.validation');
 
 const TEXT_LIMIT = 20000; // characters of one patient-typed text kept in the PDF (the form allows far less except the 64 KB description)
@@ -96,11 +96,13 @@ const rows = (...pairs) => pairs.map(([label, value]) => ({ label, value: clean(
 function homeLayout(request) {
   const parsed = parseHomeDescription(request.description);
   const caretakers = String(request.caretakerTypes || '').split(',').map((key) => CARETAKERS[key]).filter(Boolean).join(', ');
+  const durationDays = parsed.care && parsed.care.durationDays;
   return {
     patient: rows(['Patient Name:', request.patientName], ['Age / Gender:', ageGender(request)], ['Contact Number:', request.patientContact], ['Country:', countryText(request.country)]),
     service: rows(['Service:', baseServiceName(request)], ['Service Date:', day(request.preferredDate)]),
     details: rows(['Home address:', parsed.address], ['Nurse / Caretaker:', caretakers], ['Care Requirement:', HOURS[request.careRequirement]], ['Care Level:', request.careLevel],
-      ['Oxygen:', oxygenText(request)], ['Medical History:', parsed.history]),
+      ['Duration of Service Requirement (in days):', durationDays ? `${durationDays} ${durationDays === 1 ? 'day' : 'days'}` : null],
+      ['Oxygen:', oxygenText(request)], ['Diagnosis / Medical History:', parsed.history]),
   };
 }
 
@@ -118,8 +120,11 @@ function corporateLayout(request) {
   const parsed = corporateFieldsOf(request);
   return {
     patient: rows(['Name of Employee:', request.patientName], ['Gender:', request.patientGender], ['Patient Contact:', parsed.patientContact]),
-    service: rows(['Service:', baseServiceName(request)], ['Company Name:', parsed.companyName], ['No. of Employees:', parsed.employeeCount], ['Preferred Date:', day(parsed.preferredDate)]),
-    details: rows(['Programmes:', parsed.programmes.map((key) => CORPORATE_PROGRAMMES[key]).join(', ')], ['Office Address:', parsed.officeAddress], ['Office Country:', countryText(parsed.officeCountry)],
+    service: rows(['Service:', baseServiceName(request)], ['Company Name:', parsed.companyName],
+      ...(parsed.employeeCount != null ? [['No. of Employees:', parsed.employeeCount]] : []),
+      ['Preferred Date:', day(parsed.preferredDate)]),
+    details: rows(['Programmes:', parsed.programmes.map((key) => CORPORATE_PROGRAMMES[key] || key).join(', ')], ['Service Required Location:', parsed.officeAddress],
+      ...(parsed.officeCountry ? [['Office Country:', countryText(parsed.officeCountry)]] : []),
       ['Any Requirement:', parsed.anyRequirement], ['Special Requirement:', parsed.specialRequirement]),
   };
 }
@@ -132,12 +137,17 @@ function teleLayout(request) {
   };
 }
 
+const MARINE_CRITICAL_LABEL = { crit_minor: 'Minor', crit_major: 'Major' };
+const marineCriticalText = (value) => (typeof value === 'string' && value.trim() !== ''
+  ? value.split(',').map((k) => k.trim()).filter(Boolean).map((k) => MARINE_CRITICAL_LABEL[k] || careLevelText(k) || k).join(', ')
+  : null);
+
 function marineLayout(request) {
   const parsed = parseMarineDescription(request.description);
   return {
-    patient: rows(['Patient Name:', request.patientName], ['Age / Gender:', ageGender(request)], ['Contact Number:', request.patientContact], ['Country:', countryText(request.country)]),
+    patient: rows(['Patient Name:', request.patientName], ['Age / Gender:', ageGender(request)], ['Contact Number:', request.patientContact], ['Current Country:', countryText(request.country)], ['Destination Country:', countryText(request.destinationCountryCode)]),
     service: rows(['Service:', baseServiceName(request)], ['Service scope:', MARINE_SCOPES[request.transferScope]], ['Date of service:', day(request.preferredDate)]),
-    details: rows(['Origin:', request.origin], ['Destination:', request.destination], ['Critical level:', careLevelText(request.careLevel)], ['Oxygen:', oxygenText(request)], ['Medical History:', parsed.history]),
+    details: rows(['Origin:', request.origin], ['Destination:', request.destination], ['Critical level:', marineCriticalText(request.careLevel)], ['Oxygen:', oxygenText(request)], ['Medical History:', parsed.history]),
   };
 }
 
