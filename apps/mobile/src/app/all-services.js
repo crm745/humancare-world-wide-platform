@@ -63,6 +63,34 @@ export default function AllServices() {
               </PressBox>
             );
           })}
+          <PressBox
+            accessibilityRole="button"
+            accessibilityLabel="Humancare. Humancare Services"
+            onPress={() => router.push('/humancare')}
+            style={({ pressed }) => ({
+              minHeight: 76,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 14,
+              paddingHorizontal: 14,
+              paddingVertical: 14,
+              backgroundColor: pressed ? '#F5F8FC' : '#FFFFFF',
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: '#D6E2F2',
+            })}
+          >
+            <View style={{ width: 54, height: 54, borderRadius: 14, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E4E9F2', alignItems: 'center', justifyContent: 'center' }}>
+              <ServiceIcon serviceKey="hospital" size={25} color={NAVY} fill={NAVY} fillOpacity={0.12} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text className="font-inter-semibold" style={{ fontSize: 14.5, lineHeight: 20, color: NAVY }}>Humancare</Text>
+              <Text style={{ marginTop: 3, fontSize: 12.5, lineHeight: 17, color: '#5B6B84' }}>Humancare Services</Text>
+            </View>
+            <View style={isRTL ? { transform: [{ scaleX: -1 }] } : null}>
+              <ChevronRight size={18} color="#8A9BB5" strokeWidth={2.2} />
+            </View>
+          </PressBox>
         </View>
       </ScrollView>
     </Screen>
