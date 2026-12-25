@@ -24,7 +24,7 @@
 const os = require('os');
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey, isMvtSpaKey, isTeleSpaKey, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, TELE_SERVICE_KEY } = require('./bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey, isMvtSpaKey, isTeleSpaKey, isMarineDealKey, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, TELE_SERVICE_KEY, MARINE_SERVICE_KEY } = require('./bitrix-config');
 const { quotationCaseProblem, quotationServiceKeys } = require('../quotations/quotation-eligibility');
 const { serviceCapabilityStatus } = require('./deal-services');
 const { serviceValueProblem } = require('./deal-document-safeguards');
@@ -32,7 +32,7 @@ const { testMarkerProblem, isProductionDataEnvironment } = require('../../common
 const { hmrTestMarkerProblem } = require('../../common/safety/hmr-test-case-allowlist');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { gatewayForPass } = require('./queue/dispatcher');
-const { resolveProfile, activeProfileName, HMR_PROFILE, HOMECARE_PROFILE, GA_PROFILE, MVT_PROFILE, TELE_PROFILE } = require('./bitrix-profiles');
+const { resolveProfile, activeProfileName, HMR_PROFILE, HOMECARE_PROFILE, GA_PROFILE, MVT_PROFILE, TELE_PROFILE, MARINE_PROFILE } = require('./bitrix-profiles');
 const bitrixSpaApi = require('./bitrix-spa.api');
 const { linkProfileProblem, dealProblem, isClosedStage } = require('./bitrix-profile-runtime');
 const bitrixDealApi = require('./bitrix-deal.api');
@@ -63,11 +63,11 @@ class ConcurrentChangeError extends Error {
 // HMR (mortal) and HHC (homecare) are synchronized exactly like Commercial in everything that matters here: no review step, no Private Charter identity binding and no "replaced under the
 // same file id" hold (so the unpublished-version rules are the plain ones), the accepted-quotation / invoice protection applies, and the downloaded file's checksum is
 // named in the audit trail. Private Charter is the only service that is not "direct".
-const isDirectQuotationKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey) || isMvtSpaKey(serviceKey) || isTeleSpaKey(serviceKey);
+const isDirectQuotationKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey) || isMvtSpaKey(serviceKey) || isTeleSpaKey(serviceKey) || isMarineDealKey(serviceKey);
 
 // Services with a Bitrix24 pipeline of their own run in a lane of their own, on a FIXED profile. Every other service is in the 'default' lane.
-const FIXED_LANE_PROFILES = Object.freeze({ hmr: HMR_PROFILE, hhc: HOMECARE_PROFILE, ga: GA_PROFILE, mvt: MVT_PROFILE, tele: TELE_PROFILE });
-const laneOf = (serviceKey) => (isMortalDealKey(serviceKey) ? 'hmr' : isHomecareDealKey(serviceKey) ? 'hhc' : isGroundDealKey(serviceKey) ? 'ga' : isMvtSpaKey(serviceKey) ? 'mvt' : isTeleSpaKey(serviceKey) ? 'tele' : 'default');
+const FIXED_LANE_PROFILES = Object.freeze({ hmr: HMR_PROFILE, hhc: HOMECARE_PROFILE, ga: GA_PROFILE, mvt: MVT_PROFILE, tele: TELE_PROFILE, marine: MARINE_PROFILE });
+const laneOf = (serviceKey) => (isMortalDealKey(serviceKey) ? 'hmr' : isHomecareDealKey(serviceKey) ? 'hhc' : isGroundDealKey(serviceKey) ? 'ga' : isMvtSpaKey(serviceKey) ? 'mvt' : isTeleSpaKey(serviceKey) ? 'tele' : isMarineDealKey(serviceKey) ? 'marine' : 'default');
 
 const makeWorkerId = () => `${os.hostname()}:${process.pid}:${crypto.randomBytes(4).toString('hex')}`.slice(0, 64);
 
@@ -424,7 +424,7 @@ async function runQuotationSync(overrides = {}) {
   const ids = [];
   const fixedLaneIds = new Map(); // event id -> lane, for events found by the HMR or HHC finder: processed in that lane only
   for (const serviceKey of services) {
-    if (serviceKey === MORTAL_SERVICE_KEY || serviceKey === HOMECARE_SERVICE_KEY || serviceKey === GROUND_SERVICE_KEY || serviceKey === MVT_SERVICE_KEY || serviceKey === TELE_SERVICE_KEY) {
+    if (serviceKey === MORTAL_SERVICE_KEY || serviceKey === HOMECARE_SERVICE_KEY || serviceKey === GROUND_SERVICE_KEY || serviceKey === MVT_SERVICE_KEY || serviceKey === TELE_SERVICE_KEY || serviceKey === MARINE_SERVICE_KEY) {
       const found = serviceKey === MORTAL_SERVICE_KEY
         ? await ctx.store.findHmrCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env), ctx.env)
         : serviceKey === HOMECARE_SERVICE_KEY
@@ -433,7 +433,9 @@ async function runQuotationSync(overrides = {}) {
             ? await ctx.store.findGroundCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env))
             : serviceKey === MVT_SERVICE_KEY
               ? await ctx.store.findMvtCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env))
-              : await ctx.store.findTeleCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env));
+              : serviceKey === TELE_SERVICE_KEY
+                ? await ctx.store.findTeleCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env))
+                : await ctx.store.findMarineCandidateIds(ctx.prisma, BATCH_SIZE, scope, isProductionDataEnvironment(ctx.env));
       for (const id of found) fixedLaneIds.set(id, laneOf(serviceKey));
       ids.push(...found);
       continue;

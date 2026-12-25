@@ -10,7 +10,7 @@
 
 const { criticalLevelList, PRIVATE_CHARTER_KEY, isCommercialAirKey, isGroundKey, isMortalRequestKey } = require('../../common/constants/request.constants');
 const { PROFILE_ACTUAL, MVT_STAGES } = require('../bitrix/bitrix-profiles');
-const { MVT_SERVICE_KEY, TELE_SERVICE_KEY } = require('../bitrix/bitrix-config');
+const { MVT_SERVICE_KEY, TELE_SERVICE_KEY, MARINE_SERVICE_KEY } = require('../bitrix/bitrix-config');
 const { toThousandths } = require('../payments/payment-money');
 
 // How a Private Charter request is tracked on the phone.
@@ -187,6 +187,23 @@ function addHomecareTracking(out, request, caseRecord) {
   out.homecareTracking = { stage, quotationAcceptedAt: accepted ? isoOrNull(accepted.decidedAt) : null };
 }
 
+// Marine Medical Safety only: the furthest of the four tracking milestones the request has reached (Request received, Quote approved, In Progress, Completed).
+// Internal Bitrix stage IDs and operational stages (Confirmed, Invoice, Junk, Deal lost, Duplicate) are never exposed or treated as completed.
+function addMarineTracking(out, request, caseRecord) {
+  if (request.serviceKey !== MARINE_SERVICE_KEY || caseRecord === undefined) return;
+  const record = isObject(caseRecord) ? caseRecord : {};
+  const events = Array.isArray(record.stageEvents) ? record.stageEvents : [];
+  const reached = (stage) => events.some((event) => isObject(event) && event.stage === stage);
+  const accepted = (Array.isArray(record.quotations) ? record.quotations : []).find((q) => isObject(q) && q.status === 'accepted' && q.supersededAt == null);
+  const statusIs = (status) => request.status === status || record.status === status;
+
+  let stage = 'request_received';
+  if (statusIs('completed') || reached('completed')) stage = 'completed';
+  else if (statusIs('in_progress') || reached('in_progress')) stage = 'in_progress';
+  else if (accepted || reached('payment')) stage = 'quote_approved';
+  out.marineTracking = { stage, quotationAcceptedAt: accepted ? isoOrNull(accepted.decidedAt) : null };
+}
+
 // The fields of the request itself the app's list, details, tracking and request-tracking screens read.
 const REQUEST_FIELDS = [
   'id', 'referenceNumber', 'status', 'serviceType', 'serviceKey',
@@ -335,6 +352,7 @@ function toPatientRequest(request, options = {}) {
   addQuotationAccepted(out, request, 'case' in request ? request.case : undefined);
   addHmrTracking(out, request, 'case' in request ? request.case : undefined);
   addHomecareTracking(out, request, 'case' in request ? request.case : undefined);
+  addMarineTracking(out, request, 'case' in request ? request.case : undefined);
   addMvtTracking(out, request, 'case' in request ? request.case : undefined);
   addTeleTracking(out, request, 'case' in request ? request.case : undefined);
   if ('requestDocuments' in request) {
@@ -357,6 +375,7 @@ function toPatientListRequest(request) {
   addQuotationAccepted(out, request, 'case' in request ? caseRecord : undefined);
   addHmrTracking(out, request, 'case' in request ? caseRecord : undefined);
   addHomecareTracking(out, request, 'case' in request ? caseRecord : undefined);
+  addMarineTracking(out, request, 'case' in request ? caseRecord : undefined);
   addMvtTracking(out, request, 'case' in request ? caseRecord : undefined);
   addTeleTracking(out, request, 'case' in request ? caseRecord : undefined);
   return out;

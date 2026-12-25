@@ -489,10 +489,94 @@ const TELE_PROFILE = Object.freeze({
   services: Object.freeze(['tele']),
 });
 
-// PROFILES is what BITRIX_DEAL_PROFILE may name (test and actual). ALL_PROFILES also holds fixed service profiles (HMR, HHC, GA, MVT and TELE); it is what a stored stamp
+// ---- Marine Medical Safety profile: Deal Category 42 ------------------------------------------------------------------
+// A sixth fixed service profile (Deal entity). Never selected by BITRIX_DEAL_PROFILE.
+// Note: Teleconsultation SPA (entityType: 'spa', entityTypeId: 1066) also uses categoryId 42;
+// profileForCategory(categoryId, entityType) distinguishes them by entityType.
+const PROFILE_MARINE = 'marine';
+const MARINE_STAGES = Object.freeze({
+  'C42:NEW': Object.freeze({ label: 'Enquiry', workflow: true, rank: 0 }),
+  'C42:PREPARATION': Object.freeze({ label: 'Quoted', workflow: true, rank: 1, milestone: 'payment' }),
+  'C42:PREPAYMENT_INVOIC': Object.freeze({ label: 'Confirmed', workflow: true, rank: 2 }),
+  'C42:EXECUTING': Object.freeze({ label: 'Activate', workflow: true, rank: 3, key: 'in_progress', status: 'in_progress', milestone: 'in_progress' }),
+  'C42:FINAL_INVOICE': Object.freeze({ label: 'Invoice', workflow: true, rank: 4 }),
+  'C42:WON': Object.freeze({ label: 'Case Completed', workflow: true, rank: 5, key: 'completed', status: 'completed', milestone: 'completed' }),
+  'C42:UC_M0BI8N': Object.freeze({ label: 'Junk', workflow: false }),
+  'C42:LOSE': Object.freeze({ label: 'Deal lost', workflow: false }),
+  'C42:APOLOGY': Object.freeze({ label: 'Duplicate', workflow: false }),
+});
+const MARINE_FIELD = Object.freeze({
+  PATIENT_NAME: ACTUAL_FIELD.PATIENT_NAME,
+  PATIENT_AGE: ACTUAL_FIELD.PATIENT_AGE,
+  GENDER: ACTUAL_FIELD.GENDER,
+  ORIGIN_CITY: ACTUAL_FIELD.ORIGIN_CITY,
+  DESTINATION_CITY: ACTUAL_FIELD.DESTINATION_CITY,
+  MEDICAL_HISTORY: ACTUAL_FIELD.MEDICAL_HISTORY,
+  CRITICAL_LEVEL: ACTUAL_FIELD.CRITICAL_LEVEL,
+  OXYGEN_REQUIRED: ACTUAL_FIELD.OXYGEN_REQUIRED,
+  OXYGEN_FLOW_LPM: ACTUAL_FIELD.OXYGEN_FLOW_LPM, // integer field in Bitrix
+  ORIGIN_COUNTRY: ACTUAL_FIELD.COUNTRY,
+  DATE_OF_SERVICE: FIELD.DATE_OF_SERVICE,
+  PATIENT_RELATIONSHIP: 'UF_CRM_1778922549836',
+  MEDICAL_SUMMARY: 'UF_CRM_1779179080',
+  SERVICE_CODE: 'UF_CRM_1797937937396',
+  SERVICE_SCOPE: HMR_FIELD.TRANSFER_SCOPE,
+  MEDICAL_REPORTS: ACTUAL_FIELD.MEDICAL_REPORTS, // file, MULTIPLE
+});
+const MARINE_OPTIONS = Object.freeze({
+  GENDER: ACTUAL_OPTIONS.GENDER,
+  CRITICAL_LEVEL: Object.freeze({
+    crit_icu: 6048,
+    crit_ventilated: 6050,
+    crit_tracheostomy: 6052,
+    crit_ecmo: 6054,
+  }),
+  OXYGEN_REQUIRED: ACTUAL_OPTIONS.OXYGEN_REQUIRED,
+  PATIENT_RELATIONSHIP: Object.freeze({
+    employer: 8208,
+    family: 8210,
+  }),
+  SERVICE_CODE: Object.freeze({ mms: 8200 }),
+  SERVICE_SCOPE: HMR_OPTIONS.TRANSFER_SCOPE, // domestic: 7238, international: 7240
+});
+const MARINE_FAMILY_RELATIONSHIPS = new Set(['father', 'mother', 'brother', 'sister', 'spouse', 'son', 'daughter']);
+const MARINE_OMITTED_RELATIONSHIPS = new Set(['self', 'friend', 'other']);
+// Maps the mobile/backend patientRelationship value to the confirmed Bitrix enum (Family = 8210) while preserving the
+// original value for Medical Summary. Self, Friend and Other are omitted from the Bitrix enum field.
+function mapMarinePatientRelationship(value) {
+  if (typeof value !== 'string' || value.trim() === '') return { enumId: undefined, summaryText: undefined };
+  const original = value.trim();
+  const key = original.toLowerCase();
+  if (MARINE_FAMILY_RELATIONSHIPS.has(key)) return { enumId: MARINE_OPTIONS.PATIENT_RELATIONSHIP.family, summaryText: original };
+  if (MARINE_OMITTED_RELATIONSHIPS.has(key)) return { enumId: undefined, summaryText: original };
+  return { enumId: undefined, summaryText: original };
+}
+const MARINE_QUOTED_STAGE_ID = 'C42:PREPARATION';
+const MARINE_QUOTATION_FIELD = Object.freeze({
+  FILE: GA_QUOTATION_FIELD.FILE, // UF_CRM_1776053038841 (multiple file field; never UF_CRM_1795177914)
+  AMOUNT: ACTUAL_QUOTATION_FIELD.AMOUNT, // OPPORTUNITY
+  CURRENCY: ACTUAL_QUOTATION_FIELD.CURRENCY, // CURRENCY_ID
+});
+const MARINE_PROFILE = Object.freeze({
+  name: PROFILE_MARINE,
+  entityType: 'deal',
+  categoryId: 42,
+  newStageId: 'C42:NEW',
+  documentsField: MARINE_FIELD.MEDICAL_REPORTS,
+  documentsMultiple: true,
+  referenceField: 'TITLE',
+  closedStageIds: Object.freeze(['C42:WON', 'C42:LOSE', 'C42:UC_M0BI8N', 'C42:APOLOGY']),
+  quotationFields: MARINE_QUOTATION_FIELD,
+  quotationFileMultiple: true,
+  stageIds: Object.freeze(Object.keys(MARINE_STAGES)),
+  workflowStageIds: Object.freeze(Object.keys(MARINE_STAGES).filter((id) => MARINE_STAGES[id].workflow)),
+  services: Object.freeze(['marine']),
+});
+
+// PROFILES is what BITRIX_DEAL_PROFILE may name (test and actual). ALL_PROFILES also holds fixed service profiles (HMR, HHC, GA, MVT, TELE and MARINE); it is what a stored stamp
 // (an outbox event's payload.profile, a Deal link's profile) is read against.
 const PROFILES = Object.freeze({ [PROFILE_TEST]: TEST_PROFILE, [PROFILE_ACTUAL]: ACTUAL_PROFILE });
-const ALL_PROFILES = Object.freeze({ ...PROFILES, [PROFILE_HMR]: HMR_PROFILE, [PROFILE_HHC]: HOMECARE_PROFILE, [PROFILE_GA]: GA_PROFILE, [PROFILE_MVT]: MVT_PROFILE, [PROFILE_TELE]: TELE_PROFILE });
+const ALL_PROFILES = Object.freeze({ ...PROFILES, [PROFILE_HMR]: HMR_PROFILE, [PROFILE_HHC]: HOMECARE_PROFILE, [PROFILE_GA]: GA_PROFILE, [PROFILE_MVT]: MVT_PROFILE, [PROFILE_TELE]: TELE_PROFILE, [PROFILE_MARINE]: MARINE_PROFILE });
 
 // The profile named by BITRIX_DEAL_PROFILE, or null. There is deliberately no default, and "hmr" is not accepted here (it is not in PROFILES).
 function resolveProfile(env = process.env) {
@@ -505,6 +589,7 @@ function resolveProfile(env = process.env) {
 const REFERENCE_FIELD = /^UF_CRM_[A-Za-z0-9_]{1,60}$/;
 const referenceFieldOf = (profile) => {
   if (profile && profile.name === PROFILE_HHC && profile.referenceField === 'TITLE') return 'TITLE';
+  if (profile && profile.name === PROFILE_MARINE && profile.referenceField === 'TITLE') return 'TITLE';
   if (profile && profile.name === PROFILE_MVT && (profile.referenceField === 'title' || profile.referenceField === 'TITLE')) return profile.referenceField;
   if (profile && profile.name === PROFILE_TELE && (profile.referenceField === 'title' || profile.referenceField === 'TITLE')) return profile.referenceField;
   return profile && typeof profile.referenceField === 'string' && REFERENCE_FIELD.test(profile.referenceField) ? profile.referenceField : null;
@@ -513,17 +598,21 @@ const referenceFieldOf = (profile) => {
 // The profile named by BITRIX_DEAL_PROFILE as a bare name, or null.
 const activeProfileName = (env = process.env) => { const profile = resolveProfile(env); return profile ? profile.name : null; };
 
-// The profile a stored Bitrix category belongs to (BitrixDealLink.categoryId), or null when it is neither.
-function profileForCategory(categoryId) {
+// The profile a stored Bitrix category belongs to (BitrixDealLink.categoryId + entityType), or null when it is neither.
+// Category 42 is shared by Marine Medical Safety (Deal) and Teleconsultation (SPA 1066): when entityType is 'deal',
+// Category 42 resolves to MARINE_PROFILE; when 'spa' (or omitted for legacy Tele callers), it resolves to TELE_PROFILE.
+function profileForCategory(categoryId, entityType) {
   if (categoryId == null) return null;
   const text = String(categoryId);
-  if (text === String(TEST_PROFILE.categoryId)) return TEST_PROFILE;
-  if (text === String(ACTUAL_PROFILE.categoryId)) return ACTUAL_PROFILE;
-  if (text === String(HMR_PROFILE.categoryId)) return HMR_PROFILE;
-  if (text === String(HOMECARE_PROFILE.categoryId)) return HOMECARE_PROFILE;
-  if (text === String(GA_PROFILE.categoryId)) return GA_PROFILE;
-  if (text === String(MVT_PROFILE.categoryId)) return MVT_PROFILE;
-  if (text === String(TELE_PROFILE.categoryId)) return TELE_PROFILE;
+  const type = typeof entityType === 'string' ? entityType.trim().toLowerCase() : null;
+  if (text === String(TEST_PROFILE.categoryId) && (!type || type === 'deal')) return TEST_PROFILE;
+  if (text === String(ACTUAL_PROFILE.categoryId) && (!type || type === 'deal')) return ACTUAL_PROFILE;
+  if (text === String(HMR_PROFILE.categoryId) && (!type || type === 'deal')) return HMR_PROFILE;
+  if (text === String(HOMECARE_PROFILE.categoryId) && (!type || type === 'deal')) return HOMECARE_PROFILE;
+  if (text === String(GA_PROFILE.categoryId) && (!type || type === 'deal')) return GA_PROFILE;
+  if (text === String(MARINE_PROFILE.categoryId) && type === 'deal') return MARINE_PROFILE;
+  if (text === String(MVT_PROFILE.categoryId) && (!type || type === 'spa')) return MVT_PROFILE;
+  if (text === String(TELE_PROFILE.categoryId) && (!type || type === 'spa')) return TELE_PROFILE;
   return null;
 }
 
@@ -600,10 +689,34 @@ const SHARED_ACTUAL_GA = Object.freeze([
   Object.freeze({ role: 'oxygen_required', id: ACTUAL_FIELD.OXYGEN_REQUIRED }),
   Object.freeze({ role: 'oxygen_flow_lpm', id: ACTUAL_FIELD.OXYGEN_FLOW_LPM }),
   Object.freeze({ role: 'documents_field', id: ACTUAL_FIELD.MEDICAL_REPORTS }),
+  Object.freeze({ role: 'quotation_amount', id: ACTUAL_QUOTATION_FIELD.AMOUNT }),
+  Object.freeze({ role: 'quotation_currency', id: ACTUAL_QUOTATION_FIELD.CURRENCY }),
 ]);
 const SHARED_TEST_GA = Object.freeze([
   Object.freeze({ role: 'care_level', id: FIELD.CARE_LEVEL }),
   Object.freeze({ role: 'quotation_amount', id: QUOTATION_FIELD.AMOUNT }),
+]);
+
+const SHARED_ACTUAL_MARINE = Object.freeze([
+  Object.freeze({ role: 'patient_name', id: ACTUAL_FIELD.PATIENT_NAME }),
+  Object.freeze({ role: 'patient_age', id: ACTUAL_FIELD.PATIENT_AGE }),
+  Object.freeze({ role: 'gender', id: ACTUAL_FIELD.GENDER }),
+  Object.freeze({ role: 'origin_city', id: ACTUAL_FIELD.ORIGIN_CITY }),
+  Object.freeze({ role: 'destination_city', id: ACTUAL_FIELD.DESTINATION_CITY }),
+  Object.freeze({ role: 'medical_history', id: ACTUAL_FIELD.MEDICAL_HISTORY }),
+  Object.freeze({ role: 'critical_level', id: ACTUAL_FIELD.CRITICAL_LEVEL }),
+  Object.freeze({ role: 'oxygen_required', id: ACTUAL_FIELD.OXYGEN_REQUIRED }),
+  Object.freeze({ role: 'oxygen_flow_lpm', id: ACTUAL_FIELD.OXYGEN_FLOW_LPM }),
+  Object.freeze({ role: 'country', id: ACTUAL_FIELD.COUNTRY }),
+  Object.freeze({ role: 'documents_field', id: ACTUAL_FIELD.MEDICAL_REPORTS }),
+  Object.freeze({ role: 'quotation_amount', id: ACTUAL_QUOTATION_FIELD.AMOUNT }),
+  Object.freeze({ role: 'quotation_currency', id: ACTUAL_QUOTATION_FIELD.CURRENCY }),
+]);
+const SHARED_HMR_MARINE = Object.freeze([
+  Object.freeze({ role: 'service_scope', id: HMR_FIELD.TRANSFER_SCOPE }),
+]);
+const SHARED_TEST_MARINE = Object.freeze([
+  Object.freeze({ role: 'date_of_service', id: FIELD.DATE_OF_SERVICE }),
 ]);
 
 // [{ id, role }] for every id a profile uses. `named` are the roles that may be shared; everything else carries the role 'own'.
@@ -675,6 +788,40 @@ function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = 
     if ((actualSet.has(id) || actualIds.includes(id)) && !gaAllowedActual.has(id)) problems.push(`The GA profile shares actual id: ${id}`);
     if (role === 'quotation_file' && id === ACTUAL_QUOTATION_FIELD.FILE) problems.push('GA quotation file must not use UF_CRM_1795177914');
   }
+  // Marine (Deal Category 42): may share only its explicitly allow-listed ACTUAL_FIELD roles, HMR_FIELD.TRANSFER_SCOPE, and FIELD.DATE_OF_SERVICE.
+  // Category 42 is shared with Teleconsultation SPA (entityType: 'spa'), which is distinct by entityType.
+  const marineAllowedActual = new Set(SHARED_ACTUAL_MARINE.map((e) => e.id));
+  const marineAllowedHmr = new Set(SHARED_HMR_MARINE.map((e) => e.id));
+  const marineAllowedTest = new Set(SHARED_TEST_MARINE.map((e) => e.id));
+  const hmrFieldSet = new Set(Object.values(HMR_FIELD));
+  for (const [role, id] of [
+    ['own', MARINE_PROFILE.newStageId],
+    ...MARINE_PROFILE.stageIds.map((stageId) => ['own', stageId]),
+    ['patient_name', MARINE_FIELD.PATIENT_NAME],
+    ['patient_age', MARINE_FIELD.PATIENT_AGE],
+    ['gender', MARINE_FIELD.GENDER],
+    ['origin_city', MARINE_FIELD.ORIGIN_CITY],
+    ['destination_city', MARINE_FIELD.DESTINATION_CITY],
+    ['medical_history', MARINE_FIELD.MEDICAL_HISTORY],
+    ['critical_level', MARINE_FIELD.CRITICAL_LEVEL],
+    ['oxygen_required', MARINE_FIELD.OXYGEN_REQUIRED],
+    ['oxygen_flow_lpm', MARINE_FIELD.OXYGEN_FLOW_LPM],
+    ['country', MARINE_FIELD.ORIGIN_COUNTRY],
+    ['documents_field', MARINE_FIELD.MEDICAL_REPORTS],
+    ['service_scope', MARINE_FIELD.SERVICE_SCOPE],
+    ['date_of_service', MARINE_FIELD.DATE_OF_SERVICE],
+    ['own', MARINE_FIELD.PATIENT_RELATIONSHIP],
+    ['own', MARINE_FIELD.MEDICAL_SUMMARY],
+    ['own', MARINE_FIELD.SERVICE_CODE],
+    ...quotationRolesOf(MARINE_PROFILE.quotationFields),
+  ]) {
+    if (testIds.has(id) && !marineAllowedTest.has(id)) problems.push(`The Marine profile shares test id: ${id}`);
+    if (role === 'date_of_service' && id !== FIELD.DATE_OF_SERVICE) problems.push('Marine date_of_service must match FIELD.DATE_OF_SERVICE');
+    if ((actualSet.has(id) || actualIds.includes(id)) && !marineAllowedActual.has(id)) problems.push(`The Marine profile shares actual id: ${id}`);
+    if (hmrFieldSet.has(id) && !marineAllowedHmr.has(id)) problems.push(`The Marine profile shares HMR id: ${id}`);
+    if (role === 'service_scope' && id !== HMR_FIELD.TRANSFER_SCOPE) problems.push('Marine service_scope must match HMR TRANSFER_SCOPE');
+    if (role === 'quotation_file' && id === ACTUAL_QUOTATION_FIELD.FILE) problems.push('Marine quotation file must not use UF_CRM_1795177914');
+  }
   return problems;
 }
 
@@ -691,6 +838,7 @@ module.exports = {
   PROFILE_GA, GA_PROFILE, GA_STAGES, GA_FIELD, GA_OPTIONS, GA_QUOTED_STAGE_ID, GA_QUOTATION_FIELD, GA_QUOTATION_CURRENCY, GA_REQUIRED_SERVICE_OPTION, SHARED_ACTUAL_GA, SHARED_TEST_GA,
   PROFILE_MVT, MVT_PROFILE, MVT_STAGES, MVT_FIELD, MVT_OPTIONS, MVT_QUOTED_STAGE_ID, MVT_QUOTATION_FIELD,
   PROFILE_TELE, TELE_PROFILE, TELE_STAGES, TELE_FIELD, TELE_OPTIONS, TELE_QUOTED_STAGE_ID, TELE_QUOTATION_FIELD, TELE_QUOTATION_CURRENCY_OPTIONS,
+  PROFILE_MARINE, MARINE_PROFILE, MARINE_STAGES, MARINE_FIELD, MARINE_OPTIONS, MARINE_QUOTED_STAGE_ID, MARINE_QUOTATION_FIELD, SHARED_ACTUAL_MARINE, SHARED_HMR_MARINE, SHARED_TEST_MARINE, mapMarinePatientRelationship,
   disjointProblems, ALL_PROFILES,
   PROFILE_TEST, PROFILE_ACTUAL, PROFILES, TEST_PROFILE, ACTUAL_PROFILE, ACTUAL_STAGES, COMMERCIAL_STAGES, ACTUAL_FIELD, ACTUAL_QUOTATION_FIELD, quotationFieldsOf, quotationFieldsForProfile, ACTUAL_OPTIONS,
   ACTUAL_CRITICAL_LEVEL_MULTIPLE,

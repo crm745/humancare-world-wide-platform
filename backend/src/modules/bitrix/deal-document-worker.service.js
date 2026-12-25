@@ -525,7 +525,7 @@ async function adopt(ctx, claim, share, caseRecord, fileId, { confirmedMissing =
 function fileOptions(ctx, link, access = {}) {
   // A link with no category is a Deal linked before profiles existed: always the test pipeline (never the actual one).
   const legacy = !link || link.categoryId == null;
-  const profile = legacy ? TEST_PROFILE : profileForCategory(link.categoryId);
+  const profile = legacy ? TEST_PROFILE : profileForCategory(link.categoryId, link.entityType);
   if (!profile) throw new Error('unknown_bitrix_category');
   if (profile.name === PROFILE_TEST) return { env: ctx.env, ...access };
   // The other pipeline names its field AND says whether it holds one file or several. Missing or invalid metadata refuses the call.

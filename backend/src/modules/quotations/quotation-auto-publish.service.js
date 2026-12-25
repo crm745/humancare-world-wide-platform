@@ -28,7 +28,7 @@
 // confirmation this sweep itself made (its own audit row for this exact revision) is carried on to publication.
 const { prisma: defaultPrisma } = require('../../db/prisma');
 const bitrixDealApi = require('../bitrix/bitrix-deal.api');
-const { isCommercialDealKey, isPrivateCharterAutoPublishRequested, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, TELE_SERVICE_KEY } = require('../bitrix/bitrix-config');
+const { isCommercialDealKey, isPrivateCharterAutoPublishRequested, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, TELE_SERVICE_KEY, MARINE_SERVICE_KEY } = require('../bitrix/bitrix-config');
 const { quotationCaseProblem } = require('./quotation-eligibility');
 const { isDevelopmentDatabase } = require('../../common/safety/development-databases');
 const { testMarkerProblem, TEST_MARKER } = require('../../common/safety/test-data-marker');
@@ -63,6 +63,8 @@ const MVT_PERMANENT = new Set([...PERMANENT_BLOCKS, 'bitrix_file_changed']);
 const MVT_RECORDED = new Set([...MVT_PERMANENT]);
 const TELE_PERMANENT = new Set([...PERMANENT_BLOCKS, 'bitrix_file_changed']);
 const TELE_RECORDED = new Set([...TELE_PERMANENT]);
+const MARINE_PERMANENT = new Set([...PERMANENT_BLOCKS, 'bitrix_file_changed']);
+const MARINE_RECORDED = new Set([...MARINE_PERMANENT]);
 const PRIVATE_CHARTER_RECORDED = new Set([...PRIVATE_CHARTER_PERMANENT, 'deal_identity_mismatch', 'deal_link_unresolved', 'bitrix_file_unverified', REFUND_BLOCK]);
 const MANUAL_REVIEW_BLOCKS = new Set(['bitrix_file_changed', 'bitrix_file_unverified']);
 // Not a finding about the quotation: nothing to record, the next sweep simply tries again.
@@ -154,7 +156,9 @@ async function recordBlocked(ctx, settings, q, found, reason) {
         ? MVT_RECORDED.has(reason)
         : found.serviceKey === TELE_SERVICE_KEY
           ? TELE_RECORDED.has(reason)
-          : found.commercial || PRIVATE_CHARTER_RECORDED.has(reason);
+          : found.serviceKey === MARINE_SERVICE_KEY
+            ? MARINE_RECORDED.has(reason)
+            : found.commercial || PRIVATE_CHARTER_RECORDED.has(reason);
   if (UNRECORDED_BLOCKS.has(reason) || !recordedForService) return;
   const code = String(reason).toLowerCase().replace(/[^a-z0-9_.:-]/g, '_').slice(0, 64);
   try {
@@ -330,6 +334,9 @@ async function sweepQuotationAutoPublish(overrides = {}) {
       } else if (serviceKey === TELE_SERVICE_KEY) {
         // Teleconsultation uses its own permanent blocks and direct selection; no Private Charter rotation or holds.
         due.push(...await dueCandidates(ctx, where, limit, TELE_PERMANENT));
+      } else if (serviceKey === MARINE_SERVICE_KEY) {
+        // Marine uses its own permanent blocks and direct selection; no Private Charter rotation or holds.
+        due.push(...await dueCandidates(ctx, where, limit, MARINE_PERMANENT));
       } else {
         due.push(...nextInTurn(await dueCandidates(ctx, where, limit, PRIVATE_CHARTER_PERMANENT, Infinity), limit));
       }

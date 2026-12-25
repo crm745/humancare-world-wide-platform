@@ -7,7 +7,7 @@ import { formatMoneyWithCode } from './money';
 // The request kinds that have a quotation: Private Charter, Commercial Stretcher / Wheelchair (not the bare "commercialair" of older builds), Human Mortal
 // Remains ("mortal") and Home Healthcare ("homecare"). The server decides per request and answers 404 when there is none (for HMR and Home Healthcare, always,
 // while their own quotation switch is off).
-const QUOTATION_SERVICE_KEYS = ['privatecharter', 'commercialair_stretcher', 'commercialair_wheelchair', 'mortal', 'homecare', 'ground', 'medvalue', 'tele'];
+const QUOTATION_SERVICE_KEYS = ['privatecharter', 'commercialair_stretcher', 'commercialair_wheelchair', 'mortal', 'homecare', 'ground', 'medvalue', 'tele', 'marine'];
 export const hasQuotationFeature = (serviceKey) => QUOTATION_SERVICE_KEYS.includes(serviceKey);
 
 export const REASON_MIN = 3;

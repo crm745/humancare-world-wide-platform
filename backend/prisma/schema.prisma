@@ -596,6 +596,10 @@ model ServiceRequest {
   homecareExpectedReportCount Int? @map("homecare_expected_report_count")
   // HHC only: internal automatic-approval timestamp; this is not the Operations Active stage.
   homecareApprovedAt DateTime? @map("homecare_approved_at")
+  // Marine Medical Safety only: number of medical reports selected at submission. Approval waits until this many clean Case documents exist.
+  marineExpectedReportCount Int? @map("marine_expected_report_count")
+  // Marine Medical Safety only: internal automatic-approval timestamp; this is not the Operations Active stage.
+  marineApprovedAt DateTime? @map("marine_approved_at")
   // Medical Value Travel only (validated by the API): the approved specialty label, and the typed name when the specialty is "Other". NULL on every other service
   // and on requests made before these columns (those keep them inside the description).
   specialty         String?   @db.VarChar(191)
@@ -672,6 +676,7 @@ model ServiceRequest {
   @@unique([userId, clientRequestId], map: "uq_service_requests_user_client_request")
   @@index([reviewStatus, createdAt])
   @@index([serviceKey, homecareApprovedAt])
+  @@index([serviceKey, marineApprovedAt])
   @@map("service_requests")
 }
 

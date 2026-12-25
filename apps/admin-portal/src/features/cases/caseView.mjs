@@ -122,14 +122,23 @@ export function mvtSource(c) {
 }
 
 /**
+ * The source-request fields the server puts on a Marine Medical Safety Case, or null.
+ * Such a request is not in the Private Charter review workflow, so GET /admin/requests/:id must not be asked for it.
+ */
+export function marineSource(c) {
+  const s = c?.marineSource;
+  return s && s.serviceKey === 'marine' && Number.isInteger(s.requestId) && s.requestId > 0 ? s : null;
+}
+
+/**
  * The id of the request whose REVIEW details (GET /admin/requests/:id) the Case page loads, or null. Only a Case opened from a request in the review workflow has one:
- * a Commercial, Human Mortal Remains, Home Healthcare, Ground Ambulance or MVT Case never does (they are not in that workflow), and a corporate Case has no request.
+ * a Commercial, Human Mortal Remains, Home Healthcare, Ground Ambulance, MVT or Marine Case never does (they are not in that workflow), and a corporate Case has no request.
  */
 export function reviewRequestId(c) {
   const request = linkedRequest(c);
   if (!request) return null;
   if (c?.requestDetails) return c.requestDetails.reviewStatus != null ? String(request.id) : null;
-  return !commercialSource(c) && !mortalSource(c) && !homecareSource(c) && !groundSource(c) && !mvtSource(c) ? String(request.id) : null;
+  return !commercialSource(c) && !mortalSource(c) && !homecareSource(c) && !groundSource(c) && !mvtSource(c) && !marineSource(c) ? String(request.id) : null;
 }
 
 /** The Commercial request's oxygen answer, or null when it gave none. */
@@ -258,6 +267,7 @@ export function mvtSpecialtyLabel(source) {
 
 export function locationLabels(serviceKey) {
   if (serviceKey === 'privatecharter') return { origin: 'Origin City', destination: 'Destination City' };
+  if (serviceKey === 'marine') return { origin: 'Origin City / Port', destination: 'Destination City / Port' };
   if (serviceKey === 'homecare') return { origin: 'Complete home address', destination: 'Destination' };
   if (serviceKey === 'tele') return { origin: 'Current address', destination: 'Destination' };
   if (serviceKey === 'corporate') return { origin: 'Office address', destination: 'Destination' };
@@ -279,6 +289,7 @@ export function descriptionFieldLabel(serviceKey) {
 export function formatCaseDescription(description) {
   if (!has(description)) return null;
   const text = String(description);
+  if (/^Marine Medical Safety v1 \(history 0\)$/.test(text.trim())) return null;
   const firstBreak = text.indexOf('\n');
   if (firstBreak < 0) return text;
   const header = text.slice(0, firstBreak);

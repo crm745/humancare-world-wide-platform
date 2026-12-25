@@ -20,6 +20,8 @@ const { isInvoicePending } = require('../quotations/quotation-invoice.service');
 const { prisma } = require('../../db/prisma');
 const { streamRequestSummaryPdf } = require('./request-summary.pdf');
 const { markHomecareApprovedIfReady } = require('./homecare-approval');
+const { markMarineApprovedIfReady } = require('./marine-approval');
+const { afterMarineUpload } = require('../bitrix/marine-document-auto-share');
 const {
   MOBILITY, URGENCY, EQUIPMENT, isTransportKey, PRIVATE_CHARTER_KEY, PRIVATE_CHARTER_SERVICE_TYPE,
   isCommercialAirKey, isGroundKey, usesCriticalLevelPage, oxygenLpmProblem, commercialAirCareLevelProblem,
@@ -460,6 +462,10 @@ async function uploadRequestDocument(req, res, next) {
         await prisma.$transaction((tx) => markHomecareApprovedIfReady(tx, request.id));
         await afterHomecareUpload({ requestId: request.id });
       }
+      if (request.serviceKey === 'marine') {
+        await prisma.$transaction((tx) => markMarineApprovedIfReady(tx, request.id));
+        await afterMarineUpload({ requestId: request.id });
+      }
       return res.status(200).json({ document: { ...toSafeDocument(prior), clientUploadId: prior.clientUploadId } });
     };
     const mortal = isMortalRequestKey(request.serviceKey);
@@ -552,6 +558,12 @@ async function uploadRequestDocument(req, res, next) {
           await prisma.$transaction((tx) => markHomecareApprovedIfReady(tx, request.id));
           // Best-effort and after the approval committed: inert unless HHC sharing is on and the Deal is already verified; the sweep covers the rest.
           await afterHomecareUpload({ requestId: request.id });
+        }
+        if (request.serviceKey === 'marine') {
+          // Marine is approved only after all expected reports are present as clean Case documents.
+          await prisma.$transaction((tx) => markMarineApprovedIfReady(tx, request.id));
+          // Best-effort after approval commits; sweepMarineAutoShare covers reports scanned before Deal sync completes.
+          await afterMarineUpload({ requestId: request.id });
         }
       }
       return res.status(201).json({

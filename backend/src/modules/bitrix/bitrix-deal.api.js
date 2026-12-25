@@ -509,8 +509,32 @@ async function downloadUnguarded(fileObject, { env = process.env, fetchImpl = (.
   }
 }
 
+async function updateDealStage(dealId, stageId, options = {}) {
+  if (!/^[1-9]\d*$/.test(String(dealId)) || !Number.isSafeInteger(Number(dealId))) {
+    throw new BitrixDealCallError('definitive', 'deal_id_invalid');
+  }
+  if (typeof stageId !== 'string' || stageId.trim() === '') {
+    throw new BitrixDealCallError('definitive', 'stage_id_invalid');
+  }
+  const { expectedCategoryId, ...callOptions } = options;
+  const data = await post('crm.item.update', {
+    entityTypeId: DEAL_ENTITY_TYPE_ID,
+    id: Number(dealId),
+    useOriginalUfNames: 'N',
+    fields: { stageId },
+  }, callOptions);
+  const item = data.result && typeof data.result === 'object' && !Array.isArray(data.result) ? data.result.item : null;
+  if (!item || typeof item !== 'object' || String(item.id) !== String(dealId)) {
+    throw new BitrixDealCallError('ambiguous', 'unexpected_result');
+  }
+  if (expectedCategoryId !== undefined && (item.categoryId === undefined || item.categoryId === null || String(item.categoryId) !== String(expectedCategoryId))) {
+    throw new BitrixDealCallError('ambiguous', 'category_mismatch');
+  }
+  return { ok: true, stageId: item.stageId || stageId };
+}
+
 module.exports = {
-  createDeal, findDealsByReference, getDeal, getDealFiles, updateDealFiles, fileIdsOf, BitrixDealCallError, exactDealId, REQUEST_TIMEOUT_MS,
+  createDeal, findDealsByReference, getDeal, getDealFiles, updateDealFiles, updateDealStage, fileIdsOf, BitrixDealCallError, exactDealId, REQUEST_TIMEOUT_MS,
   DEAL_ENTITY_TYPE_ID, DOCUMENTS_ITEM_KEY,
   getDealFileField, downloadBitrixFile, validatePdf, downloadUrlProblem, DOWNLOAD_TIMEOUT_MS, MAX_DOWNLOAD_BYTES,
 };

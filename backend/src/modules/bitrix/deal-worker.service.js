@@ -35,20 +35,21 @@
 const os = require('os');
 const crypto = require('crypto');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isPrivateCharterDealWorkerActive, isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey, isMvtSpaKey, isTeleSpaKey, MORTAL_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, TELE_SERVICE_KEY, COMMERCIAL_DEAL_FLAGS } = require('./bitrix-config');
+const { isPrivateCharterDealWorkerActive, isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey, isMvtSpaKey, isTeleSpaKey, isMarineDealKey, MORTAL_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, TELE_SERVICE_KEY, MARINE_SERVICE_KEY, COMMERCIAL_DEAL_FLAGS } = require('./bitrix-config');
 const { dealServiceFor, dealServiceStatus, pipelineProfileFor } = require('./deal-services');
 const { mortalDealEligibilityProblem } = require('./hmr-deal');
 const { homecareDealEligibilityProblem, REQUIRED_SERVICE_HHC } = require('./hhc-deal');
 const { groundDealEligibilityProblem, GA_REQUIRED_SERVICE_OPTION } = require('./ga-deal');
 const { mvtSpaEligibilityProblem } = require('./mvt-spa');
 const { teleSpaEligibilityProblem } = require('./tele-spa');
+const { marineDealEligibilityProblem } = require('./marine-deal');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { assertDealEligible, assertDealCreationAllowed } = require('./deal-outbox');
 const { testMarkerProblem, isProductionDataEnvironment } = require('../../common/safety/test-data-marker');
 const { cutoffProblem, cutoffConfig } = require('./commercial-activation-cutoff');
 const { liveTargets, isLiveTarget } = require('../../common/safety/commercial-live-targets');
 const { DealMappingError } = require('./bitrix-deal');
-const { resolveProfile, eventProfileProblem, activeProfileName, referenceFieldOf, PROFILE_TEST, PROFILE_ACTUAL, PROFILE_HMR, PROFILE_HHC, PROFILE_GA, PROFILE_MVT, PROFILE_TELE } = require('./bitrix-profiles');
+const { resolveProfile, eventProfileProblem, activeProfileName, referenceFieldOf, PROFILE_TEST, PROFILE_ACTUAL, PROFILE_HMR, PROFILE_HHC, PROFILE_GA, PROFILE_MVT, PROFILE_TELE, PROFILE_MARINE, MARINE_FIELD, MARINE_OPTIONS } = require('./bitrix-profiles');
 const { linkProfileProblem, dealProblem } = require('./bitrix-profile-runtime');
 const bitrixSpaApi = require('./bitrix-spa.api');
 const { serviceValueProblem, MEDICAL_REPORT_TYPE } = require('./deal-document-safeguards');
@@ -241,7 +242,7 @@ async function retryLater(ctx, claim, kind, err) {
 const isSpaServiceKey = (serviceKey) => isMvtSpaKey(serviceKey) || isTeleSpaKey(serviceKey);
 const callOptions = (ctx, claim) => ({
   env: ctx.env,
-  ...((isCommercialDealKey(claim.serviceKey) || isMortalDealKey(claim.serviceKey) || isHomecareDealKey(claim.serviceKey) || isGroundDealKey(claim.serviceKey) || isSpaServiceKey(claim.serviceKey)) && { serviceKey: claim.serviceKey }),
+  ...((isCommercialDealKey(claim.serviceKey) || isMortalDealKey(claim.serviceKey) || isHomecareDealKey(claim.serviceKey) || isGroundDealKey(claim.serviceKey) || isMarineDealKey(claim.serviceKey) || isSpaServiceKey(claim.serviceKey)) && { serviceKey: claim.serviceKey }),
   ...(isSpaServiceKey(claim.serviceKey) && claim.profile && { entityTypeId: claim.profile.entityTypeId, categoryId: claim.profile.categoryId }),
 });
 
@@ -334,6 +335,44 @@ function mvtPreCreate(ctx, claim, caseRecord) {
   return referencePreCreate(ctx, claim, caseRecord, (reason) => manualReview(ctx, claim, reason), 'dead_letter:precheck_lookup_not_conclusive');
 }
 
+// Marine Medical Safety (Deal Category 42): category, Deal ID, exact Case reference (TITLE), and MMS Service Code (8200).
+function marineIdentityProblem(ctx, claim, caseRecord, dealId, deal) {
+  const identity = dealProblem(claim.profile, deal, dealId, caseRecord.referenceNumber);
+  if (identity) return identity;
+  const raw = deal && deal[MARINE_FIELD.SERVICE_CODE];
+  const values = raw == null || raw === '' ? [] : (Array.isArray(raw) ? raw : [raw]).map((v) => String(v).trim()).filter(Boolean);
+  return values.length === 1 && values[0] === String(MARINE_OPTIONS.SERVICE_CODE.mms) ? null : 'service_code_mismatch';
+}
+
+// Before creating a Marine Deal, look up Category 42 by reference. If a single verified Marine Deal already exists,
+// adopt/link it safely instead of creating a duplicate; multiple or unverified matches go to manual review.
+async function marinePreCreate(ctx, claim, caseRecord) {
+  let found = null;
+  try {
+    found = await lookupReference(ctx, claim, caseRecord.referenceNumber);
+  } catch { /* a lookup that threw proves nothing */ }
+  const status = found && found.status;
+  if (status === 'none') return null;
+  if (status === 'single') {
+    const dealId = found.dealIds && found.dealIds[0];
+    let read = null;
+    try { read = await ctx.api.getDeal(dealId, callOptions(ctx, claim)); } catch { /* handled below */ }
+    if (!read || read.status !== 'ok') {
+      const reason = 'retry:precheck:existing_deal_unreadable';
+      return { done: await safeRecord(ctx, claim, { status: 'pending', lastError: reason, delaySeconds: backoffSeconds(claim.attempts), link: { syncStatus: 'pending', lastError: reason } }) };
+    }
+    const problem = marineIdentityProblem(ctx, claim, caseRecord, dealId, read.deal);
+    if (problem) return { done: await manualReview(ctx, claim, `precheck:${problem}`) };
+    return { done: await complete(ctx, claim, caseRecord, dealId, read.deal.STAGE_ID || claim.profile.newStageId, true) };
+  }
+  if (status === 'multiple') return { done: await manualReview(ctx, claim, PRECHECK_REFERENCE_EXISTS) };
+  if (!(found && found.reason === 'gate_closed') && claim.attempts >= MAX_DELIVERY_ATTEMPTS) {
+    return { done: await failDefinitively(ctx, claim, 'dead_letter:precheck_lookup_not_conclusive') };
+  }
+  const reason = 'retry:precheck:lookup_not_conclusive';
+  return { done: await safeRecord(ctx, claim, { status: 'pending', lastError: reason, delaySeconds: backoffSeconds(claim.attempts), link: { syncStatus: 'pending', lastError: reason } }) };
+}
+
 async function revalidateLiveTargetBeforeCall(ctx, claim, initialCase, initialRequest) {
   const freshCase = await ctx.prisma.case.findUnique({
     where: { id: claim.caseId },
@@ -418,6 +457,10 @@ async function createFlow(ctx, claim, caseRecord) {
     ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (test_marker_required).`);
     return false;
   }
+  if (isMarineDealKey(claim.serviceKey) && testMarkerProblem(request.patientName, ctx.env)) {
+    ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (test_marker_required).`);
+    return false;
+  }
   let fields;
   try {
     fields = dealServiceFor(claim.serviceKey).buildFields(claim.profile, caseRecord, request, { env: ctx.env });
@@ -450,6 +493,10 @@ async function createFlow(ctx, claim, caseRecord) {
   }
   if (isSpaServiceKey(claim.serviceKey)) {
     const refused = await mvtPreCreate(ctx, claim, caseRecord);
+    if (refused) return refused.done;
+  }
+  if (isMarineDealKey(claim.serviceKey)) {
+    const refused = await marinePreCreate(ctx, claim, caseRecord);
     if (refused) return refused.done;
   }
 
@@ -529,6 +576,16 @@ async function createFlow(ctx, claim, caseRecord) {
     const problem = groundIdentityProblem(ctx, claim, activeCase, created.dealId, read.deal);
     if (problem) {
       ctx.log.error(`[deal-worker] event ${claim.id} (case ${claim.caseId}): Deal ${created.dealId} was created but is not this Case's GA Deal (${problem}); not linked.`);
+      return manualReview(ctx, claim, `created_deal_unverified:${problem}:deal_${created.dealId}`);
+    }
+  }
+  if (isMarineDealKey(claim.serviceKey)) {
+    let read = null;
+    try { read = await ctx.api.getDeal(created.dealId, callOptions(ctx, claim)); } catch { /* handled as unreadable */ }
+    if (!read || read.status !== 'ok') return markAmbiguous(ctx, claim, 'reconciling:created_deal_unreadable', RECONCILE_INTERVAL_SECONDS);
+    const problem = marineIdentityProblem(ctx, claim, activeCase, created.dealId, read.deal);
+    if (problem) {
+      ctx.log.error(`[deal-worker] event ${claim.id} (case ${claim.caseId}): Deal ${created.dealId} was created but is not this Case's Marine Deal (${problem}); not linked.`);
       return manualReview(ctx, claim, `created_deal_unverified:${problem}:deal_${created.dealId}`);
     }
   }
@@ -635,6 +692,17 @@ async function reconcileFlow(ctx, claim, caseRecord) {
       const problem = groundIdentityProblem(ctx, claim, caseRecord, dealId, read.deal);
       if (problem) return manualReview(ctx, claim, `identity:${problem}`);
     }
+    if (isMarineDealKey(claim.serviceKey)) {
+      const dealId = found.dealIds[0];
+      let read = null;
+      try { read = await ctx.api.getDeal(dealId, callOptions(ctx, claim)); } catch { /* handled as unreadable */ }
+      if (!read || read.status !== 'ok') {
+        const over = claim.secondsSinceCall == null || claim.secondsSinceCall >= RECONCILIATION_WINDOW_SECONDS;
+        return over ? manualReview(ctx, claim, 'deal_unreadable_after_waiting_period') : markAmbiguous(ctx, claim, 'reconciling:deal_unreadable', RECONCILE_INTERVAL_SECONDS);
+      }
+      const problem = marineIdentityProblem(ctx, claim, caseRecord, dealId, read.deal);
+      if (problem) return manualReview(ctx, claim, `identity:${problem}`);
+    }
     if (isGuardedRecord(request, ctx.env)) {
       // Without this run's identity nothing is read or adopted and the event is left as it is.
       const runProblem = await e2eRunProblem(ctx.prisma, request, ctx.env);
@@ -670,7 +738,7 @@ async function reconcileFlow(ctx, claim, caseRecord) {
 // mapping and the reference lookup of every flow below.
 function profileGate(ctx, claim) {
   // HMR, HHC, GA, MVT and Tele run on their own fixed profiles, whatever BITRIX_DEAL_PROFILE says; every other service on the configured one, as before.
-  const active = (isMortalDealKey(claim.serviceKey) || isHomecareDealKey(claim.serviceKey) || isGroundDealKey(claim.serviceKey) || isSpaServiceKey(claim.serviceKey)) ? pipelineProfileFor(dealServiceFor(claim.serviceKey), ctx.env) : resolveProfile(ctx.env);
+  const active = (isMortalDealKey(claim.serviceKey) || isHomecareDealKey(claim.serviceKey) || isGroundDealKey(claim.serviceKey) || isMarineDealKey(claim.serviceKey) || isSpaServiceKey(claim.serviceKey)) ? pipelineProfileFor(dealServiceFor(claim.serviceKey), ctx.env) : resolveProfile(ctx.env);
   const problem = eventProfileProblem(claim.payload, active);
   if (problem) return { problem };
   // A Deal is never created or searched for without the profile's Case reference field (no fallback to the title).
@@ -738,6 +806,13 @@ async function processClaim(ctx, claim) {
       ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (${problem}).`);
       return false;
     }
+  } else if (isMarineDealKey(claim.serviceKey)) {
+    const problem = marineDealEligibilityProblem(caseRecord, caseRecord && caseRecord.serviceRequest, { allowClosed: claim.fromStatus === 'ambiguous' })
+      || (caseRecord.serviceRequest.serviceKey !== claim.serviceKey ? 'service_mismatch' : null);
+    if (problem) {
+      ctx.log.warn(`[deal-worker] event ${claim.id}: not sent (${problem}).`);
+      return false;
+    }
   } else {
     try {
       assertDealEligible(caseRecord, caseRecord && caseRecord.serviceRequest);
@@ -762,7 +837,7 @@ async function processClaim(ctx, claim) {
     // request that is not approved. Nothing is sent and nothing is written; the event is left as it is (its lease
     // runs out and it returns to pending), so it can still be sent once the request is approved.
     // Commercial requests have no review step, so there is no approval to wait for.
-    if (!commercial && !isMortalDealKey(claim.serviceKey) && !isHomecareDealKey(claim.serviceKey) && !isGroundDealKey(claim.serviceKey) && !isSpaServiceKey(claim.serviceKey)) {
+    if (!commercial && !isMortalDealKey(claim.serviceKey) && !isHomecareDealKey(claim.serviceKey) && !isGroundDealKey(claim.serviceKey) && !isMarineDealKey(claim.serviceKey) && !isSpaServiceKey(claim.serviceKey)) {
       try {
         assertDealCreationAllowed(caseRecord, caseRecord.serviceRequest);
       } catch (err) {
@@ -789,6 +864,7 @@ function servicesToServe(ctx) {
     if (eventIds && isGroundDealKey(serviceKey)) return dealServiceStatus(serviceKey, ctx.env).active ? [{ serviceKey, profileName: PROFILE_GA }] : [];
     if (eventIds && isMvtSpaKey(serviceKey)) return dealServiceStatus(serviceKey, ctx.env).active ? [{ serviceKey, profileName: PROFILE_MVT }] : [];
     if (eventIds && isTeleSpaKey(serviceKey)) return dealServiceStatus(serviceKey, ctx.env).active ? [{ serviceKey, profileName: PROFILE_TELE }] : [];
+    if (eventIds && isMarineDealKey(serviceKey)) return dealServiceStatus(serviceKey, ctx.env).active ? [{ serviceKey, profileName: PROFILE_MARINE }] : [];
     return eventIds && isCommercialDealKey(serviceKey) && dealServiceStatus(serviceKey, ctx.env).active ? [commercialService(serviceKey)] : [];
   }
   const services = [];
@@ -803,6 +879,7 @@ function servicesToServe(ctx) {
     if (dealServiceStatus(GROUND_SERVICE_KEY, ctx.env).active) services.push({ serviceKey: GROUND_SERVICE_KEY, profileName: PROFILE_GA });
     if (dealServiceStatus(MVT_SERVICE_KEY, ctx.env).active) services.push({ serviceKey: MVT_SERVICE_KEY, profileName: PROFILE_MVT });
     if (dealServiceStatus(TELE_SERVICE_KEY, ctx.env).active) services.push({ serviceKey: TELE_SERVICE_KEY, profileName: PROFILE_TELE });
+    if (dealServiceStatus(MARINE_SERVICE_KEY, ctx.env).active) services.push({ serviceKey: MARINE_SERVICE_KEY, profileName: PROFILE_MARINE });
   }
   return services;
 }
@@ -817,7 +894,7 @@ async function serveService(ctx, { serviceKey, profileName }, counters) {
       isProductionDataEnvironment(ctx.env), expectedPatientName(ctx.env), targets, ctx.env,
     );
     for (const id of ids) {
-      if ((isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey) || isSpaServiceKey(serviceKey)) && fromStatus === 'ambiguous' && lookupFailures >= MAX_CONSECUTIVE_LOOKUP_FAILURES) {
+      if ((isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey) || isMarineDealKey(serviceKey) || isSpaServiceKey(serviceKey)) && fromStatus === 'ambiguous' && lookupFailures >= MAX_CONSECUTIVE_LOOKUP_FAILURES) {
         ctx.log.warn(`[deal-worker] ${serviceKey}: reconciliation stopped for this pass after ${lookupFailures} failed lookups in a row.`);
         break;
       }

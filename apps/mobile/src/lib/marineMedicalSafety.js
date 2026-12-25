@@ -238,6 +238,7 @@ export function buildMarinePayload(draft, now = new Date()) {
   return {
     serviceType: MARINE_SERVICE_TYPE,
     serviceKey: MARINE_SERVICE_KEY,
+    expectedMedicalReportCount: Array.isArray(d.files) ? d.files.length : 0,
     serviceScope: d.serviceScope,
     patientName: d.name,
     patientAge: Number(String(d.age).trim()),
