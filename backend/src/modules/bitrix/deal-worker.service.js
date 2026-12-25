@@ -346,11 +346,22 @@ function marineIdentityProblem(ctx, claim, caseRecord, dealId, deal) {
 
 // Before creating a Marine Deal, look up Category 42 by reference. If a single verified Marine Deal already exists,
 // adopt/link it safely instead of creating a duplicate; multiple or unverified matches go to manual review.
+const ALLOWED_PRECHECK_STATUSES = new Set(['uncertain', 'missing', 'error']);
+const ALLOWED_PRECHECK_REASONS = new Set([
+  'gate_closed', 'profile_invalid', 'reference_invalid', 'lookup_failed', 'unexpected_shape',
+  'truncated', 'total_invalid', 'total_inconsistent', 'filter_not_honoured',
+  'switch_off', 'webhook_not_configured', 'host_not_allowed', 'timeout', 'not_sent',
+  'network_error', 'server_error', 'bitrix_error', 'http_error', 'unreadable_response', 'no_result',
+]);
+
 async function marinePreCreate(ctx, claim, caseRecord) {
   let found = null;
+  let lookupThrew = false;
   try {
     found = await lookupReference(ctx, claim, caseRecord.referenceNumber);
-  } catch { /* a lookup that threw proves nothing */ }
+  } catch {
+    lookupThrew = true; /* a lookup that threw proves nothing */
+  }
   const status = found && found.status;
   if (status === 'none') return null;
   if (status === 'single') {
@@ -366,6 +377,14 @@ async function marinePreCreate(ctx, claim, caseRecord) {
     return { done: await complete(ctx, claim, caseRecord, dealId, read.deal.STAGE_ID || claim.profile.newStageId, true) };
   }
   if (status === 'multiple') return { done: await manualReview(ctx, claim, PRECHECK_REFERENCE_EXISTS) };
+  const logStatus = lookupThrew
+    ? 'error'
+    : (status == null ? 'missing' : (ALLOWED_PRECHECK_STATUSES.has(status) ? status : 'other'));
+  const rawReason = found && found.reason;
+  const logReason = lookupThrew
+    ? 'lookup_threw'
+    : (typeof rawReason === 'string' && ALLOWED_PRECHECK_REASONS.has(rawReason) ? rawReason : 'other');
+  ctx.log.warn(`[deal-worker] event ${claim.id}: Marine precheck inconclusive (status=${logStatus}, reason=${logReason}).`);
   if (!(found && found.reason === 'gate_closed') && claim.attempts >= MAX_DELIVERY_ATTEMPTS) {
     return { done: await failDefinitively(ctx, claim, 'dead_letter:precheck_lookup_not_conclusive') };
   }
