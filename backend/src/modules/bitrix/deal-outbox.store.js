@@ -11,7 +11,7 @@
 // event and must write nothing else.
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 const { DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, dealRecoveryIdempotencyKey } = require('./deal-outbox');
-const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey, isMvtSpaKey, isTeleSpaKey, MVT_SERVICE_KEY, TELE_SERVICE_KEY } = require('./bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey, isMvtSpaKey, isTeleSpaKey, isMarineDealKey, MVT_SERVICE_KEY, TELE_SERVICE_KEY, MARINE_SERVICE_KEY } = require('./bitrix-config');
 const { TEST_MARKER } = require('../../common/safety/test-data-marker');
 const { activationCutoffFor, cutoffConfig } = require('./commercial-activation-cutoff');
 
@@ -405,6 +405,41 @@ async function findTeleCandidateIds(db, status, limit, scope, profile, productio
   return rows.map((row) => Number(row.id));
 }
 
+// Marine Medical Safety (Deal Category 42) candidates. Pending events require marine_approved_at;
+// ambiguous events remain eligible for reconciliation even if the Case later closes.
+async function findMarineCandidateIds(db, status, limit, scope, profile, productionData) {
+  const caseIds = normalizeCaseIds(scope && scope.caseIds);
+  const eventIds = normalizeEventIds(scope && scope.eventIds, caseIds);
+  const sql = `
+    SELECT o.id AS id
+    FROM integration_outbox o
+    JOIN cases c ON c.id = o.case_id
+    JOIN service_requests sr ON sr.id = c.service_request_id
+    WHERE o.event_type = ?
+      AND o.entity_type = ?
+      AND o.status = ?
+      AND o.next_attempt_at <= UTC_TIMESTAMP(3)
+      AND (o.locked_until IS NULL OR o.locked_until <= UTC_TIMESTAMP(3))
+      AND sr.service_key = ?
+      AND sr.marine_approved_at IS NOT NULL
+      AND (o.status = 'ambiguous' OR (c.status NOT IN ('completed', 'cancelled') AND sr.status NOT IN ('completed', 'cancelled')))
+      AND sr.bitrix_lead_id IS NULL
+      AND (o.last_error IS NULL OR o.last_error NOT LIKE ?)
+      AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(o.payload, '$.profile')), 'test') = ?
+      AND UPPER(TRIM(sr.patient_name)) NOT LIKE ?
+      AND (o.status = 'ambiguous' OR ? = 1 OR sr.patient_name LIKE ?)
+      ${caseIds ? `AND o.case_id IN (${marks(caseIds)})` : ''}
+      ${eventIds ? `AND o.id IN (${marks(eventIds)})` : ''}
+    ORDER BY o.id
+    LIMIT ?`;
+  const rows = await db.$queryRawUnsafe(
+    sql,
+    DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE, status, MARINE_SERVICE_KEY, `${MANUAL_REVIEW_PREFIX}%`, profile, `${SYNTHETIC_IDENTITY_PREFIX}%`, productionData ? 1 : 0, `${TEST_MARKER}%`,
+    ...(caseIds || []), ...(eventIds || []), limit,
+  );
+  return rows.map((row) => Number(row.id));
+}
+
 // `serviceKey` names the ONE Deal service whose events are wanted (default Private Charter). A key with no Deal service gets nothing.
 // `productionData` and `runName` matter to Commercial only; they default to false and null (marker required, and no run: nothing is offered).
 async function findCandidateIds(db, status, limit, scope, profile = null, serviceKey = PRIVATE_CHARTER_KEY, productionData = false, runName = null, targets = [], env = process.env) {
@@ -413,6 +448,7 @@ async function findCandidateIds(db, status, limit, scope, profile = null, servic
   if (isGroundDealKey(serviceKey)) return findGroundCandidateIds(db, status, limit, scope, profile, productionData);
   if (isMvtSpaKey(serviceKey)) return findMvtCandidateIds(db, status, limit, scope, profile, productionData);
   if (isTeleSpaKey(serviceKey)) return findTeleCandidateIds(db, status, limit, scope, profile, productionData);
+  if (isMarineDealKey(serviceKey)) return findMarineCandidateIds(db, status, limit, scope, profile, productionData);
   if (serviceKey !== PRIVATE_CHARTER_KEY) {
     if (!isCommercialDealKey(serviceKey)) return [];
     if (scope) return findScopedCommercialCandidateIds(db, status, limit, scope, profile, serviceKey, productionData, runName, env);
@@ -615,5 +651,5 @@ async function recoverExpiredLeases(db, { maxClaims, caseIds, eventIds, services
 
 module.exports = {
   normalizeCaseIds, normalizeEventIds, MAX_SCOPE_CASES, SCOPED_CANDIDATES_SQL, COMMERCIAL_SCOPED_CANDIDATES_SQL, SYNTHETIC_IDENTITY_PREFIX,
-  commercialDealEligibilityProblem, PRECHECK_REFERENCE_EXISTS, READBACK_REVIEW, findCandidateIds, findHomecareCandidateIds, findMvtCandidateIds, claim, markExternalCallStarted, writeResult, writeRetry, recoverExpiredLeases, cleanError, MANUAL_REVIEW_PREFIX,
+  commercialDealEligibilityProblem, PRECHECK_REFERENCE_EXISTS, READBACK_REVIEW, findCandidateIds, findHomecareCandidateIds, findMvtCandidateIds, findMarineCandidateIds, claim, markExternalCallStarted, writeResult, writeRetry, recoverExpiredLeases, cleanError, MANUAL_REVIEW_PREFIX,
 };
