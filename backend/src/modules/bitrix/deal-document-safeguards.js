@@ -17,14 +17,15 @@
 //
 // Corporate Cases have no service request, so nothing here ever allows them.
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
-const { isCommercialDealKey, isMortalDealKey, isCaseDocumentDealKey, isHomecareDealKey, isGroundDealKey, isMvtSpaKey, mortalRequiredServiceOption } = require('./bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, isCaseDocumentDealKey, isHomecareDealKey, isGroundDealKey, isMvtSpaKey, isMarineDealKey, mortalRequiredServiceOption } = require('./bitrix-config');
 const { FIELD, REQUIRED_SERVICE_PRIVATE_CHARTER } = require('./bitrix-deal');
 const { REQUIRED_SERVICE_OPTION } = require('./bitrix-deal-commercial');
-const { TEST_PROFILE, PROFILE_ACTUAL, PROFILE_HMR, PROFILE_HHC, PROFILE_GA, PROFILE_MVT, profileForCategory } = require('./bitrix-profiles');
+const { TEST_PROFILE, PROFILE_ACTUAL, PROFILE_HMR, PROFILE_HHC, PROFILE_GA, PROFILE_MVT, PROFILE_MARINE, MARINE_FIELD, MARINE_OPTIONS, profileForCategory } = require('./bitrix-profiles');
 const { dealProblem } = require('./bitrix-profile-runtime');
 const { REQUIRED_SERVICE_HHC, homecareDealEligibilityProblem } = require('./hhc-deal');
 const { GA_REQUIRED_SERVICE_OPTION, groundDealEligibilityProblem } = require('./ga-deal');
 const { mvtSpaEligibilityProblem } = require('./mvt-spa');
+const { marineDealEligibilityProblem } = require('./marine-deal');
 const { commercialDealEligibilityProblem } = require('./deal-outbox.store');
 const { e2eDealProblem } = require('./commercial-e2e-identity');
 const { mortalDealEligibilityProblem } = require('./hmr-deal');
@@ -33,7 +34,7 @@ const MEDICAL_REPORT_TYPE = 'Medical Report';
 // Human Mortal Remains: every uploaded file is stored as this neutral type (requests.controller.js MORTAL_DOCUMENT_TYPE); it is the only one HMR may share.
 const SUPPORTING_DOCUMENT_TYPE = 'Supporting Document';
 // The one Case-document type a service may share (Commercial and HHC: a Medical Report; HMR: a Supporting Document), or null for a service with no Case-document sharing.
-const shareableDocumentType = (serviceKey) => (isMortalDealKey(serviceKey) ? SUPPORTING_DOCUMENT_TYPE : isCommercialDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey) || isMvtSpaKey(serviceKey) ? MEDICAL_REPORT_TYPE : null);
+const shareableDocumentType = (serviceKey) => (isMortalDealKey(serviceKey) ? SUPPORTING_DOCUMENT_TYPE : isCommercialDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey) || isMvtSpaKey(serviceKey) || isMarineDealKey(serviceKey) ? MEDICAL_REPORT_TYPE : null);
 
 // The one source of a share: { kind: 'request' | 'case', document } or null when the share names none or both.
 function shareSourceOf(share) {
@@ -63,8 +64,8 @@ function documentOwnershipProblem({ caseRecord, link, kind, document }) {
   return null;
 }
 
-// The pipeline a Deal link belongs to: its category decides; a link with no category is a legacy test-pipeline link (never the actual one).
-const linkPipeline = (link) => (link.categoryId == null ? TEST_PROFILE : profileForCategory(link.categoryId));
+// The pipeline a Deal link belongs to: its category and entityType decide; a link with no category is a legacy test-pipeline link (never the actual one).
+const linkPipeline = (link) => (link.categoryId == null ? TEST_PROFILE : profileForCategory(link.categoryId, link.entityType));
 
 // What only SHARING needs on top of ownership (removing a file never depends on these). null or a short code.
 function shareEligibilityProblem({ caseRecord, link, document }) {
@@ -102,6 +103,14 @@ function shareEligibilityProblem({ caseRecord, link, document }) {
     if (!link.bitrixDealId || link.syncStatus !== 'synced') return 'deal_not_verified';
     return document.scanStatus !== 'clean' || !document.sha256 ? 'document_not_clean' : null;
   }
+  if (isMarineDealKey(request.serviceKey)) {
+    const marineProblem = marineDealEligibilityProblem(caseRecord, request);
+    if (marineProblem) return marineProblem;
+    const marine = linkPipeline(link);
+    if (!marine || marine.name !== PROFILE_MARINE || link.profile !== PROFILE_MARINE) return 'deal_link_not_marine';
+    if (!link.bitrixDealId || link.syncStatus !== 'synced') return 'deal_not_verified';
+    return document.scanStatus !== 'clean' || !document.sha256 ? 'document_not_clean' : null;
+  }
   if (!isCommercialDealKey(request.serviceKey)) return request.bitrixLeadId != null ? 'request_has_lead' : null;
   const problem = commercialDealEligibilityProblem(caseRecord, request); // closed Case or request, test record excluded from Bitrix, Lead
   if (problem) return problem;
@@ -125,6 +134,7 @@ function dealVerificationProblem({ caseRecord, link, deal, env = process.env }) 
   if (isHomecareDealKey(serviceKey) !== (pipeline.name === PROFILE_HHC)) return 'category_mismatch'; // HHC and Category 22 belong only to each other
   if (isGroundDealKey(serviceKey) !== (pipeline.name === PROFILE_GA)) return 'category_mismatch'; // GA and Category 18 belong only to each other
   if (isMvtSpaKey(serviceKey) !== (pipeline.name === PROFILE_MVT)) return 'category_mismatch'; // MVT and SPA 1042 Category 14 belong only to each other
+  if (isMarineDealKey(serviceKey) !== (pipeline.name === PROFILE_MARINE)) return 'category_mismatch'; // Marine and Deal Category 42 belong only to each other
   if (link.profile != null && link.profile !== pipeline.name) return 'link_profile_mismatch';
   if (isMvtSpaKey(serviceKey)) {
     if (link.entityType !== 'spa' || (link.entityTypeId != null && Number(link.entityTypeId) !== pipeline.entityTypeId)) return 'entity_type_mismatch';
@@ -160,6 +170,13 @@ function serviceValueProblem(serviceKey, deal, env = process.env) {
     return values.length === 1 && values[0] === String(GA_REQUIRED_SERVICE_OPTION)
       ? null
       : 'service_value_mismatch';
+  }
+  if (isMarineDealKey(serviceKey)) {
+    const rawCode = deal && deal[MARINE_FIELD.SERVICE_CODE];
+    const codes = rawCode == null || rawCode === '' ? [] : (Array.isArray(rawCode) ? rawCode : [rawCode]).map((v) => String(v).trim()).filter(Boolean);
+    return codes.length === 1 && codes[0] === String(MARINE_OPTIONS.SERVICE_CODE.mms)
+      ? null
+      : 'service_code_mismatch';
   }
   const commercialValues = Object.values(REQUIRED_SERVICE_OPTION).map(String);
   const privateCharter = String(REQUIRED_SERVICE_PRIVATE_CHARTER);

@@ -20,13 +20,15 @@ const {
   MVT_SERVICE_KEY, MVT_SPA_FLAG, MVT_QUOTATION_FLAG, MVT_STAGE_SYNC_FLAG, MVT_DOCUMENT_AUTO_SHARE_FLAG, MVT_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE,
   isMvtSpaKey, isMvtSpaRequested, isMvtDocumentAutoShareRequested, mvtDocumentAutoShareAdminId,
   TELE_SERVICE_KEY, TELE_SPA_FLAG, TELE_QUOTATION_FLAG, TELE_STAGE_SYNC_FLAG, isTeleSpaKey,
+  MARINE_SERVICE_KEY, MARINE_DEAL_FLAG, MARINE_QUOTATION_FLAG, MARINE_STAGE_SYNC_FLAG, MARINE_DOCUMENT_AUTO_SHARE_FLAG, isMarineDealKey, isMarineDealRequested,
 } = require('./bitrix-config');
-const { resolveProfile, PROFILE_ACTUAL, PROFILE_TEST, HMR_PROFILE, PROFILE_HMR, HOMECARE_PROFILE, PROFILE_HHC, GA_PROFILE, PROFILE_GA, MVT_PROFILE, PROFILE_MVT, TELE_PROFILE, PROFILE_TELE, documentsConfig } = require('./bitrix-profiles');
+const { resolveProfile, PROFILE_ACTUAL, PROFILE_TEST, HMR_PROFILE, PROFILE_HMR, HOMECARE_PROFILE, PROFILE_HHC, GA_PROFILE, PROFILE_GA, MVT_PROFILE, PROFILE_MVT, TELE_PROFILE, PROFILE_TELE, MARINE_PROFILE, PROFILE_MARINE, documentsConfig } = require('./bitrix-profiles');
 const { buildHmrDealFields } = require('./hmr-deal');
 const { buildHomecareDealFields } = require('./hhc-deal');
 const { buildGroundDealFields } = require('./ga-deal');
 const { buildMvtSpaFields } = require('./mvt-spa');
 const { buildTeleSpaFields } = require('./tele-spa');
+const { buildMarineDealFields } = require('./marine-deal');
 const { buildProfileDealFields } = require('./bitrix-profile-runtime');
 const { buildActualCommercialFields } = require('./bitrix-deal-commercial');
 const { DealMappingError } = require('./bitrix-deal');
@@ -105,6 +107,18 @@ const tele = () => definition({
   },
 });
 
+// Marine Medical Safety: Category 42 on its own fixed Deal profile.
+const marine = () => definition({
+  serviceKey: MARINE_SERVICE_KEY,
+  queue: PRIVATE_CHARTER_QUEUE,
+  flag: MARINE_DEAL_FLAG,
+  pipeline: { supportedProfiles: [PROFILE_MARINE], fixedProfile: MARINE_PROFILE },
+  buildFields: (profile, caseRecord, request) => {
+    if (!profile || profile.name !== PROFILE_MARINE) throw new DealMappingError('profile_unsupported', 'Marine Medical Safety is mapped for its own Category 42 profile only.');
+    return buildMarineDealFields(caseRecord, request);
+  },
+});
+
 // Commercial Stretcher and Wheelchair are Air Ambulance request kinds (same queue, limiter and circuit breaker), on the actual pipeline only.
 const commercial = (serviceKey) => definition({
   serviceKey,
@@ -131,7 +145,7 @@ const DEAL_SERVICES = Object.freeze({
 
 // Services that run on fixed profiles of their own (HMR and HHC). Kept apart from DEAL_SERVICES on purpose: that table is the set the Private Charter / Commercial paths
 // iterate (inbound stage synchronization, batches and exclusions), and neither HMR nor HHC is picked up by those paths.
-const OWN_PROFILE_SERVICES = Object.freeze({ [MORTAL_SERVICE_KEY]: mortal(), [HOMECARE_SERVICE_KEY]: homecare(), [GROUND_SERVICE_KEY]: ground(), [MVT_SERVICE_KEY]: mvt(), [TELE_SERVICE_KEY]: tele() });
+const OWN_PROFILE_SERVICES = Object.freeze({ [MORTAL_SERVICE_KEY]: mortal(), [HOMECARE_SERVICE_KEY]: homecare(), [GROUND_SERVICE_KEY]: ground(), [MVT_SERVICE_KEY]: mvt(), [TELE_SERVICE_KEY]: tele(), [MARINE_SERVICE_KEY]: marine() });
 
 const own = (object, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(object, key);
 const dealServiceFor = (serviceKey) => (own(DEAL_SERVICES, serviceKey) ? DEAL_SERVICES[serviceKey] : own(OWN_PROFILE_SERVICES, serviceKey) ? OWN_PROFILE_SERVICES[serviceKey] : null);
@@ -248,6 +262,28 @@ function serviceCapabilityStatus(serviceKey, capability, env = process.env) {
     }
     if (capability === 'stage_sync') {
       const state = dealFlagState(TELE_STAGE_SYNC_FLAG, env);
+      if (state === 'off') return verdict('switched_off');
+      if (state === 'invalid') return verdict('configuration_invalid');
+      return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
+    }
+    return verdict('capability_not_supported');
+  }
+  if (isMarineDealKey(serviceKey)) {
+    if (capability === 'documents_share' || capability === 'documents_revoke') {
+      if (!documentsConfig(MARINE_PROFILE)) return verdict('documents_field_not_configured');
+      if (capability === 'documents_revoke') return verdict(!isBitrixSyncEnabled(env) ? 'master_switch_off' : isMarineDealRequested(env) ? null : 'switched_off');
+      const share = dealFlagState(MARINE_DOCUMENT_AUTO_SHARE_FLAG, env);
+      if (share !== 'on') return verdict(share === 'off' ? 'switched_off' : 'configuration_invalid');
+      return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
+    }
+    if (capability === 'quotation') {
+      const state = dealFlagState(MARINE_QUOTATION_FLAG, env);
+      if (state === 'off') return verdict('switched_off');
+      if (state === 'invalid') return verdict('configuration_invalid');
+      return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');
+    }
+    if (capability === 'stage_sync') {
+      const state = dealFlagState(MARINE_STAGE_SYNC_FLAG, env);
       if (state === 'off') return verdict('switched_off');
       if (state === 'invalid') return verdict('configuration_invalid');
       return verdict(dealServiceStatus(serviceKey, env).active ? null : 'switched_off');

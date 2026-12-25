@@ -20,6 +20,7 @@ export const stageTitleKey = (stage) => (stage === 'cancelled' ? 'trk_chip_cance
 export const COMMERCIAL_STEPS = TRACKING_STEPS.filter((s) => s.key !== 'scheduled');
 export const GROUND_STEPS = TRACKING_STEPS.filter((s) => s.key !== 'scheduled');
 export const MVT_STEPS = TRACKING_STEPS.filter((s) => s.key !== 'scheduled');
+export const MARINE_STEPS = TRACKING_STEPS.filter((s) => s.key !== 'scheduled');
 export const HMR_STEPS = [
   { key: 'submitted', title: 'trk_received', sub: 'trk_received_sub', chip: 'trk_chip_received' },
   { key: 'scheduled', title: 'trk_medical', sub: 'trk_medical_sub', chip: 'trk_chip_medical' },
@@ -35,12 +36,21 @@ export const isGroundRequest = (request) => /^ground(_|$)/.test(request?.service
 export const isMvtRequest = (request) => /^medvalue(_|$)/.test(request?.serviceKey || '');
 export const isTeleRequest = (request) => /^tele(_|$)/.test(request?.serviceKey || '');
 export const isHmrRequest = (request) => /^mortal(_|$)/.test(request?.serviceKey || '');
+export const isMarineRequest = (request) => /^marine(_|$)/.test(request?.serviceKey || '');
 export const stepsFor = (request) => (
   isCommercialAirRequest(request) ? COMMERCIAL_STEPS
     : isGroundRequest(request) ? GROUND_STEPS
       : isMvtRequest(request) ? MVT_STEPS
-        : isHmrRequest(request) ? HMR_STEPS
-          : TRACKING_STEPS
+        : isMarineRequest(request) ? MARINE_STEPS
+          : isHmrRequest(request) ? HMR_STEPS
+            : TRACKING_STEPS
+);
+// Marine Medical Safety: 4 milestones (Request received, Quote approved, In Progress, Completed).
+const MARINE_STAGE_INDEX = { request_received: 0, quote_approved: 1, in_progress: 2, completed: 3 };
+export const marineStageIndex = (request) => (
+  isMarineRequest(request) && Object.prototype.hasOwnProperty.call(MARINE_STAGE_INDEX, request.marineTracking?.stage)
+    ? MARINE_STAGE_INDEX[request.marineTracking.stage]
+    : null
 );
 // Home Healthcare: the backend's cumulative stage (request-response.js). The five steps stay; reaching a stage marks every earlier one done.
 // Absent (an older backend, or still "Request Received") the generic model below applies unchanged.
@@ -204,6 +214,11 @@ function teleTrackingView(request) {
 export function trackingPosition(request) {
   if (isTeleRequest(request)) return teleTrackingPosition(request);
   if (isHmrRequest(request)) return hmrTrackingPosition(request);
+  const marine = marineStageIndex(request);
+  if (marine !== null) {
+    if (request.status !== 'cancelled' && request?.case?.status !== 'cancelled') return { index: marine, cancelled: false };
+    return { index: Math.min(marine + 1, MARINE_STEPS.length - 1), cancelled: true };
+  }
   const homecare = homecareStageIndex(request);
   if (homecare !== null) {
     if (request.status !== 'cancelled') return { index: homecare, cancelled: false };
@@ -252,10 +267,35 @@ function homecareTrackingView(request) {
   };
 }
 
+function marineTrackingView(request) {
+  const { index, cancelled } = trackingPosition(request);
+  const events = request.case?.stageEvents || [];
+  const latestEventAt = (stage) => [...events].reverse().find((e) => e.stage === stage)?.occurredAt || null;
+  const steps = MARINE_STEPS.map((step, i) => {
+    let state = 'todo';
+    if (i < index) state = 'done';
+    else if (i === index) state = cancelled ? 'bad' : step.key === 'in_progress' ? 'now' : 'done';
+    let occurredAt = null;
+    if (state === 'bad') occurredAt = latestEventAt('cancelled');
+    else if (state !== 'todo') {
+      occurredAt = (step.key === QUOTE_STEP && request.marineTracking?.quotationAcceptedAt) || latestEventAt(step.key) || (i === 0 ? request.createdAt || null : null);
+    }
+    return { ...step, state, occurredAt, time: state === 'todo' ? '' : dateTime(occurredAt) };
+  });
+  return {
+    index,
+    cancelled,
+    chip: cancelled ? 'trk_chip_cancelled' : MARINE_STEPS[index].chip,
+    steps,
+    segments: steps.map((s) => s.state),
+  };
+}
+
 // Everything the screen draws: the chip, the progress segments and the timeline rows.
 export function trackingView(request) {
   if (isTeleRequest(request)) return teleTrackingView(request);
   if (isHmrRequest(request)) return hmrTrackingView(request);
+  if (marineStageIndex(request) !== null) return marineTrackingView(request);
   if (homecareStageIndex(request) !== null) return homecareTrackingView(request);
   const { index, cancelled } = trackingPosition(request);
   const events = request?.case?.stageEvents || [];

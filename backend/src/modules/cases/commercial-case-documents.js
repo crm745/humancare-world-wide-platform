@@ -10,7 +10,7 @@
 const { prisma } = require('../../db/prisma');
 const { appendAuditLog } = require('../../common/audit/business-audit');
 const { keyFromStoredReference } = require('../../storage/keys');
-const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey, isMvtSpaKey } = require('../bitrix/bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, isHomecareDealKey, isGroundDealKey, isMvtSpaKey, isMarineDealKey } = require('../bitrix/bitrix-config');
 const { SUPPORTING_DOCUMENT_TYPE, MEDICAL_REPORT_TYPE } = require('../bitrix/deal-document-safeguards');
 const { isScanClean } = require('../documents/document-scan');
 const { findWorkflowSource, readVerifiedFile, httpError } = require('../request-review/request-review.files');
@@ -68,7 +68,7 @@ const isEligible = (caseRecord, request) => (
   !!caseRecord
   && caseRecord.corporateId == null
   && !!request
-  && (isCommercialDealKey(request.serviceKey) || isMortalDealKey(request.serviceKey) || isGroundDealKey(request.serviceKey) || isMvtSpaKey(request.serviceKey))
+  && (isCommercialDealKey(request.serviceKey) || isMortalDealKey(request.serviceKey) || isGroundDealKey(request.serviceKey) || isMvtSpaKey(request.serviceKey) || isMarineDealKey(request.serviceKey))
 );
 
 // Why this stored row may not be opened here, or null. The same rules decide the `downloadable` flag and the download itself.
@@ -173,6 +173,40 @@ async function adminCaseView(caseRecord) {
         specialty: request.specialty ?? null,
         otherSpecialty: request.otherSpecialty ?? null,
         relationship: request.relationship ?? null,
+        preferredDate: request.preferredDate ?? null,
+        description: request.description ?? null,
+        bitrixDealLink: dealLink || null,
+      },
+      documents: (caseRecord.documents || []).map((d) => ({
+        id: d.id,
+        caseId: d.caseId,
+        type: d.type,
+        name: d.name,
+        fileSizeBytes: d.fileSizeBytes,
+        uploadedAt: d.uploadedAt,
+        downloadable: downloadable.has(d.id),
+        shareable: downloadable.has(d.id) && d.type === MEDICAL_REPORT_TYPE,
+        ...scanFlags(d.id),
+      })),
+    };
+  }
+  if (isMarineDealKey(request.serviceKey)) {
+    const dealLink = await prisma.bitrixDealLink.findUnique({
+      where: { caseId: caseRecord.id },
+      select: { entityType: true, entityTypeId: true, bitrixDealId: true, categoryId: true, stageId: true, syncStatus: true, lastError: true, lastSyncedAt: true },
+    });
+    return {
+      ...caseRecord,
+      ...(requestDetails && { requestDetails }),
+      marineSource: {
+        serviceKey: request.serviceKey,
+        requestId: caseRecord.serviceRequest.id,
+        transferScope: request.transferScope ?? null,
+        patientRelationship: request.patientRelationship ?? null,
+        destinationCountry: request.destinationCountry ?? null,
+        careLevel: request.careLevel ?? null,
+        equipOxygen: request.equipOxygen ?? null,
+        equipOxygenLpm: request.equipOxygenLpm ?? null,
         preferredDate: request.preferredDate ?? null,
         description: request.description ?? null,
         bitrixDealLink: dealLink || null,

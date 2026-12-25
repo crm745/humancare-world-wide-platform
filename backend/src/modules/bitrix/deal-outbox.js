@@ -15,13 +15,14 @@
 // ServiceRequest that is in the review workflow (reviewStatus not NULL, so the historical NULL requests are
 // never enqueued) and that has no Bitrix Lead. Corporate Cases (serviceRequestId NULL) are always refused.
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
-const { stampProfile, activeProfileName, PROFILE_ACTUAL, PROFILE_HMR, PROFILE_HHC, PROFILE_GA, PROFILE_MVT, PROFILE_TELE } = require('./bitrix-profiles');
+const { stampProfile, activeProfileName, PROFILE_ACTUAL, PROFILE_HMR, PROFILE_HHC, PROFILE_GA, PROFILE_MVT, PROFILE_TELE, PROFILE_MARINE, MARINE_PROFILE } = require('./bitrix-profiles');
 const { isCommercialDealKey } = require('./bitrix-config');
 const { mortalDealEligibilityProblem } = require('./hmr-deal');
 const { homecareDealEligibilityProblem } = require('./hhc-deal');
 const { groundDealEligibilityProblem } = require('./ga-deal');
 const { mvtSpaEligibilityProblem } = require('./mvt-spa');
 const { teleSpaEligibilityProblem } = require('./tele-spa');
+const { marineDealEligibilityProblem } = require('./marine-deal');
 
 // The link's profile stamp: the profile configured now, or nothing (a link with no stamp reads as the test pipeline, never the actual one).
 const profileStamp = (env) => { const name = activeProfileName(env); return name ? { profile: name } : {}; };
@@ -290,4 +291,60 @@ async function ensureTeleSpaCreation(tx, caseRecord, request) {
   return { link, event, linkCreated, eventCreated };
 }
 
-module.exports = { enqueueDealCreation, enqueueCommercialDealCreation, ensureMortalDealCreation, ensureHomecareDealCreation, enqueueGroundDealCreation, ensureMvtSpaCreation, ensureTeleSpaCreation, ensureDealCreation, assertDealCreationAllowed, assertDealEligible, dealCreateIdempotencyKey, dealRecoveryIdempotencyKey, DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE };
+// Marine Medical Safety (Category 42). Idempotent: writes only missing link (entityType: 'deal', categoryId: '42', profile: 'marine') and outbox event.
+async function ensureMarineDealCreation(tx, caseRecord, request) {
+  const problem = marineDealEligibilityProblem(caseRecord, request);
+  if (problem) throw new Error(`Bitrix Deal creation not recorded: ${problem}.`);
+  let link = await tx.bitrixDealLink.findUnique({ where: { caseId: caseRecord.id } });
+  let linkCreated = false;
+  if (!link) {
+    link = await tx.bitrixDealLink.create({
+      data: {
+        caseId: caseRecord.id,
+        entityType: 'deal',
+        categoryId: String(MARINE_PROFILE.categoryId),
+        syncStatus: 'pending',
+        profile: PROFILE_MARINE,
+      },
+    });
+    linkCreated = true;
+  } else {
+    if (link.profile !== PROFILE_MARINE) throw new Error('Bitrix Deal creation not recorded: existing_link_profile_mismatch.');
+    if (link.entityType !== 'deal') throw new Error('Bitrix Deal creation not recorded: existing_link_entity_type_mismatch.');
+    if (link.categoryId !== String(MARINE_PROFILE.categoryId)) throw new Error('Bitrix Deal creation not recorded: existing_link_category_mismatch.');
+  }
+  let event = await tx.integrationOutbox.findUnique({ where: { idempotencyKey: dealCreateIdempotencyKey(caseRecord.id) } });
+  let eventCreated = false;
+  if (event) {
+    const payload = event.payload && typeof event.payload === 'object' ? event.payload : null;
+    if (
+      event.eventType !== DEAL_CREATE_EVENT
+      || event.entityType !== DEAL_ENTITY_TYPE
+      || event.caseId !== caseRecord.id
+      || !payload
+      || payload.caseId !== caseRecord.id
+      || payload.serviceRequestId !== request.id
+      || payload.profile !== PROFILE_MARINE
+    ) {
+      throw new Error('Bitrix Deal creation not recorded: existing_event_mismatch.');
+    }
+  }
+  if (!event && !link.bitrixDealId) {
+    event = await tx.integrationOutbox.create({
+      data: {
+        eventType: DEAL_CREATE_EVENT,
+        entityType: DEAL_ENTITY_TYPE,
+        entityId: String(caseRecord.id),
+        caseId: caseRecord.id,
+        idempotencyKey: dealCreateIdempotencyKey(caseRecord.id),
+        payload: { caseId: caseRecord.id, serviceRequestId: request.id, profile: PROFILE_MARINE },
+        status: 'pending',
+        nextAttemptAt: new Date(),
+      },
+    });
+    eventCreated = true;
+  }
+  return { link, event, linkCreated, eventCreated };
+}
+
+module.exports = { enqueueDealCreation, enqueueCommercialDealCreation, ensureMortalDealCreation, ensureHomecareDealCreation, enqueueGroundDealCreation, ensureMvtSpaCreation, ensureTeleSpaCreation, ensureMarineDealCreation, ensureDealCreation, assertDealCreationAllowed, assertDealEligible, dealCreateIdempotencyKey, dealRecoveryIdempotencyKey, DEAL_CREATE_EVENT, DEAL_ENTITY_TYPE };

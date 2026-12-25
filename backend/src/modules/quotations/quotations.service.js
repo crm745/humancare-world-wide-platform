@@ -112,6 +112,7 @@ const {
   isGroundDealKey,
   isMvtSpaKey,
   isTeleSpaKey,
+  isMarineDealKey,
 } = require('../bitrix/bitrix-config');
 
 // ---- what an Admin sees ----------------------------------------------------------------------------------------------------------------
@@ -273,6 +274,7 @@ const isHomecareCase = (caseRecord) => isHomecareDealKey(caseRecord.serviceReque
 const isGroundCase = (caseRecord) => isGroundDealKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey);
 const isMvtCase = (caseRecord) => isMvtSpaKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey);
 const isTeleCase = (caseRecord) => isTeleSpaKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey);
+const isMarineCase = (caseRecord) => isMarineDealKey(caseRecord.serviceRequest && caseRecord.serviceRequest.serviceKey);
 const protectionOf = async (db, caseRecord) => {
   if (isCommercialCase(caseRecord) || isMortalCase(caseRecord) || isHomecareCase(caseRecord) || isGroundCase(caseRecord) || isMvtCase(caseRecord) || isTeleCase(caseRecord)) return commercialProtection(db, caseRecord.id);
   return isPrivateCharterCase(caseRecord) ? privateCharterProtection(db, caseRecord.id) : null;
@@ -398,7 +400,7 @@ async function publishQuotation({ quotationId, adminId, adminRole, revision, val
     const live = await tx.caseQuotation.findFirst({ where: { caseId: caseRecord.id, liveSlot: 1 } });
     if (live && live.id !== q.id) {
       // What the transaction itself sees (assertNotProtected above; an acceptance committed meanwhile also fails the compare-and-set below).
-      if (live.status === 'accepted') throw conflict('accepted_quotation_immutable', (isCommercialCase(caseRecord) || isMortalCase(caseRecord) || isHomecareCase(caseRecord) || isGroundCase(caseRecord) || isMvtCase(caseRecord) || isTeleCase(caseRecord) ? PROTECTIONS : PRIVATE_CHARTER_PROTECTIONS).accepted_quotation_immutable);
+      if (live.status === 'accepted') throw conflict('accepted_quotation_immutable', (isCommercialCase(caseRecord) || isMortalCase(caseRecord) || isHomecareCase(caseRecord) || isGroundCase(caseRecord) || isMvtCase(caseRecord) || isTeleCase(caseRecord) || isMarineCase(caseRecord) ? PROTECTIONS : PRIVATE_CHARTER_PROTECTIONS).accepted_quotation_immutable);
       await casUpdate(tx, live, { status: 'superseded', supersededAt: ctx.now(), supersededById: q.id, liveSlot: null });
       await appendAuditLog(tx, audit(ctx, 'quotation.superseded', live, caseRecord, admin, {
         reasonCode: 'newer_version_published', before: { status: live.status }, after: { status: 'superseded', supersededById: q.id },

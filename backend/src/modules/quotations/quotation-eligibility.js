@@ -12,15 +12,16 @@
 //
 // `caseRecord` for a Commercial service must carry `bitrixDealLink` { profile, categoryId, bitrixDealId }; without it nothing is eligible.
 const { assertDealEligible } = require('../bitrix/deal-outbox');
-const { isCommercialDealKey, isMortalDealKey, isGroundDealKey, isMvtSpaKey, isTeleSpaKey, isQuotationSyncActive, COMMERCIAL_DEAL_FLAGS, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, TELE_SERVICE_KEY } = require('../bitrix/bitrix-config');
+const { isCommercialDealKey, isMortalDealKey, isGroundDealKey, isMvtSpaKey, isTeleSpaKey, isMarineDealKey, isQuotationSyncActive, COMMERCIAL_DEAL_FLAGS, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, TELE_SERVICE_KEY, MARINE_SERVICE_KEY } = require('../bitrix/bitrix-config');
 const { mortalDealEligibilityProblem } = require('../bitrix/hmr-deal');
 const { homecareDealEligibilityProblem } = require('../bitrix/hhc-deal');
 const { groundDealEligibilityProblem } = require('../bitrix/ga-deal');
 const { mvtSpaEligibilityProblem } = require('../bitrix/mvt-spa');
 const { teleSpaEligibilityProblem } = require('../bitrix/tele-spa');
+const { marineDealEligibilityProblem } = require('../bitrix/marine-deal');
 const { commercialDealEligibilityProblem } = require('../bitrix/deal-outbox.store');
 const { serviceCapabilityStatus } = require('../bitrix/deal-services');
-const { ACTUAL_PROFILE, PROFILE_ACTUAL, HMR_PROFILE, PROFILE_HMR, HOMECARE_PROFILE, PROFILE_HHC, GA_PROFILE, PROFILE_GA, MVT_PROFILE, PROFILE_MVT, TELE_PROFILE, PROFILE_TELE } = require('../bitrix/bitrix-profiles');
+const { ACTUAL_PROFILE, PROFILE_ACTUAL, HMR_PROFILE, PROFILE_HMR, HOMECARE_PROFILE, PROFILE_HHC, GA_PROFILE, PROFILE_GA, MVT_PROFILE, PROFILE_MVT, TELE_PROFILE, PROFILE_TELE, MARINE_PROFILE, PROFILE_MARINE } = require('../bitrix/bitrix-profiles');
 const { PRIVATE_CHARTER_KEY } = require('../../common/constants/request.constants');
 
 // HMR: is quotation processing switched on now? (its own switch plus the HMR Deal prerequisites, deal-services.js)
@@ -34,6 +35,20 @@ const groundQuotationOn = (env = process.env) => serviceCapabilityStatus(GROUND_
 const mvtQuotationOn = (env = process.env) => serviceCapabilityStatus(MVT_SERVICE_KEY, 'quotation', env).allowed;
 
 const teleQuotationOn = (env = process.env) => serviceCapabilityStatus(TELE_SERVICE_KEY, 'quotation', env).allowed;
+
+const marineQuotationOn = (env = process.env) => serviceCapabilityStatus(MARINE_SERVICE_KEY, 'quotation', env).allowed;
+
+function marineQuotationCaseProblem(caseRecord, request, env) {
+  if (!marineQuotationOn(env)) return 'marine_quotation_off';
+  const problem = marineDealEligibilityProblem(caseRecord, request, { allowClosed: true });
+  if (problem) return problem;
+  if (!Number.isInteger(request.userId) || request.userId < 1) return 'patient_missing';
+  if (!caseRecord.referenceNumber || caseRecord.referenceNumber !== request.referenceNumber) return 'reference_mismatch';
+  const link = caseRecord.bitrixDealLink;
+  if (!link || !link.bitrixDealId) return 'deal_not_linked';
+  if ((link.entityType != null && link.entityType !== 'deal') || link.profile !== PROFILE_MARINE || link.categoryId == null || String(link.categoryId) !== String(MARINE_PROFILE.categoryId)) return 'deal_not_marine';
+  return null;
+}
 
 function teleQuotationCaseProblem(caseRecord, request, env) {
   if (!teleQuotationOn(env)) return 'tele_quotation_off';
@@ -111,6 +126,7 @@ function quotationCaseProblem(caseRecord, request, env = process.env) {
   if (request && isGroundDealKey(request.serviceKey)) return groundQuotationCaseProblem(caseRecord, request, env);
   if (request && isMvtSpaKey(request.serviceKey)) return mvtQuotationCaseProblem(caseRecord, request, env);
   if (request && isTeleSpaKey(request.serviceKey)) return teleQuotationCaseProblem(caseRecord, request, env);
+  if (request && isMarineDealKey(request.serviceKey)) return marineQuotationCaseProblem(caseRecord, request, env);
   if (!request || !isCommercialDealKey(request.serviceKey)) {
     try { assertDealEligible(caseRecord, request); } catch { return 'not_eligible'; }
     return null;
@@ -130,6 +146,6 @@ const commercialQuotationKeys = (env = process.env) => Object.keys(COMMERCIAL_DE
 
 // Every service whose quotation processing is switched on now ([] = the sync, scan and publication workers stay idle).
 // HMR comes last and only with its own switch, so the sync, scan and detection of every other service are exactly as before.
-const quotationServiceKeys = (env = process.env) => [...(isQuotationSyncActive(env) ? [PRIVATE_CHARTER_KEY] : []), ...commercialQuotationKeys(env), ...(mortalQuotationOn(env) ? [MORTAL_SERVICE_KEY] : []), ...(homecareQuotationOn(env) ? [HOMECARE_SERVICE_KEY] : []), ...(groundQuotationOn(env) ? [GROUND_SERVICE_KEY] : []), ...(mvtQuotationOn(env) ? [MVT_SERVICE_KEY] : []), ...(teleQuotationOn(env) ? [TELE_SERVICE_KEY] : [])];
+const quotationServiceKeys = (env = process.env) => [...(isQuotationSyncActive(env) ? [PRIVATE_CHARTER_KEY] : []), ...commercialQuotationKeys(env), ...(mortalQuotationOn(env) ? [MORTAL_SERVICE_KEY] : []), ...(homecareQuotationOn(env) ? [HOMECARE_SERVICE_KEY] : []), ...(groundQuotationOn(env) ? [GROUND_SERVICE_KEY] : []), ...(mvtQuotationOn(env) ? [MVT_SERVICE_KEY] : []), ...(teleQuotationOn(env) ? [TELE_SERVICE_KEY] : []), ...(marineQuotationOn(env) ? [MARINE_SERVICE_KEY] : [])];
 
-module.exports = { quotationCaseProblem, commercialQuotationKeys, quotationServiceKeys, mortalQuotationOn, homecareQuotationOn, groundQuotationOn, mvtQuotationOn, teleQuotationOn };
+module.exports = { quotationCaseProblem, commercialQuotationKeys, quotationServiceKeys, mortalQuotationOn, homecareQuotationOn, groundQuotationOn, mvtQuotationOn, teleQuotationOn, marineQuotationOn };

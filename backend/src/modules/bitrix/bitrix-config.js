@@ -164,11 +164,28 @@ const isTeleSpaKey = (serviceKey) => serviceKey === TELE_SERVICE_KEY;
 const isTeleSpaRequested = (env = process.env) => env[TELE_SPA_FLAG] === 'true';
 const isTeleSpaEnabled = (env = process.env) => isTeleSpaRequested(env) && isBitrixSyncEnabled(env);
 
+// Marine Medical Safety (Category 42) Deal integration. Its OWN switch, OFF unless explicitly "true".
+const MARINE_SERVICE_KEY = 'marine';
+const MARINE_DEAL_FLAG = 'BITRIX_MARINE_DEAL_ENABLED';
+const MARINE_QUOTATION_FLAG = 'BITRIX_MARINE_QUOTATION_ENABLED';
+const MARINE_STAGE_SYNC_FLAG = 'BITRIX_MARINE_STAGE_SYNC_ENABLED';
+const MARINE_DOCUMENT_AUTO_SHARE_FLAG = 'BITRIX_MARINE_DOCUMENT_AUTO_SHARE_ENABLED';
+const MARINE_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE = 'BITRIX_MARINE_DOCUMENT_AUTO_SHARE_ADMIN_ID';
+const isMarineDealKey = (serviceKey) => serviceKey === MARINE_SERVICE_KEY;
+const isMarineDealRequested = (env = process.env) => env[MARINE_DEAL_FLAG] === 'true';
+const isMarineDealEnabled = (env = process.env) => isMarineDealRequested(env) && isBitrixSyncEnabled(env);
+const isMarineDocumentAutoShareRequested = (env = process.env) => env[MARINE_DOCUMENT_AUTO_SHARE_FLAG] === 'true';
+const isMarineDocumentAutoShareEnabled = (env = process.env) => isMarineDocumentAutoShareRequested(env) && isMarineDealEnabled(env);
+function marineDocumentAutoShareAdminId(env = process.env) {
+  const raw = env[MARINE_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE];
+  return typeof raw === 'string' && /^[1-9]\d{0,9}$/.test(raw) ? Number(raw) : null;
+}
+
 // "on" only for exactly "true"; absent, empty or exactly "false" is "off"; anything else is "invalid" (off, and worth an alert).
 // A request kind with a Commercial Deal: no Lead is made for it, and its Deal records are written when it is saved, whatever its switch says.
 const isCommercialDealKey = (serviceKey) => typeof serviceKey === 'string' && Object.prototype.hasOwnProperty.call(COMMERCIAL_DEAL_FLAGS, serviceKey);
-// A request kind whose shared documents are CASE documents ("documents" rows, sourceCaseDocumentId): Commercial, HMR, HHC, GA and MVT. None is a Private Charter request.
-const isCaseDocumentDealKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey) || isMvtSpaKey(serviceKey);
+// A request kind whose shared documents are CASE documents ("documents" rows, sourceCaseDocumentId): Commercial, HMR, HHC, GA, MVT and Marine. None is a Private Charter request.
+const isCaseDocumentDealKey = (serviceKey) => isCommercialDealKey(serviceKey) || isMortalDealKey(serviceKey) || isHomecareDealKey(serviceKey) || isGroundDealKey(serviceKey) || isMvtSpaKey(serviceKey) || isMarineDealKey(serviceKey);
 
 function dealFlagState(name, env = process.env) {
   const value = env[name];
@@ -303,6 +320,8 @@ module.exports = {
   isMvtSpaKey, isMvtSpaRequested, isMvtSpaEnabled, isMvtDocumentAutoShareRequested, isMvtDocumentAutoShareEnabled, mvtDocumentAutoShareAdminId,
   TELE_SERVICE_KEY, TELE_SPA_FLAG, TELE_QUOTATION_FLAG, TELE_STAGE_SYNC_FLAG,
   isTeleSpaKey, isTeleSpaRequested, isTeleSpaEnabled,
+  MARINE_SERVICE_KEY, MARINE_DEAL_FLAG, MARINE_QUOTATION_FLAG, MARINE_STAGE_SYNC_FLAG, MARINE_DOCUMENT_AUTO_SHARE_FLAG, MARINE_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE,
+  isMarineDealKey, isMarineDealRequested, isMarineDealEnabled, isMarineDocumentAutoShareRequested, isMarineDocumentAutoShareEnabled, marineDocumentAutoShareAdminId,
   mortalRequiredServiceOption, mortalDocumentAutoShareAdminId, isCaseDocumentDealKey,
   HOMECARE_DOCUMENT_AUTO_SHARE_FLAG, HOMECARE_DOCUMENT_AUTO_SHARE_ADMIN_ID_VARIABLE, isHomecareDocumentAutoShareRequested, homecareDocumentAutoShareAdminId,
   HOMECARE_DOCUMENT_AUTO_SHARE_FROM_VARIABLE, homecareDocumentAutoShareFrom, HOMECARE_DOCUMENT_HOLD_HOURS_VARIABLE, homecareDocumentHoldMs,

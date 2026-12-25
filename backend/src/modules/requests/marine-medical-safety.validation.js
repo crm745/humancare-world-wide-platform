@@ -75,7 +75,7 @@ const OFFSET_MAX = 840;
 // of them and keeps the generic rules. (careLevel and equipOxygen are deliberately not markers: nothing says an older body could not carry them.)
 const STRUCTURED_MARKERS = ['serviceScope', 'originCity', 'destinationCity', 'medicalHistory'];
 const ALLOWED_FIELDS = new Set([
-  'serviceType', 'serviceKey', 'serviceScope', 'patientName', 'patientAge', 'patientGender', 'patientRelationship', 'country', 'destinationCountry', 'patientContact', 'originCity', 'destinationCity',
+  'serviceType', 'serviceKey', 'serviceScope', 'expectedMedicalReportCount', 'patientName', 'patientAge', 'patientGender', 'patientRelationship', 'country', 'destinationCountry', 'patientContact', 'originCity', 'destinationCity',
   'preferredDate', 'utcOffsetMinutes', 'careLevel', 'equipOxygen', 'equipOxygenLpm', 'medicalHistory',
 ]);
 
@@ -332,10 +332,16 @@ function validateMarineRequest(body, { now = new Date(), cities = {} } = {}) {
     return { error: 'equipOxygenLpm is only accepted when Oxygen is Yes' };
   }
 
+  const countSent = !missing(body.expectedMedicalReportCount);
+  if (countSent && (!Number.isInteger(body.expectedMedicalReportCount) || body.expectedMedicalReportCount < 0 || body.expectedMedicalReportCount > 10)) {
+    return { error: 'expectedMedicalReportCount must be a whole number from 0 to 10' };
+  }
+
   const { originCity, destinationCity } = places;
   const data = {
     serviceType: MARINE_SERVICE_TYPE,
     serviceKey: MARINE_SERVICE_KEY,
+    marineExpectedReportCount: countSent ? body.expectedMedicalReportCount : null,
     transferScope: scope,
     patientName: name,
     patientAge: age,

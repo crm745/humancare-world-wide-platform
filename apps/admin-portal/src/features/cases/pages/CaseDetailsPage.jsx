@@ -18,7 +18,7 @@ import { saveBlob } from '../../requests/saveBlob';
 import { useRequestDetails } from '../../requests/useRequestDetails';
 import { downloadCaseDocument, getGroundShareStatus } from '../api';
 import { formatBytes } from '../../requests/requestDetails.mjs';
-import { careRequirementLabel, caretakerTypesLabel, caseSource, caseStatusLabel, caseStatusTone, caseUrgencyLabel, commercialOxygenLabel, commercialSource, consultationTypeLabel, corporateProgrammesLabel, descriptionFieldLabel, documentView, formatCaseDescription, groundSource, homecareSource, isMortalServiceKey, linkedRequest, locationLabels, mergeCaseDocuments, mortalSource, mvtSource, mvtSpecialtyLabel, reviewRequestId, sortStageEvents, sourceDocumentFor, transferScopeLabel, transportModeLabel, validCaseId } from '../caseView.mjs';
+import { careRequirementLabel, caretakerTypesLabel, caseSource, caseStatusLabel, caseStatusTone, caseUrgencyLabel, commercialOxygenLabel, commercialSource, consultationTypeLabel, corporateProgrammesLabel, descriptionFieldLabel, documentView, formatCaseDescription, groundSource, homecareSource, isMortalServiceKey, linkedRequest, locationLabels, marineSource, mergeCaseDocuments, mortalSource, mvtSource, mvtSpecialtyLabel, reviewRequestId, sortStageEvents, sourceDocumentFor, transferScopeLabel, transportModeLabel, validCaseId } from '../caseView.mjs';
 import QuotationSection from '../../quotations/components/QuotationSection';
 import { useQuotations } from '../../quotations/useQuotations';
 import { useCaseDetails } from '../useCaseDetails';
@@ -47,6 +47,7 @@ export default function CaseDetailsPage() {
   const homecare = homecareSource(caseRecord);
   const ground = groundSource(caseRecord);
   const mvt = mvtSource(caseRecord);
+  const marine = marineSource(caseRecord);
   // The source request carries the scan and review state of each document; without it nothing is offered.
   const source = useRequestDetails(reviewRequestId(caseRecord));
   const qs = useQuotations(request ? caseRecord.id : null);
@@ -112,7 +113,7 @@ export default function CaseDetailsPage() {
   const documents = mergeCaseDocuments(baseDocuments, qs.notFound ? [] : qs.data?.quotations, c.referenceNumber);
   // Merge safe requestDetails from GET /admin/cases/:id with any service-specific source and (for review-workflow Cases) GET /admin/requests/:id.
   const requestDetails = c.requestDetails ?? null;
-  const sourceRequest = commercial ?? mortal ?? homecare ?? ground ?? mvt ?? source.request ?? requestDetails;
+  const sourceRequest = commercial ?? mortal ?? homecare ?? ground ?? mvt ?? marine ?? source.request ?? requestDetails;
   const mergedRequest = { ...(source.request ?? {}), ...(sourceRequest ?? {}), ...(requestDetails ?? {}) };
   const serviceKey = mergedRequest.serviceKey ?? null;
   const places = locationLabels(serviceKey);
@@ -128,8 +129,8 @@ export default function CaseDetailsPage() {
   const preferredDateValue = mergedRequest.preferredDate ?? null;
   const rawDescription = mergedRequest.description ?? c.description;
   const descriptionValue = formatCaseDescription(rawDescription);
-  const bitrixLink = ground?.bitrixDealLink ?? mvt?.bitrixDealLink ?? null;
-  const caseDocuments = Boolean(commercial || mortal || homecare || ground || mvt); // Case documents, never taken from the request review API
+  const bitrixLink = ground?.bitrixDealLink ?? mvt?.bitrixDealLink ?? marine?.bitrixDealLink ?? null;
+  const caseDocuments = Boolean(commercial || mortal || homecare || ground || mvt || marine); // Case documents, never taken from the request review API
   const hhcViews = homecare
     ? Object.fromEntries(baseDocuments.map((d) => [d.id, homecareDocumentSharing(d, hhc.shares[d.id], { note: hhc.notes[d.id], sharing: hhc.sharing, loaded: hhc.loaded })]))
     : {};
@@ -206,6 +207,7 @@ export default function CaseDetailsPage() {
           <DetailSection title="Service">
             <FieldList>
               <Field label="Service type" value={c.serviceType} />
+              <Field label="Patient relationship" value={mergedRequest.patientRelationship} optional />
               <Field label="Urgency" value={caseUrgencyLabel(c.urgency)} optional />
               <Field label={places.origin} value={c.origin} />
               <Field label="Origin country" value={tripCountries(sourceRequest).origin} optional />

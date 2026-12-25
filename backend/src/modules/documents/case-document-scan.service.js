@@ -24,7 +24,9 @@ const { afterMortalScanClean } = require('../bitrix/hmr-document-auto-share');
 const { afterGroundScanClean } = require('../bitrix/ga-document-auto-share');
 const { afterMvtScanClean } = require('../bitrix/mvt-document-auto-share');
 const { afterHomecareUpload } = require('../bitrix/hhc-document-auto-share');
+const { afterMarineUpload } = require('../bitrix/marine-document-auto-share');
 const { markHomecareApprovedIfReady } = require('../requests/homecare-approval');
+const { markMarineApprovedIfReady } = require('../requests/marine-approval');
 const { QUARANTINE_DIR, QUARANTINE_DIR_MODE, QUARANTINE_FILE_MODE } = require('./legacy-scan');
 
 const clip = (text, max) => (text == null ? null : String(text).slice(0, max));
@@ -127,6 +129,9 @@ async function runPostCleanHooks(db, document) {
   }
   if (request.serviceKey === 'homecare') {
     await afterHomecareUpload({ requestId: request.id }).catch(() => undefined);
+  }
+  if (request.serviceKey === 'marine') {
+    await afterMarineUpload({ requestId: request.id }).catch(() => undefined);
   }
 }
 
@@ -242,6 +247,9 @@ async function attemptCaseDocumentScan(documentId, { prisma = defaultPrisma, sca
       });
       if (caseRow && caseRow.serviceRequest && caseRow.serviceRequest.serviceKey === 'homecare') {
         await markHomecareApprovedIfReady(tx, caseRow.serviceRequest.id);
+      }
+      if (caseRow && caseRow.serviceRequest && caseRow.serviceRequest.serviceKey === 'marine') {
+        await markMarineApprovedIfReady(tx, caseRow.serviceRequest.id);
       }
     }
     return tx.document.findUnique({ where: { id: document.id } });

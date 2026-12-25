@@ -9,12 +9,13 @@ const { serviceValueProblem } = require('../bitrix/deal-document-safeguards');
 const { privateCharterReadProblem } = require('../bitrix/private-charter-identity');
 const { quotationFieldsForProfile, readQuotationSignature, sameAsHead, NO_FILE, enqueueQuotationContentCheck, isClosedHomecareDeal } = require('../bitrix/quotation-outbox');
 const { isQuotationSyncActive } = require('../bitrix/bitrix-config');
-const { resolveProfile, PROFILE_ACTUAL, HMR_PROFILE, HMR_QUOTED_STAGE_ID, HOMECARE_PROFILE, HOMECARE_QUOTED_STAGE_ID, GA_PROFILE, GA_QUOTED_STAGE_ID, MVT_PROFILE, MVT_QUOTED_STAGE_ID, TELE_PROFILE, TELE_QUOTED_STAGE_ID } = require('../bitrix/bitrix-profiles');
-const { isMortalDealKey, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, TELE_SERVICE_KEY } = require('../bitrix/bitrix-config');
+const { resolveProfile, PROFILE_ACTUAL, HMR_PROFILE, HMR_QUOTED_STAGE_ID, HOMECARE_PROFILE, HOMECARE_QUOTED_STAGE_ID, GA_PROFILE, GA_QUOTED_STAGE_ID, MVT_PROFILE, MVT_QUOTED_STAGE_ID, TELE_PROFILE, TELE_QUOTED_STAGE_ID, MARINE_PROFILE, MARINE_QUOTED_STAGE_ID } = require('../bitrix/bitrix-profiles');
+const { isMortalDealKey, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, TELE_SERVICE_KEY, MARINE_SERVICE_KEY } = require('../bitrix/bitrix-config');
 const { homecareDealEligibilityProblem } = require('../bitrix/hhc-deal');
 const { groundDealEligibilityProblem } = require('../bitrix/ga-deal');
 const { mvtSpaEligibilityProblem } = require('../bitrix/mvt-spa');
 const { teleSpaEligibilityProblem } = require('../bitrix/tele-spa');
+const { marineDealEligibilityProblem } = require('../bitrix/marine-deal');
 const bitrixDealApi = require('../bitrix/bitrix-deal.api');
 const bitrixSpaApi = require('../bitrix/bitrix-spa.api');
 const { REQUIRED_STAGE_ID } = require('./quotation-auto-publish.config');
@@ -233,10 +234,43 @@ async function checkForAutomation(ctx, profile, q, found) {
   if (found.serviceKey === TELE_SERVICE_KEY) {
     return checkTeleSpaNow(ctx, q, found.caseRecord);
   }
+  if (found.serviceKey === MARINE_SERVICE_KEY) {
+    return checkMarineDealNow(ctx, q, found.caseRecord);
+  }
   const first = await checkDeal(ctx, profile, q, found);
   if (first.problem || found.commercial) return first;
   const problem = await liveFileProblem(ctx, profile, quotationFieldsForProfile(profile), q, q.bitrixFileId);
   return problem ? { problem } : checkDeal(ctx, profile, q, found);
+}
+
+async function checkMarineDealNow({ prisma, api, env }, q, caseRecord) {
+  const request = caseRecord && caseRecord.serviceRequest;
+  if (!caseRecord || !request || request.serviceKey !== MARINE_SERVICE_KEY) return { problem: 'deal_identity_mismatch' };
+  const eligibility = marineDealEligibilityProblem(caseRecord, request, { allowClosed: true });
+  if (eligibility) return { problem: eligibility };
+  if (!Number.isInteger(request.userId) || request.userId < 1) return { problem: 'patient_missing' };
+  if (!caseRecord.referenceNumber || caseRecord.referenceNumber !== request.referenceNumber) return { problem: 'reference_mismatch' };
+  const link = await prisma.bitrixDealLink.findUnique({ where: { caseId: q.caseId } });
+  if (!link || !link.bitrixDealId || link.bitrixDealId !== q.bitrixDealId) return { problem: 'deal_not_linked' };
+  if (link.entityType !== 'deal') return { problem: 'deal_profile_mismatch' };
+  const fields = quotationFieldsForProfile(MARINE_PROFILE);
+  if (!fields) return { problem: 'bitrix_unavailable' };
+  const ctx = { prisma, api: api || bitrixDealApi, env };
+  const found = { caseRecord, serviceKey: MARINE_SERVICE_KEY, commercial: true, requiredStage: MARINE_QUOTED_STAGE_ID };
+  try {
+    const first = await checkDeal(ctx, MARINE_PROFILE, q, found);
+    if (first.problem) return first;
+    const field = await ctx.api.getDealFileField(q.bitrixDealId, fields.FILE, {
+      env, serviceKey: MARINE_SERVICE_KEY, capability: 'quotation', expectedCategoryId: MARINE_PROFILE.categoryId, allowMultiple: true, fileId: q.bitrixFileId,
+    });
+    if (field.status !== 'ok') return { problem: 'bitrix_file_unverified' };
+    if (!field.file || String(field.file.id) !== String(q.bitrixFileId)) return { problem: 'bitrix_content_differs' };
+    const download = await ctx.api.downloadBitrixFile(field.file, { env, serviceKey: MARINE_SERVICE_KEY, capability: 'quotation' });
+    if (!download || download.sha256 !== q.sha256) return { problem: 'bitrix_file_changed' };
+    return await checkDeal(ctx, MARINE_PROFILE, q, found);
+  } catch {
+    return { problem: 'bitrix_unavailable' };
+  }
 }
 
 async function checkGroundDealNow({ prisma, api, env }, q, caseRecord) {
@@ -413,4 +447,4 @@ async function checkTeleSpaNow({ env, spaApi, api }, q, caseRecord) {
   }
 }
 
-module.exports = { checkDeal, checkForAutomation, checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow, checkHomecareDealOpen, checkGroundDealNow, checkMvtSpaNow, checkTeleSpaNow };
+module.exports = { checkDeal, checkForAutomation, checkCommercialDealNow, checkPrivateCharterDealNow, checkHmrDealNow, checkHomecareDealNow, checkHomecareDealOpen, checkGroundDealNow, checkMarineDealNow, checkMvtSpaNow, checkTeleSpaNow };
