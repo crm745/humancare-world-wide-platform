@@ -354,6 +354,9 @@ const ALLOWED_PRECHECK_REASONS = new Set([
   'network_error', 'server_error', 'bitrix_error', 'http_error', 'unreadable_response', 'no_result',
 ]);
 
+const MARINE_PRECHECK_BACKOFF = Object.freeze({ baseSeconds: 15, factor: 2, maxSeconds: 120, jitter: 0.2 });
+const marinePrecheckBackoffSeconds = (attempt) => backoffSeconds(attempt, MARINE_PRECHECK_BACKOFF);
+
 async function marinePreCreate(ctx, claim, caseRecord) {
   let found = null;
   let lookupThrew = false;
@@ -370,7 +373,7 @@ async function marinePreCreate(ctx, claim, caseRecord) {
     try { read = await ctx.api.getDeal(dealId, callOptions(ctx, claim)); } catch { /* handled below */ }
     if (!read || read.status !== 'ok') {
       const reason = 'retry:precheck:existing_deal_unreadable';
-      return { done: await safeRecord(ctx, claim, { status: 'pending', lastError: reason, delaySeconds: backoffSeconds(claim.attempts), link: { syncStatus: 'pending', lastError: reason } }) };
+      return { done: await safeRecord(ctx, claim, { status: 'pending', lastError: reason, delaySeconds: marinePrecheckBackoffSeconds(claim.attempts), link: { syncStatus: 'pending', lastError: reason } }) };
     }
     const problem = marineIdentityProblem(ctx, claim, caseRecord, dealId, read.deal);
     if (problem) return { done: await manualReview(ctx, claim, `precheck:${problem}`) };
@@ -389,7 +392,7 @@ async function marinePreCreate(ctx, claim, caseRecord) {
     return { done: await failDefinitively(ctx, claim, 'dead_letter:precheck_lookup_not_conclusive') };
   }
   const reason = 'retry:precheck:lookup_not_conclusive';
-  return { done: await safeRecord(ctx, claim, { status: 'pending', lastError: reason, delaySeconds: backoffSeconds(claim.attempts), link: { syncStatus: 'pending', lastError: reason } }) };
+  return { done: await safeRecord(ctx, claim, { status: 'pending', lastError: reason, delaySeconds: marinePrecheckBackoffSeconds(claim.attempts), link: { syncStatus: 'pending', lastError: reason } }) };
 }
 
 async function revalidateLiveTargetBeforeCall(ctx, claim, initialCase, initialRequest) {
