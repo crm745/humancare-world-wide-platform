@@ -155,7 +155,9 @@ async function findDealsByReference(reference, options) {
     return { status: 'uncertain', dealIds: [], reason: 'reference_invalid' };
   }
   const wanted = options && options.profile ? options.profile : { categoryId: DEAL.CATEGORY_ID, referenceField: FIELD.REFERENCE };
-  const titleCorrelation = wanted && wanted.name === 'hhc' && wanted.referenceField === 'TITLE';
+  const titleCorrelation = wanted &&
+    (wanted.name === 'hhc' || wanted.name === 'marine') &&
+    wanted.referenceField === 'TITLE';
   if (!Number.isInteger(wanted.categoryId) || wanted.categoryId < 0 || (!titleCorrelation && !/^UF_CRM_[A-Za-z0-9_]{1,60}$/.test(String(wanted.referenceField)))) {
     return { status: 'uncertain', dealIds: [], reason: 'profile_invalid' };
   }
