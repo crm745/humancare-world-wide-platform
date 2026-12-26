@@ -17,7 +17,6 @@ const {
 
 const CLOSED_STATUSES = Object.freeze(['completed', 'cancelled']);
 const AGE_MAX = 129;
-const SCOPE_LABEL = Object.freeze({ domestic: 'Domestic', international: 'International' });
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const cleanText = (value) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined);
 
@@ -80,12 +79,6 @@ function medicalHistoryOf(request) {
   return cleanText(request.description);
 }
 
-// Medical Summary (UF_CRM_1779179080) holds only the intended medical summary/history content, never a concatenation
-// of independent patient fields (Service Scope, Relationship, Destination Country, Date, Critical Level, Oxygen).
-function buildMarineMedicalSummary(_request, { history } = {}) {
-  return cleanText(history);
-}
-
 function buildMarineDealFields(caseRecord, request) {
   if (!caseRecord || !request) throw new DealMappingError('missing_input', 'A Case and its request are required.');
   if (!isMarineDealKey(request.serviceKey)) throw new DealMappingError('service_not_mapped', 'Only Marine Medical Safety requests are mapped here.');
@@ -104,7 +97,6 @@ function buildMarineDealFields(caseRecord, request) {
     throw new DealMappingError('patient_relationship_unknown', 'Patient relationship has no verified Bitrix option.');
   }
   const history = medicalHistoryOf(request);
-  const summary = buildMarineMedicalSummary(request, { history });
 
   const fields = {
     TITLE: reference,
@@ -129,7 +121,6 @@ function buildMarineDealFields(caseRecord, request) {
         : undefined,
     [MARINE_FIELD.OXYGEN_FLOW_LPM]: oxygenFlowRate(request),
     [MARINE_FIELD.MEDICAL_HISTORY]: history,
-    [MARINE_FIELD.MEDICAL_SUMMARY]: summary,
   };
 
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined && value !== null && value !== ''));
@@ -147,7 +138,6 @@ function marineDealEligibilityProblem(caseRecord, request, { allowClosed = false
 
 module.exports = {
   buildMarineDealFields,
-  buildMarineMedicalSummary,
   criticalLevelLabels,
   marineDealEligibilityProblem,
   CLOSED_STATUSES,
