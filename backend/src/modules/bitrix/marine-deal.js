@@ -1,5 +1,6 @@
 // Marine Medical Safety (Category 42) Bitrix24 Deal mapper and eligibility rules.
 // Pure: no network, no database.
+const { parsePhoneNumberFromString } = require('libphonenumber-js');
 const { DealMappingError } = require('./bitrix-deal');
 const {
   MARINE_PROFILE,
@@ -26,6 +27,13 @@ function ageValue(age) {
     throw new DealMappingError('age_invalid', `Patient age is not a whole number from 0 to ${AGE_MAX}.`);
   }
   return age;
+}
+
+function phoneE164(value) {
+  if (value == null || value === '') return undefined;
+  const parsed = typeof value === 'string' && value.trim().startsWith('+') ? parsePhoneNumberFromString(value.trim()) : null;
+  if (!parsed || !parsed.isValid()) throw new DealMappingError('mobile_not_e164', 'Contact number is not a valid number with its country code.');
+  return parsed.number;
 }
 
 function dateOnly(value) {
@@ -109,6 +117,7 @@ function buildMarineDealFields(caseRecord, request) {
     [MARINE_FIELD.SERVICE_SCOPE]: singleOption(MARINE_OPTIONS.SERVICE_SCOPE, request.transferScope, 'service_scope', 'Service Scope'),
     [MARINE_FIELD.ORIGIN_COUNTRY]: cleanText(request.country),
     [MARINE_FIELD.DESTINATION_COUNTRY]: cleanText(request.destinationCountry),
+    [MARINE_FIELD.CONTACT_NUMBER]: phoneE164(cleanText(request.patientContact) || cleanText(caseRecord.patientContact)),
     [MARINE_FIELD.ORIGIN_CITY]: cleanText(request.origin),
     [MARINE_FIELD.DESTINATION_CITY]: cleanText(request.destination),
     [MARINE_FIELD.DATE_OF_SERVICE]: dateOnly(request.preferredDate),

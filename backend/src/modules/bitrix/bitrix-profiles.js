@@ -517,6 +517,7 @@ const MARINE_FIELD = Object.freeze({
   OXYGEN_FLOW_LPM: ACTUAL_FIELD.OXYGEN_FLOW_LPM, // integer field in Bitrix
   ORIGIN_COUNTRY: ACTUAL_FIELD.COUNTRY,
   DESTINATION_COUNTRY: 'UF_CRM_1797505507',
+  CONTACT_NUMBER: ACTUAL_FIELD.CONTACT_NUMBER,
   DATE_OF_SERVICE: FIELD.DATE_OF_SERVICE,
   PATIENT_RELATIONSHIP: 'UF_CRM_6_1797512134',
   MEDICAL_SUMMARY: 'UF_CRM_1779179080',
@@ -716,6 +717,7 @@ const SHARED_ACTUAL_MARINE = Object.freeze([
   Object.freeze({ role: 'oxygen_required', id: ACTUAL_FIELD.OXYGEN_REQUIRED }),
   Object.freeze({ role: 'oxygen_flow_lpm', id: ACTUAL_FIELD.OXYGEN_FLOW_LPM }),
   Object.freeze({ role: 'country', id: ACTUAL_FIELD.COUNTRY }),
+  Object.freeze({ role: 'contact_number', id: ACTUAL_FIELD.CONTACT_NUMBER }),
   Object.freeze({ role: 'documents_field', id: ACTUAL_FIELD.MEDICAL_REPORTS }),
   Object.freeze({ role: 'quotation_amount', id: ACTUAL_QUOTATION_FIELD.AMOUNT }),
   Object.freeze({ role: 'quotation_currency', id: ACTUAL_QUOTATION_FIELD.CURRENCY }),
@@ -815,6 +817,7 @@ function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = 
     ['oxygen_required', MARINE_FIELD.OXYGEN_REQUIRED],
     ['oxygen_flow_lpm', MARINE_FIELD.OXYGEN_FLOW_LPM],
     ['country', MARINE_FIELD.ORIGIN_COUNTRY],
+    ['contact_number', MARINE_FIELD.CONTACT_NUMBER],
     ['own', MARINE_FIELD.DESTINATION_COUNTRY],
     ['documents_field', MARINE_FIELD.MEDICAL_REPORTS],
     ['service_scope', MARINE_FIELD.SERVICE_SCOPE],

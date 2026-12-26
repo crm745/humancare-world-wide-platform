@@ -344,6 +344,25 @@ function marineIdentityProblem(ctx, claim, caseRecord, dealId, deal) {
   return values.length === 1 && values[0] === String(MARINE_OPTIONS.SERVICE_CODE.mms) ? null : 'service_code_mismatch';
 }
 
+// Post-creation readback for Marine Deal Category 42: Bitrix24 can return a Deal ID while silently
+// dropping individual custom fields (e.g., if not assigned or writable on Category 42). Checking the
+// required patient fields only on newly created Deals ensures a Deal missing Patient Name or Patient
+// Age is flagged for manual review with its Deal ID recorded, rather than marked synced or retried.
+function marineCreatedFieldProblem(fields, deal) {
+  if (!deal || typeof deal !== 'object' || Array.isArray(deal)) return 'deal_missing';
+  if (fields && fields[MARINE_FIELD.PATIENT_NAME] !== undefined) {
+    const rawName = deal[MARINE_FIELD.PATIENT_NAME];
+    if (typeof rawName !== 'string' || rawName.trim() === '') return 'patient_name_not_persisted';
+  }
+  if (fields && fields[MARINE_FIELD.PATIENT_AGE] !== undefined) {
+    const rawAge = deal[MARINE_FIELD.PATIENT_AGE];
+    const validNumber = typeof rawAge === 'number' && Number.isInteger(rawAge) && rawAge >= 0 && rawAge <= 129;
+    const validString = typeof rawAge === 'string' && /^(0|[1-9]\d{0,2})$/.test(rawAge.trim()) && Number(rawAge.trim()) <= 129;
+    if (!validNumber && !validString) return 'patient_age_not_persisted';
+  }
+  return null;
+}
+
 // Before creating a Marine Deal, look up Category 42 by reference. If a single verified Marine Deal already exists,
 // adopt/link it safely instead of creating a duplicate; multiple or unverified matches go to manual review.
 const ALLOWED_PRECHECK_STATUSES = new Set(['uncertain', 'missing', 'error']);
@@ -610,6 +629,8 @@ async function createFlow(ctx, claim, caseRecord) {
       ctx.log.error(`[deal-worker] event ${claim.id} (case ${claim.caseId}): Deal ${created.dealId} was created but is not this Case's Marine Deal (${problem}); not linked.`);
       return manualReview(ctx, claim, `created_deal_unverified:${problem}:deal_${created.dealId}`);
     }
+    const fieldProblem = marineCreatedFieldProblem(fields, read.deal);
+    if (fieldProblem) return createdForReview(ctx, claim, activeCase, created.dealId, fieldProblem);
   }
   return complete(ctx, claim, activeCase, created.dealId, claim.profile.newStageId, false);
 }
