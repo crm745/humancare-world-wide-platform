@@ -56,8 +56,8 @@ function buildHomecareDealFields(caseRecord, request) {
     throw new DealMappingError('care_level_invalid', 'The selected Home Healthcare care level has no verified Bitrix option.');
   }
 
-  if (request.equipOxygen === true && (!Number.isInteger(request.equipOxygenLpm) || request.equipOxygenLpm < 0 || request.equipOxygenLpm > 15)) {
-    throw new DealMappingError('oxygen_flow_invalid', 'The Home Healthcare oxygen flow must be a whole number from 0 to 15 LPM.');
+  if (request.equipOxygen === true && (!Number.isInteger(request.equipOxygenLpm) || request.equipOxygenLpm < 1 || request.equipOxygenLpm > 15)) {
+    throw new DealMappingError('oxygen_flow_invalid', 'Oxygen flow rate must be a whole number (1–15 LPM).');
   }
 
   const fields = {

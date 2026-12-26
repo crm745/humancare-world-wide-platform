@@ -14,7 +14,7 @@
 //   * Never sent: patient email. No Contact is created.
 const { DealMappingError } = require('./bitrix-deal');
 const { ACTUAL_PROFILE, ACTUAL_FIELD, ACTUAL_OPTIONS, ACTUAL_CRITICAL_LEVEL_MULTIPLE } = require('./bitrix-profiles');
-const { criticalLevelList } = require('../../common/constants/request.constants');
+const { criticalLevelList, OXYGEN_FLOW_MIN, OXYGEN_FLOW_MAX } = require('../../common/constants/request.constants');
 
 const E164 = /^\+[1-9]\d{6,14}$/;
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -72,7 +72,9 @@ function buildActualPrivateCharterFields(caseRecord, request, config = {}) {
   const oxygenNo = !organTransfer && request.oxygenRequired === false;
   let flow;
   if (oxygenYes && request.oxygenFlowLpm != null) {
-    if (!Number.isInteger(request.oxygenFlowLpm) || request.oxygenFlowLpm < 1) throw new DealMappingError('oxygen_flow_invalid', 'Oxygen flow rate is not a positive whole number.');
+    if (!Number.isInteger(request.oxygenFlowLpm) || request.oxygenFlowLpm < OXYGEN_FLOW_MIN || request.oxygenFlowLpm > OXYGEN_FLOW_MAX) {
+      throw new DealMappingError('oxygen_flow_invalid', `Oxygen flow rate must be a whole number (${OXYGEN_FLOW_MIN}–${OXYGEN_FLOW_MAX} LPM).`);
+    }
     flow = request.oxygenFlowLpm;
   }
 

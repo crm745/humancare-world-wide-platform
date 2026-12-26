@@ -3,8 +3,9 @@ import { View } from 'react-native';
 import { router } from 'expo-router';
 import { Activity } from 'lucide-react-native';
 import { useApp } from '../../state/AppContext';
+import { INTEGER_OXYGEN_LPM_ERROR, sanitizeIntegerOxygenLpmInput } from '../../lib/requestForm';
 import {
-  CRITICAL_LEVEL_KEYS, HISTORY_MAX, OXYGEN_LPM_MAX, codePointLength, freeTextProblem, isValidServiceDate, marineOxygenProblem, marineStep2Problems, marineText, textErrorMessage,
+  CRITICAL_LEVEL_KEYS, HISTORY_MAX, codePointLength, freeTextProblem, isValidServiceDate, marineOxygenProblem, marineStep2Problems, marineText, textErrorMessage,
 } from '../../lib/marineMedicalSafety';
 import { Anchor, RequestFrame } from './RequestFrame';
 import { ChoiceChips, FieldError, FieldHeader, ReportTiles } from './fields';
@@ -73,9 +74,9 @@ export function MarineStep2() {
       {draft.marineOxygen === 'yes' && (
         <Anchor id="oxygenLpm">
           <Field
-            required label={t('req_oxygen_lpm')} placeholder={t('req_oxygen_lpm_placeholder')} keyboardType="decimal-pad" maxLength={4}
-            value={draft.oxygenLpm} onChangeText={(text) => updateDraft({ oxygenLpm: text.replace(/[^0-9.,]/g, '') })}
-            error={oxygen === 'lpm_required' && attempted ? t('req_oxygen_lpm_required') : oxygen === 'lpm_invalid' ? t('req_oxygen_lpm_invalid', { max: OXYGEN_LPM_MAX }) : undefined}
+            required label={t('req_oxygen_lpm')} placeholder={t('req_oxygen_lpm_placeholder')} keyboardType="number-pad"
+            value={draft.oxygenLpm} onChangeText={(text) => updateDraft({ oxygenLpm: sanitizeIntegerOxygenLpmInput(text) })}
+            error={oxygen === 'lpm_required' && attempted ? t('req_oxygen_lpm_required') : oxygen === 'lpm_invalid' ? INTEGER_OXYGEN_LPM_ERROR : undefined}
           />
         </Anchor>
       )}

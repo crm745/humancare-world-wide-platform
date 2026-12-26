@@ -54,11 +54,24 @@ export function parseOxygenLpm(text) {
 }
 export const isValidOxygenLpm = (text) => parseOxygenLpm(text) !== null;
 
+// Whole-number-only oxygen flow rate (1-15 LPM) for services backed by Bitrix integer field UF_CRM_1795171175.
+// Preserve raw input so decimal separators, signs, or non-digits are never stripped into valid integers.
+export const INTEGER_OXYGEN_LPM_ERROR = 'Oxygen flow rate must be a whole number (1–15 LPM).';
+export const sanitizeIntegerOxygenLpmInput = (text) => String(text == null ? '' : text);
+export function parseIntegerOxygenLpm(text) {
+  const clean = String(text == null ? '' : text).trim();
+  if (!/^[1-9]\d?$/.test(clean)) return null;
+  const value = Number(clean);
+  return Number.isInteger(value) && value >= 1 && value <= OXYGEN_LPM_MAX ? value : null;
+}
+export const isValidIntegerOxygenLpm = (text) => parseIntegerOxygenLpm(text) !== null;
+
 // What is wrong with the flow rate of this draft: null when nothing (not asked, or fine), 'required' (Oxygen is on and nothing is typed),
 // 'invalid' (typed, but not an acceptable flow rate).
 export function oxygenLpmProblem(draft) {
   if (!needsOxygenRate(draft.service) || !draft.equipOxygen) return null;
   if (!String(draft.oxygenLpm == null ? '' : draft.oxygenLpm).trim()) return 'required';
+  if (isGroundService(draft.service)) return isValidIntegerOxygenLpm(draft.oxygenLpm) ? null : 'invalid';
   return isValidOxygenLpm(draft.oxygenLpm) ? null : 'invalid';
 }
 

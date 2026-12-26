@@ -11,7 +11,7 @@ const { isMarineDealKey } = require('./bitrix-config');
 const { parseMarineDescription, isNewMarineFormat } = require('../requests/marine-medical-safety.validation');
 const {
   commercialAirCareLevelProblem,
-  oxygenLpmProblem,
+  integerOxygenLpmProblem,
   COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN,
 } = require('../../common/constants/request.constants');
 
@@ -55,11 +55,11 @@ function criticalLevelOptions(careLevel) {
 // decimal oxygen flow rates (e.g. 0.5, 2.5 LPM). Never silently round or truncate: fail explicitly if non-integer.
 function oxygenFlowRate(request) {
   if (request.equipOxygen !== true) return undefined;
-  const problem = oxygenLpmProblem(request.equipOxygenLpm);
-  if (problem) throw new DealMappingError('oxygen_flow_invalid', problem);
-  if (!Number.isInteger(request.equipOxygenLpm)) {
+  if (typeof request.equipOxygenLpm === 'number' && Number.isFinite(request.equipOxygenLpm) && !Number.isInteger(request.equipOxygenLpm)) {
     throw new DealMappingError('oxygen_flow_not_integer', 'Oxygen flow rate must be a whole number for Bitrix24 (UF_CRM_1795171175).');
   }
+  const problem = integerOxygenLpmProblem(request.equipOxygenLpm);
+  if (problem) throw new DealMappingError('oxygen_flow_invalid', problem);
   return request.equipOxygenLpm;
 }
 

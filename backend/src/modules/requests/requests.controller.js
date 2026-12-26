@@ -24,7 +24,7 @@ const { markMarineApprovedIfReady } = require('./marine-approval');
 const { afterMarineUpload } = require('../bitrix/marine-document-auto-share');
 const {
   MOBILITY, URGENCY, EQUIPMENT, isTransportKey, PRIVATE_CHARTER_KEY, PRIVATE_CHARTER_SERVICE_TYPE,
-  isCommercialAirKey, isGroundKey, usesCriticalLevelPage, oxygenLpmProblem, commercialAirCareLevelProblem,
+  isCommercialAirKey, isGroundKey, usesCriticalLevelPage, oxygenLpmProblem, integerOxygenLpmProblem, commercialAirCareLevelProblem,
   GROUND_TRAVEL_TYPES, groundCareLevelProblem,
 } = require('../../common/constants/request.constants');
 const { validatePrivateCharterRequest, isObject } = require('./private-charter.validation');
@@ -152,7 +152,7 @@ function oxygenLpmError(body) {
   }
   if (body.equipOxygen === true) {
     if (!given) return 'equipOxygenLpm is required when Oxygen is selected';
-    return oxygenLpmProblem(body.equipOxygenLpm);
+    return isGroundKey(body.serviceKey) ? integerOxygenLpmProblem(body.equipOxygenLpm) : oxygenLpmProblem(body.equipOxygenLpm);
   }
   return given ? 'equipOxygenLpm is only accepted when Oxygen is selected (equipOxygen true)' : null;
 }

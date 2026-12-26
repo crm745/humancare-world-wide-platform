@@ -48,7 +48,7 @@ const { parsePhoneNumberFromString } = require('libphonenumber-js');
 const { validatePatientRelationship } = require('./patient-relationship');
 const { validateDestinationCountryCode } = require('./destination-country');
 const { COUNTRIES } = require('../../common/constants/countries');
-const { oxygenLpmProblem, commercialAirCareLevelProblem, COMMERCIAL_AIR_CARE_LEVEL_KEYS } = require('../../common/constants/request.constants');
+const { integerOxygenLpmProblem, commercialAirCareLevelProblem, COMMERCIAL_AIR_CARE_LEVEL_KEYS } = require('../../common/constants/request.constants');
 
 const MARINE_SERVICE_KEY = 'marine';
 const MARINE_SERVICE_TYPE = 'Marine Medical Safety';
@@ -325,9 +325,9 @@ function validateMarineRequest(body, { now = new Date(), cities = {} } = {}) {
   let oxygenLpm = null;
   if (oxygen === true) {
     if (missing(body.equipOxygenLpm)) return { error: 'equipOxygenLpm is required when Oxygen is Yes' };
-    const problem = oxygenLpmProblem(body.equipOxygenLpm);
+    const problem = integerOxygenLpmProblem(body.equipOxygenLpm);
     if (problem) return { error: problem };
-    oxygenLpm = Number(body.equipOxygenLpm.toFixed(1)); // one decimal at most, as the other services store it
+    oxygenLpm = body.equipOxygenLpm;
   } else if (!missing(body.equipOxygenLpm)) {
     return { error: 'equipOxygenLpm is only accepted when Oxygen is Yes' };
   }

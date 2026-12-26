@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { router } from 'expo-router';
 import { Activity } from 'lucide-react-native';
 import { useApp } from '../../state/AppContext';
-import { OXYGEN_LPM_MAX } from '../../lib/requestForm';
+import { INTEGER_OXYGEN_LPM_ERROR, sanitizeIntegerOxygenLpmInput } from '../../lib/requestForm';
 import {
   CARETAKER_KEYS, CARETAKER_LABEL_KEYS, HOURS_KEYS, HOURS_LABEL_KEYS, LEVEL_KEYS, LEVEL_LABEL_KEYS, TEXT_MAX, codePointLength, freeTextProblem,
   homeOxygenProblem, homeStep2Problems,
@@ -67,9 +67,9 @@ export function HomeStep2() {
       {draft.homeOxygen === 'yes' && (
         <Anchor id="oxygenLpm">
           <Field
-            required label={t('home_oxygen_lpm')} placeholder={t('home_oxygen_lpm_placeholder')} keyboardType="number-pad" maxLength={2}
-            value={draft.oxygenLpm} onChangeText={(text) => updateDraft({ oxygenLpm: text.replace(/\D/g, '') })}
-            error={lpmProblem === 'required' && attempted ? t('home_oxygen_lpm_required') : lpmProblem === 'invalid' ? t('home_oxygen_lpm_invalid', { max: OXYGEN_LPM_MAX }) : undefined}
+            required label={t('home_oxygen_lpm')} placeholder={t('home_oxygen_lpm_placeholder')} keyboardType="number-pad"
+            value={draft.oxygenLpm} onChangeText={(text) => updateDraft({ oxygenLpm: sanitizeIntegerOxygenLpmInput(text) })}
+            error={lpmProblem === 'required' && attempted ? t('home_oxygen_lpm_required') : lpmProblem === 'invalid' ? INTEGER_OXYGEN_LPM_ERROR : undefined}
           />
         </Anchor>
       )}

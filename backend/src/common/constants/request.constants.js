@@ -101,6 +101,14 @@ function oxygenLpmProblem(value) {
   return null;
 }
 
+// Whole-number-only oxygen flow rate (1-15 LPM) for services backed by Bitrix integer field UF_CRM_1795171175.
+function integerOxygenLpmProblem(value) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > OXYGEN_LPM_MAX) {
+    return `Oxygen flow rate must be a whole number (1–${OXYGEN_LPM_MAX} LPM).`;
+  }
+  return null;
+}
+
 // --- Private Charter Air Ambulance (serviceKey "privatecharter") --------------------------
 // The strict validation in modules/requests/private-charter.validation.js applies to this
 // key only. The service name is the backend's own: a client-sent serviceType must match it.
@@ -143,7 +151,7 @@ const TRAVEL_TYPE_LABEL = { patient_transfer: 'Patient Transfer', organ_transfer
 const CRITICAL_LEVELS = ['icu', 'ventilated', 'tracheostomy', 'ecmo'];
 const CRITICAL_LEVEL_LABEL = { icu: 'ICU', ventilated: 'Ventilated', tracheostomy: 'Tracheostomy', ecmo: 'ECMO' };
 const OXYGEN_FLOW_MIN = 1;
-const OXYGEN_FLOW_MAX = 60;
+const OXYGEN_FLOW_MAX = 15;
 
 // Critical Level is a MULTI-select: the request carries an array of keys; it is stored in one column as the keys joined
 // with commas, in the order of CRITICAL_LEVELS (so the same choice is always stored the same way). A value stored
@@ -166,7 +174,7 @@ module.exports = {
   CRITICAL_LEVEL_COLUMN_MAX, criticalLevelList, criticalLevelColumn, criticalLevelText, CITY_NAME_MIN, CITY_NAME_MAX,
   CARE_LEVEL_LABEL_EN,
   MOBILITY, MOBILITY_LABEL, mobilityText, URGENCY, URGENCY_LABEL, URGENCY_TO_CASE, EQUIPMENT, isTransportKey,
-  isCommercialAirKey, isMortalRequestKey, isGroundKey, usesCriticalLevelPage, OXYGEN_LPM_MAX, oxygenLpmProblem,
+  isCommercialAirKey, isMortalRequestKey, isGroundKey, usesCriticalLevelPage, OXYGEN_LPM_MAX, oxygenLpmProblem, integerOxygenLpmProblem,
   GROUND_TRAVEL_TYPES, GROUND_TRAVEL_TYPE_LABEL, GROUND_CARE_LEVEL_KEYS, GROUND_CARE_LEVEL_LABEL_EN,
   GROUND_CARE_LEVELS_BY_TRAVEL_TYPE, groundCareLevelProblem,
   COMMERCIAL_AIR_CARE_LEVEL_KEYS, COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN, commercialAirCareLevelProblem,

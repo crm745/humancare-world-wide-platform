@@ -316,8 +316,8 @@ function validateHomeRequest(body, { now = new Date() } = {}) {
   }
   if (oxygen === true) {
     if (missing(body.equipOxygenLpm)) return { error: 'equipOxygenLpm is required when Oxygen is Yes' };
-    if (!Number.isInteger(body.equipOxygenLpm) || body.equipOxygenLpm < 0 || body.equipOxygenLpm > 15) {
-      return { error: 'equipOxygenLpm must be a whole number from 0 to 15' };
+    if (!Number.isInteger(body.equipOxygenLpm) || body.equipOxygenLpm < 1 || body.equipOxygenLpm > 15) {
+      return { error: 'Oxygen flow rate must be a whole number (1–15 LPM).' };
     }
     oxygenLpm = body.equipOxygenLpm; // HHC accepts whole LPM values only; never round or truncate.
   } else if (!missing(body.equipOxygenLpm)) {

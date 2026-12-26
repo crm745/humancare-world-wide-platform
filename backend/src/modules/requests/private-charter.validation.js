@@ -284,7 +284,7 @@ function validatePrivateCharterRequest(body, { now = Date.now(), cities = {} } =
       const whole = typeof flow === 'number' ? flow : typeof flow === 'string' && /^\d{1,3}$/.test(flow) ? Number(flow) : NaN;
       if (missing(flow) || flow === '') fail('oxygenFlowLpm', 'Oxygen flow rate (LPM) is required when oxygen is required.');
       else if (!Number.isInteger(whole) || whole < OXYGEN_FLOW_MIN || whole > OXYGEN_FLOW_MAX) {
-        fail('oxygenFlowLpm', `Oxygen flow rate must be a whole number from ${OXYGEN_FLOW_MIN} to ${OXYGEN_FLOW_MAX} LPM.`);
+        fail('oxygenFlowLpm', `Oxygen flow rate must be a whole number (${OXYGEN_FLOW_MIN}–${OXYGEN_FLOW_MAX} LPM).`);
       } else data.oxygenFlowLpm = whole;
     } else if (!missing(flow) && flow !== '') {
       // Refused, not dropped: a rate with "No oxygen" is contradictory.

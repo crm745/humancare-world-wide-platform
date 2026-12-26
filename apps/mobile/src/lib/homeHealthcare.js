@@ -97,12 +97,12 @@ export function isValidServiceDate(value, now = new Date()) {
 }
 
 // ---- the Oxygen flow rate ------------------------------------------------------------------------------------------------------------------------------
-// HHC accepts whole LPM values from 0 through 15. Other transport services keep their shared decimal-capable parser.
+// HHC accepts whole LPM values from 1 through 15.
 export function parseHomeOxygenLpm(text) {
   const clean = String(text == null ? '' : text).trim();
-  if (!/^(0|[1-9]\d?)$/.test(clean)) return null;
+  if (!/^[1-9]\d?$/.test(clean)) return null;
   const value = Number(clean);
-  return Number.isInteger(value) && value >= 0 && value <= OXYGEN_LPM_MAX ? value : null;
+  return Number.isInteger(value) && value >= 1 && value <= OXYGEN_LPM_MAX ? value : null;
 }
 
 // Only asked when Oxygen is Yes, and then required. null = nothing wrong (not asked, or fine); 'required'; 'invalid'.

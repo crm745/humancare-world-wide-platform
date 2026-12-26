@@ -4,7 +4,7 @@ const { parsePhoneNumberFromString } = require('libphonenumber-js');
 const { DealMappingError, FIELD } = require('./bitrix-deal');
 const { GA_PROFILE, GA_FIELD, GA_OPTIONS, GA_REQUIRED_SERVICE_OPTION } = require('./bitrix-profiles');
 const { isGroundDealKey } = require('./bitrix-config');
-const { groundCareLevelProblem, oxygenLpmProblem } = require('../../common/constants/request.constants');
+const { groundCareLevelProblem, integerOxygenLpmProblem } = require('../../common/constants/request.constants');
 
 const CLOSED_STATUSES = Object.freeze(['completed', 'cancelled']);
 const AGE_MAX = 129;
@@ -50,7 +50,7 @@ function careLevelOptions(careLevel, travelType) {
 
 function oxygenFlowRate(request) {
   if (request.equipOxygen !== true) return undefined;
-  const problem = oxygenLpmProblem(request.equipOxygenLpm);
+  const problem = integerOxygenLpmProblem(request.equipOxygenLpm);
   if (problem) throw new DealMappingError('oxygen_flow_invalid', problem);
   return request.equipOxygenLpm;
 }

@@ -6,7 +6,7 @@ import { Accessibility, Activity, BedDouble, PersonStanding } from 'lucide-react
 import { needsCareLevel, useApp } from '../../state/AppContext';
 import { EQUIPMENT_OPTIONS, MOBILITY_OPTIONS, URGENCY_OPTIONS, isMortal } from '../../data/mock';
 import { CRITICAL_LEVELS, asksClinicalNeeds, orderedCriticalLevels, firstAnchorOnStep, isOrganTransfer, isOxygenFlow, isPrivateCharter, mobilityList, singleChoice } from '../../lib/privateCharter';
-import { GROUND_TRAVEL_TYPES, OXYGEN_LPM_MAX, asksPatientMobility, careLevelOptionsFor, equipmentOptionsFor, groundTravelTypePatch, isGroundService, needsGroundTravelType, needsOxygenRate, needsTravelType, oxygenLpmProblem, presentIssueMissing } from '../../lib/requestForm';
+import { GROUND_TRAVEL_TYPES, INTEGER_OXYGEN_LPM_ERROR, OXYGEN_LPM_MAX, asksPatientMobility, careLevelOptionsFor, equipmentOptionsFor, groundTravelTypePatch, isGroundService, needsGroundTravelType, needsOxygenRate, needsTravelType, oxygenLpmProblem, presentIssueMissing, sanitizeIntegerOxygenLpmInput } from '../../lib/requestForm';
 import { Anchor, RequestFrame } from '../../components/request/RequestFrame';
 import { ChoiceChips, FieldError, FieldHeader, ReportTiles, SwitchRow } from '../../components/request/fields';
 import { TravelTypeCards } from '../../components/request/TravelTypeCards';
@@ -125,7 +125,7 @@ function GenericStep2() {
           {!organ && draft.oxygenRequired === true && (
             <Field
               required className="mt-3" label={t('req_oxygen_flow')} placeholder={t('req_oxygen_flow_placeholder')} keyboardType="number-pad"
-              value={draft.oxygenFlowLpm} onChangeText={(oxygenFlowLpm) => updateDraft({ oxygenFlowLpm: oxygenFlowLpm.replace(/\D/g, '').slice(0, 3) })}
+              value={draft.oxygenFlowLpm} onChangeText={(oxygenFlowLpm) => updateDraft({ oxygenFlowLpm: sanitizeIntegerOxygenLpmInput(oxygenFlowLpm) })}
               error={(attempted || draft.oxygenFlowLpm) && !isOxygenFlow(draft.oxygenFlowLpm) ? (draft.oxygenFlowLpm ? t('req_oxygen_flow_invalid') : t('req_required')) : serverError('oxygenFlowLpm')}
             />
           )}
@@ -202,9 +202,12 @@ function GenericStep2() {
       {askLpm && (
         <Anchor id="oxygenLpm">
           <Field
-            required label={t('req_oxygen_lpm')} placeholder={t('req_oxygen_lpm_placeholder')} keyboardType="decimal-pad" maxLength={4}
-            value={draft.oxygenLpm} onChangeText={(text) => updateDraft({ oxygenLpm: text.replace(/[^0-9.,]/g, '') })}
-            error={lpmProblem === 'required' && attempted ? t('req_oxygen_lpm_required') : lpmProblem === 'invalid' ? t('req_oxygen_lpm_invalid', { max: OXYGEN_LPM_MAX }) : undefined}
+            required label={t('req_oxygen_lpm')} placeholder={t('req_oxygen_lpm_placeholder')}
+            keyboardType={isGroundService(draft.service) ? 'number-pad' : 'decimal-pad'}
+            maxLength={isGroundService(draft.service) ? undefined : 4}
+            value={draft.oxygenLpm}
+            onChangeText={(text) => updateDraft({ oxygenLpm: isGroundService(draft.service) ? sanitizeIntegerOxygenLpmInput(text) : text.replace(/[^0-9.,]/g, '') })}
+            error={lpmProblem === 'required' && attempted ? t('req_oxygen_lpm_required') : lpmProblem === 'invalid' ? (isGroundService(draft.service) ? INTEGER_OXYGEN_LPM_ERROR : t('req_oxygen_lpm_invalid', { max: OXYGEN_LPM_MAX })) : undefined}
           />
         </Anchor>
       )}

@@ -1,5 +1,5 @@
 import { isValidMobileNumber } from './validators';
-import { OXYGEN_LPM_MAX, parseOxygenLpm } from './requestForm';
+import { OXYGEN_LPM_MAX, parseIntegerOxygenLpm } from './requestForm';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { patientRelationshipPayload, patientRelationshipProblem } from './patientRelationship';
 import { destinationCountryPayload, destinationCountryProblem } from './destinationCountry';
@@ -174,12 +174,12 @@ export function cityErrorMessage(problem, kind, t, { attempted, countryName }) {
 
 // ---- Oxygen: not answered, Yes (the flow rate is required) or No (no flow rate) ---------------------------------------------------------------------
 // The draft's `marineOxygen` is '' (not answered yet), 'yes' or 'no'. The person must answer before sending. null = nothing wrong; 'unanswered'; 'lpm_required'
-// (Yes, and nothing typed); 'lpm_invalid' (typed, but not 0 < n <= 15 with at most one decimal).
+// (Yes, and nothing typed); 'lpm_invalid' (typed, but not a whole number 1-15).
 export function marineOxygenProblem(draft) {
   if (!draft || (draft.marineOxygen !== 'yes' && draft.marineOxygen !== 'no')) return 'unanswered';
   if (draft.marineOxygen === 'no') return null;
   if (!String(draft.oxygenLpm == null ? '' : draft.oxygenLpm).trim()) return 'lpm_required';
-  return parseOxygenLpm(draft.oxygenLpm) === null ? 'lpm_invalid' : null;
+  return parseIntegerOxygenLpm(draft.oxygenLpm) === null ? 'lpm_invalid' : null;
 }
 
 // ---- what is wrong, in page order ---------------------------------------------------------------------------------------------------------------------
@@ -234,7 +234,7 @@ export function buildMarinePayload(draft, now = new Date()) {
   const d = draft || {};
   const history = String(d.desc == null ? '' : d.desc);
   const levels = chosenCriticalLevels(d);
-  const lpm = d.marineOxygen === 'yes' ? parseOxygenLpm(d.oxygenLpm) : null;
+  const lpm = d.marineOxygen === 'yes' ? parseIntegerOxygenLpm(d.oxygenLpm) : null;
   return {
     serviceType: MARINE_SERVICE_TYPE,
     serviceKey: MARINE_SERVICE_KEY,

@@ -15,7 +15,7 @@ import { runSubmission } from '../../lib/requestUploads';
 import { fieldsFor } from '../../lib/additionalUploads';
 import { secureUuid } from '../../lib/secureRandom';
 import { uploadJournal } from '../../lib/uploadJournalDevice';
-import { asksEquipment, asksPatientMobility, groundCareLevelPayload, isGroundService, needsOxygenRate, parseOxygenLpm, usesCriticalLevels } from '../../lib/requestForm';
+import { asksEquipment, asksPatientMobility, groundCareLevelPayload, isGroundService, needsOxygenRate, parseIntegerOxygenLpm, parseOxygenLpm, usesCriticalLevels } from '../../lib/requestForm';
 import { patientRelationshipPayload } from '../../lib/patientRelationship';
 import { destinationCountryPayload } from '../../lib/destinationCountry';
 import {
@@ -156,7 +156,7 @@ export default function RequestReview() {
           ...(asksPatientMobility(d.service) ? { mobility: singleChoice(mobilityList(d.mobility)) || undefined } : {}),
           equipOxygen: d.equipOxygen,
           // Commercial Air and Ground only, and only while Oxygen is on: the flow rate in LPM, as a number.
-          ...(needsOxygenRate(d.service) && d.equipOxygen ? { equipOxygenLpm: parseOxygenLpm(d.oxygenLpm) } : {}),
+          ...(needsOxygenRate(d.service) && d.equipOxygen ? { equipOxygenLpm: isGroundService(d.service) ? parseIntegerOxygenLpm(d.oxygenLpm) : parseOxygenLpm(d.oxygenLpm) } : {}),
           ...(asksEquipment(d.service, 'equipCardiac') ? { equipCardiacMonitor: d.equipCardiac } : {}),
           ...(asksEquipment(d.service, 'equipVentilator') ? { equipVentilator: d.equipVentilator } : {}),
         } : {}),

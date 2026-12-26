@@ -92,11 +92,11 @@ export const toggleCriticalLevel = (value, key) => {
   return orderedCriticalLevels(list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
 };
 export const OXYGEN_FLOW_MIN = 1;
-export const OXYGEN_FLOW_MAX = 60;
-// The flow rate is a whole number of litres per minute, 1 to 60.
+export const OXYGEN_FLOW_MAX = 15;
+// The flow rate is a whole number of litres per minute, 1 to 15.
 export const isOxygenFlow = (value) => {
   const text = String(value ?? '').trim();
-  return /^\d{1,3}$/.test(text) && Number(text) >= OXYGEN_FLOW_MIN && Number(text) <= OXYGEN_FLOW_MAX;
+  return /^[1-9]\d?$/.test(text) && Number(text) >= OXYGEN_FLOW_MIN && Number(text) <= OXYGEN_FLOW_MAX;
 };
 
 // Organ Transfer does not ask Critical Level or Oxygen: the form shows them disabled and the request carries neither (the server accepts that for Organ Transfer only).
