@@ -14,10 +14,22 @@ function mobilityText(value) {
   return labels.length ? labels.join(', ') : undefined;
 }
 
-const URGENCY = ['critical_6h', 'urgent_24h', 'planned'];
-const URGENCY_LABEL = { critical_6h: 'Critical (within 6h)', urgent_24h: 'Urgent (24h)', planned: 'Planned' };
+const URGENCY = ['within_24h', 'within_48h', 'planned'];
+const URGENCY_LABEL = {
+  within_24h: 'Within 24 hours',
+  within_48h: 'Within 48 hours',
+  planned: 'Planned',
+  critical_6h: 'Critical (within 6h)',
+  urgent_24h: 'Urgent (24h)',
+};
 // The Case (and Bitrix "Transfer Urgency") use the older three-step scale.
-const URGENCY_TO_CASE = { critical_6h: 'critical', urgent_24h: 'urgent', planned: 'routine' };
+const URGENCY_TO_CASE = {
+  within_24h: 'urgent',
+  within_48h: 'urgent',
+  planned: 'routine',
+  critical_6h: 'critical',
+  urgent_24h: 'urgent',
+};
 
 // [request field, label]: the three things that can be asked for on board.
 const EQUIPMENT = [

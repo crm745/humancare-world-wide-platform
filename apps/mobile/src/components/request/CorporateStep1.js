@@ -8,8 +8,8 @@ import { displayNameOf } from '../../lib/countryNames';
 import { pickRequestPhoneCountry } from '../../lib/requestForm';
 import { isValidMobileNumber, isValidName } from '../../lib/validators';
 import {
-  ADDRESS_MAX, COMPANY_MAX, GENDERS, PROGRAMME_KEYS, codePointLength, companyProblem, corporateStep1Problems, corporateText,
-  isValidServiceDate, officeAddressProblem, programmeName,
+  ADDRESS_MAX, COMPANY_MAX, GENDERS, codePointLength, companyProblem, corporateStep1Problems, corporateText,
+  isValidServiceDate, officeAddressProblem,
 } from '../../lib/corporateMedical';
 import { CountryPicker } from '../NationalityPhone';
 import { Anchor, RequestFrame } from './RequestFrame';
@@ -42,7 +42,6 @@ export function CorporateStep1() {
   const addressError = address === 'too_long' ? text('corp_err_address_long', { max: ADDRESS_MAX })
     : address === 'characters' ? text('corp_err_address_chars')
       : attempted && address === 'required' ? required : serverError('officeAddress');
-  const programmeLabels = Object.fromEntries(PROGRAMME_KEYS.map((key) => [key, programmeName(key, t)]));
 
   return (
     <RequestFrame
@@ -86,20 +85,6 @@ export function CorporateStep1() {
         {(attempted || draft.phone) && !isValidMobileNumber(draft.phone, draft.cc)
           ? <Text className="mt-1 text-[12px] text-danger">{draft.phone ? text('corp_err_contact') : required}</Text>
           : serverError('patientContact') ? <Text className="mt-1 text-[12px] text-danger">{serverError('patientContact')}</Text> : null}
-      </Anchor>
-
-      <Anchor id="programmes">
-        <FieldLabel required>{text('corp_programmes')}</FieldLabel>
-        <Select
-          title={text('corp_programmes')}
-          placeholder={text('corp_programmes_placeholder')}
-          value={(Array.isArray(draft.corpProgrammes) && draft.corpProgrammes[0]) || ''}
-          options={PROGRAMME_KEYS}
-          labels={programmeLabels}
-          keepSize
-          onChange={(key) => updateDraft({ corpProgrammes: key ? [key] : [] })}
-        />
-        <FieldError>{attempted && draft.corpProgrammes.length === 0 ? text('corp_err_programmes') : serverError('programmes')}</FieldError>
       </Anchor>
 
       <Anchor id="date">

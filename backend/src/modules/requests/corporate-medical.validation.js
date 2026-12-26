@@ -89,11 +89,11 @@ const OFFSET_MIN = -720;
 const OFFSET_MAX = 840;
 
 const ALLOWED_FIELDS = new Set([
-  'serviceType', 'serviceKey', 'companyName', 'employeeCount', 'patientName', 'patientGender', 'programmes', 'anyRequirement', 'specialRequirement',
+  'serviceType', 'serviceKey', 'companyName', 'employeeCount', 'patientName', 'patientGender', 'programmes', 'specialRequirement',
   'patientContact', 'preferredDate', 'utcOffsetMinutes', 'officeAddress', 'officeCountry',
 ]);
 // Seeing any of these (with the key corporate) is what makes a request "structured": an older app build sends the generic body, which has none of them.
-const STRUCTURED_MARKERS = ['companyName', 'employeeCount', 'programmes', 'anyRequirement', 'specialRequirement', 'patientContact', 'preferredDate', 'officeAddress', 'officeCountry'];
+const STRUCTURED_MARKERS = ['companyName', 'employeeCount', 'programmes', 'specialRequirement', 'patientContact', 'preferredDate', 'officeAddress', 'officeCountry'];
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const missing = (value) => value === undefined || value === null;
@@ -277,14 +277,12 @@ function validateCorporateRequest(body, { now = new Date() } = {}) {
   if (new Set(body.programmes).size !== body.programmes.length) return { error: 'programmes must not repeat a programme' };
   const selectedProgrammes = PROGRAMME_KEYS.filter((key) => body.programmes.includes(key));
 
-  // 6 and 7. The two optional requirements: exact text, never altered; whitespace-only counts as not entered
-  const texts = {};
-  for (const field of ['anyRequirement', 'specialRequirement']) {
-    texts[field] = '';
-    if (missing(body[field])) continue;
-    const problem = freeTextProblem(field, body[field], { required: false, max: TEXT_MAX });
+  // 6. Optional Special Requirement: exact text, never altered; whitespace-only counts as not entered
+  let specialRequirement = '';
+  if (!missing(body.specialRequirement)) {
+    const problem = freeTextProblem('specialRequirement', body.specialRequirement, { required: false, max: TEXT_MAX });
     if (problem) return { error: problem };
-    texts[field] = body[field].trim() === '' ? '' : body[field];
+    specialRequirement = body.specialRequirement.trim() === '' ? '' : body.specialRequirement;
   }
 
   // 8. Patient Contact: an international number ("+<country code>..."), the same rule and the same stored form as Home Healthcare
@@ -326,7 +324,7 @@ function validateCorporateRequest(body, { now = new Date() } = {}) {
       companyName,
       employeeCount,
       selectedProgrammes,
-      description: composeCorporateDescription({ any: texts.anyRequirement, special: texts.specialRequirement }), // '' -> NULL in createRequest
+      description: composeCorporateDescription({ special: specialRequirement }), // '' -> NULL in createRequest
     },
   };
 }

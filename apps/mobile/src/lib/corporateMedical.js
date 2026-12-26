@@ -1,5 +1,4 @@
-import { parsePhoneNumberFromString } from 'libphonenumber-js';
-import { isValidMobileNumber, isValidName } from './validators';
+import { formatContactInternational, isValidMobileNumber, isValidName } from './validators';
 import { nameOf } from './phoneCountry';
 
 // Pure rules of the Corporate Medical Solutions request, patient side (no React, no native modules), kept apart so they can be unit-tested: what is valid, what is
@@ -149,11 +148,8 @@ export function companyProblem(value) {
 // ---- Patient Contact and Preferred Date: Home Healthcare's rules (copies; a test checks they agree with lib/homeHealthcare.js) ---------------------------------------------
 // The contact number the way the server stores it ("+91 98765 43210"): the calling code and the number as typed, with the trunk zero dropped by the country's own rules. If it
 // cannot be read (the form does not let that through) it is sent as typed and the server decides.
-export function contactNumber(callingCode, nationalNumber) {
-  const cc = String(callingCode || '').replace(/\D/g, '');
-  const digits = String(nationalNumber || '').replace(/\D/g, '');
-  const parsed = cc && digits ? parsePhoneNumberFromString(`+${cc}${digits}`) : null;
-  return parsed && parsed.isValid() ? parsed.formatInternational() : `${callingCode} ${nationalNumber}`.trim();
+export function contactNumber(callingCode, nationalNumber, countryIso) {
+  return formatContactInternational(callingCode, nationalNumber, countryIso) || `${callingCode} ${nationalNumber}`.trim();
 }
 // "YYYY-MM-DD" that is a real calendar day, as a local Date at midnight; null when it is not.
 const realDay = (value) => {
@@ -209,15 +205,14 @@ export function corporateStep1Problems(d, now = new Date()) {
     ['name', !isValidName(d.name)],
     ['gender', !GENDERS.includes(d.gender)],
     ['phone', !isValidMobileNumber(d.phone, d.cc)],
-    ['programmes', chosenProgrammes(d).length === 0],
     ['date', !isValidServiceDate(d.date, now)],
     ['address', officeAddressProblem(d.corpOfficeAddress) !== null],
   ];
 }
-// Both requirements are optional: only the characters and the length can be wrong.
+// Step 2: Programmes (mandatory single-select) and Special Requirement (optional).
 export function corporateStep2Problems(d) {
   return [
-    ['any', requirementProblem(d.corpAny) !== null],
+    ['programmes', chosenProgrammes(d).length === 0],
     ['special', requirementProblem(d.corpSpecial) !== null],
   ];
 }
@@ -241,7 +236,6 @@ export function buildCorporatePayload(draft, now = new Date()) {
     utcOffsetMinutes: 0 - now.getTimezoneOffset(),
     officeAddress: text(d.corpOfficeAddress),
     programmes: chosenProgrammes(d),
-    ...(text(d.corpAny).trim() !== '' ? { anyRequirement: d.corpAny } : {}),
     ...(text(d.corpSpecial).trim() !== '' ? { specialRequirement: d.corpSpecial } : {}),
   };
 }

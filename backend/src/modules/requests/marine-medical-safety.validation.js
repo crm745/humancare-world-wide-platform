@@ -178,8 +178,7 @@ function parseMarineDescription(text) {
 // merely looks like the header does not make a request structured without the scope, and a scope alone does not either.
 const isNewMarineFormat = (request) => !!request
   && request.serviceKey === MARINE_SERVICE_KEY
-  && typeof request.transferScope === 'string'
-  && Object.hasOwn(SCOPES, request.transferScope)
+  && (request.transferScope == null || (typeof request.transferScope === 'string' && Object.hasOwn(SCOPES, request.transferScope)))
   && parseMarineDescription(request.description).ok;
 
 // ---- structured detection of a request BODY ---------------------------------------------------------------------------------------------------------------
@@ -239,10 +238,13 @@ function validateMarineRequest(body, { now = new Date(), cities = {} } = {}) {
   if (body.serviceKey !== MARINE_SERVICE_KEY) return { error: 'serviceKey must be "marine" for Marine Medical Safety requests' };
   if (body.serviceType !== MARINE_SERVICE_TYPE) return { error: `serviceType must be "${MARINE_SERVICE_TYPE}" for Marine Medical Safety requests` };
 
-  if (typeof body.serviceScope !== 'string' || !Object.hasOwn(SCOPES, body.serviceScope)) {
-    return { error: `serviceScope (${SERVICE_SCOPE_LABEL}) must be one of: ${Object.keys(SCOPES).join(', ')}` };
+  let scope = null;
+  if (!missing(body.serviceScope) && body.serviceScope !== '') {
+    if (typeof body.serviceScope !== 'string' || !Object.hasOwn(SCOPES, body.serviceScope)) {
+      return { error: `serviceScope (${SERVICE_SCOPE_LABEL}) must be one of: ${Object.keys(SCOPES).join(', ')}` };
+    }
+    scope = body.serviceScope;
   }
-  const scope = body.serviceScope;
 
   // Patient
   if (typeof body.patientName !== 'string') return { error: 'patientName is required' };

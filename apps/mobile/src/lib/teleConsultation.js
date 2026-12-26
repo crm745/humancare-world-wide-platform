@@ -1,5 +1,4 @@
-import { parsePhoneNumberFromString } from 'libphonenumber-js';
-import { isValidMobileNumber, isValidName } from './validators';
+import { formatContactInternational, isValidMobileNumber, isValidName } from './validators';
 
 // Pure rules of the Teleconsultation request (no React, no native modules), kept apart so they can be unit-tested: which options exist, what is
 // valid, the date the visit can be asked for, what is sent, and how an older request is told from a new one.
@@ -79,21 +78,20 @@ export function teleStep1Problems(d) {
 }
 
 export function teleStep2Problems(d, now = new Date()) {
+  const hasDate = String((d && d.date) || '').trim() !== '';
   return [
     ['issue', codePointLength(d.desc) > TEXT_MAX],
     ['allergies', codePointLength(d.allergies) > TEXT_MAX],
-    ['visitDate', isHouseCall(d) && !isValidVisitDate(d.date, now)],
+    ['medications', codePointLength(d.medications) > TEXT_MAX],
+    ['visitDate', isHouseCall(d) ? !isValidVisitDate(d.date, now) : (hasDate && !isValidVisitDate(d.date, now))],
   ];
 }
 
 // ---- what is sent ----------------------------------------------------------------------------------------------------------------------------
 // The contact number the way the server stores it ("+91 98765 43210"): the calling code and the number as typed, with the trunk zero dropped by
 // the country's own rules. If it cannot be read (the form does not let that through) it is sent as typed and the server decides.
-export function contactNumber(callingCode, nationalNumber) {
-  const cc = String(callingCode || '').replace(/\D/g, '');
-  const digits = String(nationalNumber || '').replace(/\D/g, '');
-  const parsed = cc && digits ? parsePhoneNumberFromString(`+${cc}${digits}`) : null;
-  return parsed && parsed.isValid() ? parsed.formatInternational() : `${callingCode} ${nationalNumber}`.trim();
+export function contactNumber(callingCode, nationalNumber, countryIso) {
+  return formatContactInternational(callingCode, nationalNumber, countryIso) || `${callingCode} ${nationalNumber}`.trim();
 }
 
 const hasText = (value) => String(value == null ? '' : value).trim() !== '';
@@ -115,12 +113,13 @@ export function buildTelePayload(draft, now = new Date()) {
     country: d.country,
     patientContact: contactNumber(d.cc, d.phone),
     currentAddress: d.address,
-    preferredDate: isHouseCall(d) ? d.date : null,
+    preferredDate: isHouseCall(d) ? d.date : (String(d.date || '').trim() || null),
     // The device's UTC offset (minutes EAST of UTC; JavaScript reports it the other way round), read from the same moment as the date picker's "today".
     // The server works out the patient's own today from it, so "tomorrow or later" means the same day on the phone and on the server.
     utcOffsetMinutes: 0 - now.getTimezoneOffset(),
     ...(hasText(d.desc) ? { presentMedicalIssue: d.desc } : {}),
     ...(hasText(d.allergies) ? { allergyDetails: d.allergies } : {}),
+    ...(hasText(d.medications) ? { ongoingMedication: d.medications } : {}),
   };
 }
 

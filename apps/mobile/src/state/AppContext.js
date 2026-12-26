@@ -56,6 +56,9 @@ export const INITIAL_DRAFT = {
   phone: '',
   care: [], // the chosen care-level keys: one or more for Private Charter ('care_na' only on its own), at most one for the other transport services (see needsCareLevel)
   airlineMode: '', // 'stretcher' | 'wheelchair'; only asked for Commercial Airlines
+  pickupLocation: '', // Ground Ambulance only: 'At Home' | 'At Hospital' | ''
+  organType: '', // Private Charter Organ Transfer only: selected organ/tissue or 'Other'
+  organOther: '', // Private Charter Organ Transfer only: custom name when organType === 'Other'
   // Mortal Remains only (see isMortal); `name`/`age`/`gender` are then the deceased's.
   mortalTransfer: '', // (older builds' single choice; no longer asked: see transferScope / transportMode)
   transferScope: '', // Mortal Remains only: 'domestic' | 'international' (never preselected)
@@ -63,6 +66,7 @@ export const INITIAL_DRAFT = {
   // Home Healthcare only (see lib/homeHealthcare.js). Every care selection is optional; the Medical History is `desc`, the Service Date is `date`,
   // the flow rate is `oxygenLpm` and the reports are `files`.
   homeAddress: '', // the Complete Home Address, exactly as typed
+  homeCity: '', // 'Mumbai' | 'Hyderabad' | 'Delhi' | ''
   homeCaretakers: [], // 'nurse' | 'caretaker', any of them
   homeCareHours: '', // '12_hours' | '24_hours' | 'one_time' | ''
   homeCareLevel: '', // 'bedridden' | 'moving' | ''
@@ -98,13 +102,13 @@ export const INITIAL_DRAFT = {
   corpCompany: '', // Company Name
   corpEmployees: '', // No. of Employees, digits only as typed
   corpProgrammes: [], // the programme keys chosen (any of the seven; at least one is needed)
-  corpAny: '', // Any Requirement (optional), as typed
   corpSpecial: '', // Special Requirement (optional), as typed
   corpOfficeAddress: '', // Office Address (the company's complete office address), multiline, as typed; at most 2,000 characters
   corpOfficeCountry: '', // Office Country: the country's name, for display (the COMPANY OFFICE's country, never the patient's)
   corpOfficeCountryIso: '', // its ISO code, which is what is sent. Independent of the phone's country code (cc / phoneCountry)
   address: '', // Teleconsultation only: the Current Address, multiline, as typed
-  allergies: '', // Teleconsultation only: Any Allergic Issue? (the Present Medical Issue is `desc`, the House Call's Preferred Visit Date is `date`)
+  allergies: '', // Teleconsultation only: Any Allergic Issue? (the Present Medical Issue is `desc`, the Preferred Time of Service is `date`)
+  medications: '', // Teleconsultation only: Any Medication Ongoing?
   oxygenLpm: '', // Commercial Air only: the oxygen flow rate (LPM), typed text; asked while equipOxygen is on (see lib/requestForm.js)
   urgency: '', // 'critical_6h' | 'urgent_24h' | 'planned'
   // Private Charter only (revised form): replace care level, mobility, on-board equipment and urgency for that service.

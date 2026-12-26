@@ -89,6 +89,7 @@ async function adminCaseView(caseRecord) {
         serviceKey: request.serviceKey,
         requestId: caseRecord.serviceRequest.id,
         travelType: request.travelType ?? null,
+        originCityName: request.originCityName ?? null,
         careLevel: request.careLevel ?? null,
         equipOxygen: request.equipOxygen ?? null,
         equipOxygenLpm: request.equipOxygenLpm ?? null,

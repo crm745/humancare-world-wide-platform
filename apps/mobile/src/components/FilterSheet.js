@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { useApp } from '../state/AppContext';
 import { DEFAULT_FILTERS } from '../lib/filters';
-import { Button, ChipGroup, Field, Text } from './ui';
+import { Button, ChipGroup, Text } from './ui';
+import { DateField } from './BrandDatePicker';
 import { Sheet } from './widgets';
 
 const DATE_OPTIONS = ['all', 'today', 'week', 'month', 'year', 'custom'];
@@ -36,8 +37,22 @@ function FilterForm({ services, value, onApply, onClose }) {
       />
       {f.date === 'custom' && (
         <View className="mb-5 flex-row gap-2.5">
-          <Field className="flex-1" label={t('lbl_from')} placeholder="YYYY-MM-DD" value={f.from} onChangeText={(from) => set({ from })} />
-          <Field className="flex-1" label={t('lbl_to')} placeholder="YYYY-MM-DD" value={f.to} onChangeText={(to) => set({ to })} />
+          <DateField
+            className="flex-1"
+            label={t('lbl_from')}
+            required={false}
+            maxDate={f.to || undefined}
+            value={f.from}
+            onChange={(from) => set({ from })}
+          />
+          <DateField
+            className="flex-1"
+            label={t('lbl_to')}
+            required={false}
+            minDate={f.from || undefined}
+            value={f.to}
+            onChange={(to) => set({ to })}
+          />
         </View>
       )}
       <GroupLabel>{t('filter_sort_label')}</GroupLabel>

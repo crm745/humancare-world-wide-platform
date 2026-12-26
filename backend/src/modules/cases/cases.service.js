@@ -8,6 +8,7 @@ const { leadInputFromCase } = require('../bitrix/bitrix-lead');
 const { isBitrixSyncEnabled, isGroundDealKey } = require('../bitrix/bitrix-config');
 const { hasConfirmedPayment } = require('../payments/payment-settlement');
 const { requireCaseNumbering, caseReference } = require('../../common/safety/case-reference');
+const { normalizeMobile } = require('../../common/utils/phone');
 
 const VALID_CASE_STATUSES = ['submitted', 'scheduled', 'in_progress', 'completed', 'cancelled'];
 const CASE_INCLUDE = {
@@ -70,6 +71,18 @@ async function createCaseByCorporate(corporateId, data) {
     notes,
   } = data;
 
+  let normalizedContact = null;
+  if (patientContact !== undefined && patientContact !== null && String(patientContact).trim() !== '') {
+    const raw = String(patientContact).trim();
+    const parsed = raw.startsWith('+') ? normalizeMobile(raw) : null;
+    if (!parsed) {
+      const err = new Error('patientContact must be a valid phone number with its country code');
+      err.statusCode = 400;
+      throw err;
+    }
+    normalizedContact = parsed.e164;
+  }
+
   const numbering = requireCaseNumbering(process.env); // refuses before anything is written
 
   const created = await prisma.case.create({
@@ -79,7 +92,7 @@ async function createCaseByCorporate(corporateId, data) {
       patientName,
       patientAge: patientAge ? Number(patientAge) : null,
       patientGender: patientGender || null,
-      patientContact: patientContact || null,
+      patientContact: normalizedContact,
       serviceType,
       origin,
       destination,

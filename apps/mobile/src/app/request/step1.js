@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
-import DateTimePicker from '@react-native-community/datetimepicker';
-import { Calendar, ChevronDown } from 'lucide-react-native';
+import { ChevronDown, MapPin } from 'lucide-react-native';
+import { DateField } from '../../components/BrandDatePicker';
+import { formatLocalDate, todayLocal } from '../../lib/brandDatePicker';
 import { genderLabels } from '../../lib/genderLabels';
 import { useApp } from '../../state/AppContext';
 import {
@@ -14,14 +15,17 @@ import { apiGet } from '../../lib/api';
 import { resolveCharterCities } from '../../lib/citySearch';
 import { useNetwork } from '../../state/NetworkContext';
 import { locationProblems } from '../../lib/locationRules';
-import { pickRequestCountry, pickRequestPhoneCountry } from '../../lib/requestForm';
+import { GROUND_PICKUP_LOCATIONS, isGroundService, pickRequestCountry, pickRequestPhoneCountry } from '../../lib/requestForm';
 import { isValidAge, isValidDateString, isValidMobileNumber, isValidName } from '../../lib/validators';
-import { isPrivateCharter, isPrivateCharterAge, firstAnchorOnStep, toCityChoice, toManualCity, travelTypePatch, TRAVEL_TYPES } from '../../lib/privateCharter';
+import {
+  ORGAN_OTHER, ORGAN_OTHER_MAX, ORGAN_TYPES, TRAVEL_TYPES, clearErrorsForPatch, firstAnchorOnStep, isOrganTransfer, isPrivateCharter, isPrivateCharterAge, organTypePatch, toCityChoice, toManualCity, travelTypePatch,
+} from '../../lib/privateCharter';
 import { CountryPicker } from '../../components/NationalityPhone';
+import { MultilineInput } from '../../components/request/MultilineInput';
 import CityField from '../../components/request/CityField';
 import { Anchor, RequestFrame } from '../../components/request/RequestFrame';
 import { Field, FieldLabel, Input, Text } from '../../components/ui';
-import { Select, Sheet } from '../../components/widgets';
+import { Select } from '../../components/widgets';
 import { TeleStep1 } from '../../components/request/TeleStep1';
 import { isTeleService } from '../../lib/teleConsultation';
 import { MortalStep1 } from '../../components/request/MortalStep1';
@@ -41,111 +45,11 @@ const RELATION_LABELS = (t) => Object.fromEntries(DECEASED_RELATIONS.map((r) => 
 const TRANSFER_LABELS = (t) => Object.fromEntries(MORTAL_TRANSFERS.map((m) => [m, t(`rd_transfer_${m}`)]));
 
 
-function dateStringToObj(value) {
-  if (value && isValidDateString(value)) {
-    const [y, m, d] = value.split('-').map(Number);
-    return new Date(y, m - 1, d);
-  }
-  return new Date();
-}
-function dateObjToString(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-// A transfer can't be scheduled for a date that's already passed; a date of death
-// (`past` fields) can't be in the future.
-const TODAY = new Date();
-TODAY.setHours(0, 0, 0, 0);
-const isNotFuture = (value) => isValidDateString(value) && value <= dateObjToString(new Date());
-
-// Replaces free-typed "YYYY-MM-DD" (easy to fumble mid-emergency — "20/11/2026"
-// trips the validator) with a native calendar. Android shows its own picker dialog
-// on demand; iOS has no built-in dialog chrome for the spinner, so that one is
-// wrapped in the existing Sheet component with a Done button.
-// @react-native-community/datetimepicker is native-only (no web implementation at
-// all), so on web its spinner silently renders nothing — just an empty sheet. The
-// browser already has a perfectly good native date input, so we use that there
-// instead of pulling in a whole separate calendar-widget dependency just for web.
-function WebDateField({ label, required, value, onChange, error, past }) {
-  return (
-    <View>
-      <FieldLabel required={required}>{label}</FieldLabel>
-      {/* eslint-disable-next-line react/no-unknown-property -- plain DOM <input>, web-only branch */}
-      <input
-        type="date"
-        required={required}
-        value={value || ''}
-        min={past ? undefined : dateObjToString(TODAY)}
-        max={past ? dateObjToString(TODAY) : undefined}
-        onChange={(e) => onChange(e.target.value)}
-        style={{
-          width: '100%',
-          boxSizing: 'border-box',
-          borderRadius: 10,
-          border: '1.5px solid #E1E7F0',
-          background: '#F7F9FC',
-          padding: '12px',
-          fontSize: 15,
-          color: value ? '#17233D' : '#97A4B8',
-          fontFamily: 'inherit',
-        }}
-      />
-      {error ? <Text className="mt-1 text-[12px] text-danger">{error}</Text> : null}
-    </View>
-  );
-}
-
-function DateField({ label, required, value, onChange, error, past }) {
-  const { t } = useApp();
-  const [open, setOpen] = useState(false);
-  const limits = past ? { maximumDate: TODAY } : { minimumDate: TODAY };
-
-  if (Platform.OS === 'web') {
-    return <WebDateField label={label} required={required} value={value} onChange={onChange} error={error} past={past} />;
-  }
-
-  const handleAndroidChange = (event, selected) => {
-    setOpen(false);
-    if (event.type === 'dismissed' || !selected) return;
-    onChange(dateObjToString(selected));
-  };
-
-  return (
-    <View>
-      <FieldLabel required={required}>{label}</FieldLabel>
-      <Pressable
-        onPress={() => setOpen(true)}
-        className="flex-row items-center justify-between gap-1 rounded-[10px] border-[1.5px] border-field bg-input px-3 py-3"
-      >
-        <Text className={`text-[15px] ${value ? 'text-ink' : 'text-faint'}`}>{value || t('ph_select_date')}</Text>
-        <Calendar size={16} color="#97A4B8" />
-      </Pressable>
-      {error ? <Text className="mt-1 text-[12px] text-danger">{error}</Text> : null}
-
-      {Platform.OS === 'android' && open && (
-        <DateTimePicker value={dateStringToObj(value)} mode="date" {...limits} onChange={handleAndroidChange} />
-      )}
-
-      {Platform.OS !== 'android' && (
-        <Sheet visible={open} onClose={() => setOpen(false)} title={label}>
-          <DateTimePicker
-            value={dateStringToObj(value)}
-            mode="date"
-            display="spinner"
-            {...limits}
-            onChange={(_event, selected) => selected && onChange(dateObjToString(selected))}
-          />
-          <Pressable onPress={() => setOpen(false)} className="mt-4 items-center rounded-xl bg-primary py-3.5">
-            <Text className="font-inter-bold text-[15px] text-white">Done</Text>
-          </Pressable>
-        </Sheet>
-      )}
-    </View>
-  );
-}
+const isNotFuture = (value) => {
+  if (!isValidDateString(value)) return false;
+  const t = todayLocal();
+  return value <= formatLocalDate(t.year, t.month, t.day);
+};
 
 function SectionHeading({ children, first }) {
   return <Text className={`font-inter-black text-[17px] text-navy ${first ? '' : 'mt-3'}`}>{children}</Text>;
@@ -160,6 +64,7 @@ function GenericStep1() {
   // Private Charter: the cities are picked from the server's verified list, and the API's own
   // limits apply. Every other service keeps the free-text places.
   const charter = isPrivateCharter(draft.service);
+  const ground = isGroundService(draft.service);
   const serverError = (field) => (serverErrors ? serverErrors[field] : undefined);
   // Flips true the first time Continue is tapped while something required is still blank;
   // before that, an untouched required field shows no error (nobody wants red borders on a
@@ -168,13 +73,18 @@ function GenericStep1() {
   const [picking, setPicking] = useState(null); // 'country' | 'phone' | null
   const { isOffline } = useNetwork(); // Continue works offline (this step only collects information); only the verified-city check needs the server
 
-  // What is wrong, in page order. The first one is where the page scrolls to.
+  const organTransfer = isOrganTransfer(draft);
   const problemsFor = (d) => [
     ['name', !isValidName(d.name)],
     ['age', draft.age.trim() === '' || !isValidAge(draft.age) || (charter && !isPrivateCharterAge(draft.age)) || !draft.gender],
     ...(charter ? [['travelType', !draft.travelType]] : []),
+    ...(charter && d.travelType === 'organ_transfer' ? [
+      ['organType', !ORGAN_TYPES.includes(d.organType)],
+      ['organOther', d.organType === ORGAN_OTHER && !String(d.organOther || '').trim()],
+    ] : []),
     ...(mortal ? [['relation', !draft.relation], ['deathPlace', !draft.deathPlace.trim()], ['deathDate', !isNotFuture(draft.deathDate)]] : []),
     ['country', !draft.country || (charter && !draft.countryIso)],
+    ...(isGroundService(d.service) ? [['pickupLocation', !GROUND_PICKUP_LOCATIONS.includes(d.pickupLocation)]] : []),
     ['location', locationProblems(d, charter, { offline: isOffline }).location !== null],
     ['dest', locationProblems(d, charter, { offline: isOffline }).dest !== null],
     ['phone', !isValidMobileNumber(draft.phone, draft.cc)],
@@ -241,6 +151,29 @@ function GenericStep1() {
           {attempted && !draft.travelType ? <Text className="mt-1 text-[12px] text-danger">{t('req_required')}</Text> : serverError('travelType') ? <Text className="mt-1 text-[12px] text-danger">{serverError('travelType')}</Text> : null}
         </Anchor>
       )}
+      {charter && organTransfer && (
+        <Anchor id="organType">
+          <FieldLabel required>Type of Organ</FieldLabel>
+          <Select
+            value={draft.organType} options={ORGAN_TYPES}
+            onChange={(organType) => updateDraft(organTypePatch(organType))}
+            title="Type of Organ" placeholder="Select organ or tissue" keepSize
+          />
+          {attempted && !ORGAN_TYPES.includes(draft.organType)
+            ? <Text className="mt-1 text-[12px] text-danger">{t('req_required')}</Text>
+            : serverError('organType') ? <Text className="mt-1 text-[12px] text-danger">{serverError('organType')}</Text> : null}
+        </Anchor>
+      )}
+      {charter && organTransfer && draft.organType === ORGAN_OTHER && (
+        <Anchor id="organOther">
+          <Field
+            required label="Specify Organ / Tissue" placeholder="Enter organ or tissue name."
+            maxLength={ORGAN_OTHER_MAX} value={draft.organOther}
+            onChangeText={(organOther) => updateDraft({ organOther })}
+            error={attempted && !String(draft.organOther || '').trim() ? t('req_required') : serverError('organOther')}
+          />
+        </Anchor>
+      )}
       {mortal && (
         <>
           <Anchor id="relation">
@@ -256,7 +189,7 @@ function GenericStep1() {
           </Anchor>
           <Anchor id="deathDate">
             <DateField
-              required past label={t('field_date_of_death')} value={draft.deathDate} onChange={(deathDate) => updateDraft({ deathDate })}
+              required maxDate={todayLocal()} label={t('field_date_of_death')} value={draft.deathDate} onChange={(deathDate) => updateDraft({ deathDate })}
               error={(attempted || draft.deathDate) && !isNotFuture(draft.deathDate) ? t('err_valid_date') : undefined}
             />
           </Anchor>
@@ -274,27 +207,90 @@ function GenericStep1() {
         </Pressable>
         {attempted && !draft.country ? <Text className="mt-1 text-[12px] text-danger">{t('req_required')}</Text> : serverError('country') ? <Text className="mt-1 text-[12px] text-danger">{serverError('country')}</Text> : null}
       </Anchor>
+      {ground && (
+        <Anchor id="pickupLocation">
+          <FieldLabel required>Patient's Pickup Location</FieldLabel>
+          <Select
+            value={draft.pickupLocation}
+            options={GROUND_PICKUP_LOCATIONS}
+            onChange={(pickupLocation) => updateDraft({ pickupLocation })}
+            title="Patient's Pickup Location"
+            placeholder="Select pickup location"
+          />
+          {attempted && !GROUND_PICKUP_LOCATIONS.includes(draft.pickupLocation)
+            ? <Text className="mt-1 text-[12px] text-danger">{t('req_required')}</Text>
+            : serverError('pickupLocation') ? <Text className="mt-1 text-[12px] text-danger">{serverError('pickupLocation')}</Text> : null}
+        </Anchor>
+      )}
       <Anchor id="location">
-        <CityField
-          required label={t(charter ? 'field_origin_city' : 'field_location')} testID="origin-city" structured={charter} t={t}
-          onManual={(text) => updateDraft({ originCity: toManualCity(text, draft.countryIso), location: toManualCity(text, draft.countryIso).label })}
-          value={draft.location} city={draft.originCity}
-          countryIso={draft.countryIso} countryName={draft.country} restrictToCountry
-          // typing again makes it a typed place (manual) until a suggestion is tapped; a tapped suggestion keeps its verified city (and country)
-          onChangeText={(location) => updateDraft({ location, originCity: null })}
-          onSelect={(city) => updateDraft({ originCity: city, location: city.label })}
-          error={locationError(locProblems.location, 'origin')}
-        />
+        {charter ? (
+          <CityField
+            required label={t('field_origin_city')} testID="origin-city" structured t={t}
+            onManual={(text) => updateDraft({ originCity: toManualCity(text, draft.countryIso), location: toManualCity(text, draft.countryIso).label })}
+            value={draft.location} city={draft.originCity}
+            countryIso={draft.countryIso} countryName={draft.country} restrictToCountry
+            // typing again makes it a typed place (manual) until a suggestion is tapped; a tapped suggestion keeps its verified city (and country)
+            onChangeText={(location) => updateDraft({ location, originCity: null })}
+            onSelect={(city) => updateDraft({ originCity: city, location: city.label })}
+            error={locationError(locProblems.location, 'origin')}
+          />
+        ) : (
+          <View>
+            <FieldLabel required>{t('field_location')}</FieldLabel>
+            <View className="min-h-[96px] flex-row gap-2.5 rounded-[10px] border-[1.5px] border-field bg-input p-3">
+              <View className="pt-0.5"><MapPin size={18} color="#97A4B8" strokeWidth={2} /></View>
+              <MultilineInput
+                testID="current-address-input"
+                multiline
+                textAlignVertical="top"
+                maxLength={191}
+                value={draft.location}
+                onChangeText={(location) => updateDraft({ location, originCity: null })}
+                accessibilityLabel={t('field_location')}
+                placeholder={t('ph_current_address')}
+                placeholderTextColor="#97A4B8"
+                className="min-h-[72px] flex-1 p-0 font-inter text-[15px] leading-[21px] text-ink"
+              />
+            </View>
+            {locationError(locProblems.location, 'origin') ? (
+              <Text className="mt-1 text-[12px] text-danger">{locationError(locProblems.location, 'origin')}</Text>
+            ) : null}
+          </View>
+        )}
       </Anchor>
       <Anchor id="dest">
-        <CityField
-          required label={t(charter ? 'field_destination_city' : 'field_destination')} testID="destination-city" structured={charter} t={t}
-          onManual={(text) => updateDraft({ destCity: toManualCity(text, null), dest: toManualCity(text, null).label })}
-          value={draft.dest} city={draft.destCity}
-          onChangeText={(dest) => updateDraft({ dest, destCity: null })}
-          onSelect={(city) => updateDraft({ destCity: city, dest: city.label })}
-          error={locationError(locProblems.dest, 'destination')}
-        />
+        {ground ? (
+          <View>
+            <FieldLabel required>{t('field_destination_address')}</FieldLabel>
+            <View className="min-h-[96px] flex-row gap-2.5 rounded-[10px] border-[1.5px] border-field bg-input p-3">
+              <View className="pt-0.5"><MapPin size={18} color="#97A4B8" strokeWidth={2} /></View>
+              <MultilineInput
+                testID="destination-address-input"
+                multiline
+                textAlignVertical="top"
+                maxLength={191}
+                value={draft.dest}
+                onChangeText={(dest) => updateDraft({ dest, destCity: null })}
+                accessibilityLabel={t('field_destination_address')}
+                placeholder={t('ph_destination_address')}
+                placeholderTextColor="#97A4B8"
+                className="min-h-[72px] flex-1 p-0 font-inter text-[15px] leading-[21px] text-ink"
+              />
+            </View>
+            {locationError(locProblems.dest, 'destination') ? (
+              <Text className="mt-1 text-[12px] text-danger">{locationError(locProblems.dest, 'destination')}</Text>
+            ) : null}
+          </View>
+        ) : (
+          <CityField
+            required label={t(charter ? 'field_destination_city' : 'field_destination')} testID="destination-city" structured={charter} t={t}
+            onManual={(text) => updateDraft({ destCity: toManualCity(text, null), dest: toManualCity(text, null).label })}
+            value={draft.dest} city={draft.destCity}
+            onChangeText={(dest) => updateDraft({ dest, destCity: null })}
+            onSelect={(city) => updateDraft({ destCity: city, dest: city.label })}
+            error={locationError(locProblems.dest, 'destination')}
+          />
+        )}
       </Anchor>
       <Anchor id="phone">
         <FieldLabel required>{t('field_contact_number')}</FieldLabel>
@@ -313,7 +309,7 @@ function GenericStep1() {
       </Anchor>
       <Anchor id="date">
         <DateField
-          required label={t(mortal ? 'field_transfer_date' : 'field_preferred_date')} value={draft.date} onChange={(date) => updateDraft({ date })}
+          required minDate={todayLocal()} label={t(mortal ? 'field_transfer_date' : 'field_preferred_date')} value={draft.date} onChange={(date) => updateDraft({ date })}
           error={(attempted || draft.date) && !isValidDateString(draft.date) ? t('err_valid_date') : serverError('preferredDate')}
         />
       </Anchor>

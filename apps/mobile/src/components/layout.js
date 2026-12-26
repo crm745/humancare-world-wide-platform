@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Pressable, View } from 'react-native';
+import { AccessibilityInfo, Animated, Platform, Pressable, View } from 'react-native';
 import { useNavigation, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, FileText, House, MapPin, User } from 'lucide-react-native';
@@ -134,7 +134,7 @@ function Tab({ on, label, Icon, reduceMotion, onPress }) {
   const [fade] = useState(() => new Animated.Value(on ? 1 : 0));
   useEffect(() => {
     if (reduceMotion) fade.setValue(on ? 1 : 0);
-    else Animated.timing(fade, { toValue: on ? 1 : 0, duration: 150, useNativeDriver: true }).start();
+    else Animated.timing(fade, { toValue: on ? 1 : 0, duration: 150, useNativeDriver: Platform.OS !== 'web' }).start();
   }, [on, reduceMotion, fade]);
   return (
     <Pressable

@@ -29,8 +29,8 @@ const ISO_COUNTRY_CODES = new Set(COUNTRIES.map((country) => country.code));
 // SPECIFIC_FIELD_MESSAGES) instead of being stored twice.
 const ALLOWED_FIELDS = new Set([
   'serviceKey', 'serviceType', 'patientName', 'patientAge', 'patientGender', 'patientContact',
-  'country', 'origin', 'destination', 'preferredDate', 'travelType', 'description', 'criticalLevel',
-  'oxygenRequired', 'oxygenFlowLpm',
+  'country', 'origin', 'destination', 'preferredDate', 'travelType', 'organType', 'organOther',
+  'description', 'criticalLevel', 'oxygenRequired', 'oxygenFlowLpm',
 ]);
 const DECEASED_FIELDS = new Set(['deceasedRelation', 'placeOfDeath', 'dateOfDeath']);
 const SPECIFIC_FIELD_MESSAGES = {
@@ -45,6 +45,13 @@ const SPECIFIC_FIELD_MESSAGES = {
 
 const NAME_MIN = 2;
 const NAME_MAX = 100;
+const ORGAN_TYPES = [
+  'Heart', 'Lungs', 'Liver', 'Kidney', 'Pancreas', 'Small Intestine',
+  'Cornea', 'Skin', 'Bone', 'Heart Valves', 'Blood Vessels', 'Tendons', 'Ligaments',
+  'Other',
+];
+const ORGAN_OTHER = 'Other';
+const ORGAN_OTHER_MAX = 100;
 const DESCRIPTION_MAX = 2000;
 const PHONE_INPUT_MAX = 32;
 
@@ -215,21 +222,55 @@ function validatePrivateCharterRequest(body, { now = Date.now(), cities = {} } =
   else if (typeof body.travelType === 'string' && TRAVEL_TYPES.includes(body.travelType)) data.travelType = body.travelType;
   else fail('travelType', `Travel type must be one of: ${TRAVEL_TYPES.join(', ')}.`);
 
+  const organTransfer = body.travelType === 'organ_transfer';
+  let resolvedOrgan = null;
+  if (organTransfer) {
+    if (missing(body.organType) || body.organType === '') {
+      fail('organType', 'Type of Organ is required.');
+    } else if (typeof body.organType !== 'string' || !ORGAN_TYPES.includes(body.organType)) {
+      fail('organType', `Type of Organ must be one of: ${ORGAN_TYPES.join(', ')}.`);
+    } else if (body.organType === ORGAN_OTHER) {
+      if (missing(body.organOther) || typeof body.organOther !== 'string' || body.organOther.trim() === '') {
+        fail('organOther', 'Specify Organ / Tissue is required.');
+      } else if (body.organOther.includes('\u0000') || /[\r\n]/.test(body.organOther)) {
+        fail('organOther', 'Specify Organ / Tissue must be a single line.');
+      } else {
+        const cleanOther = body.organOther.trim();
+        if (length(cleanOther) > ORGAN_OTHER_MAX) fail('organOther', `Specify Organ / Tissue must be at most ${ORGAN_OTHER_MAX} characters.`);
+        else resolvedOrgan = cleanOther;
+      }
+    } else {
+      if (!missing(body.organOther) && body.organOther !== '') {
+        fail('organOther', 'Specify Organ / Tissue is only accepted when Type of Organ is Other.');
+      }
+      resolvedOrgan = body.organType;
+    }
+  } else {
+    if (!missing(body.organType) && body.organType !== '') fail('organType', 'Type of Organ is only accepted for Organ Transfer.');
+    if (!missing(body.organOther) && body.organOther !== '') fail('organOther', 'Specify Organ / Tissue is only accepted for Organ Transfer.');
+  }
+
   // --- Medical history (stored in `description`): optional; only the ends are trimmed -----
+  let medicalHistoryText = '';
   if (!missing(body.description)) {
     if (typeof body.description !== 'string') fail('description', 'Medical history must be text.');
     else if (body.description.includes('\u0000')) fail('description', 'Medical history contains an invalid character.');
     else {
       const text = body.description.trim();
       if (length(text) > DESCRIPTION_MAX) fail('description', `Medical history must be at most ${DESCRIPTION_MAX} characters.`);
-      else if (text) data.description = text;
+      else if (text) medicalHistoryText = text;
     }
+  }
+  if (organTransfer && resolvedOrgan) {
+    const organLine = `Type of Organ: ${resolvedOrgan}`;
+    data.description = medicalHistoryText ? `${organLine}\n\n${medicalHistoryText}` : organLine;
+  } else if (medicalHistoryText) {
+    data.description = medicalHistoryText;
   }
 
   // --- Critical level: a list of one or more choices, no repeats ---------------------------
   // Always an array (a bare string is refused). Returned in the order of the form, whatever the order sent.
   // Organ Transfer does not ask Critical Level or Oxygen: for it they may be absent (never defaulted: nothing is stored). Anything else, including no travel type, keeps the rules below.
-  const organTransfer = body.travelType === 'organ_transfer';
   const levels = body.criticalLevel;
   const levelsEmpty = missing(levels) || levels === '' || (Array.isArray(levels) && levels.length === 0);
   if (organTransfer && levelsEmpty) {

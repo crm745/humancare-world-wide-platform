@@ -47,7 +47,7 @@ const BUTTON = {
 // `dimmed` only looks inactive (the press still runs, so it can explain what's missing);
 // `disabled` also blocks the press.
 export function Button({ title, onPress, variant = 'primary', dimmed, disabled, loading, large, icon, className = '', textClassName = '', needsNetwork }) {
-  const v = BUTTON[variant];
+  const v = BUTTON[variant] || BUTTON.primary;
   // `needsNetwork`: the button sends something to the server. While the device is known to be offline it is disabled (the form stays editable) and says why to a screen reader.
   const { isOffline } = useNetwork();
   const app = useApp();

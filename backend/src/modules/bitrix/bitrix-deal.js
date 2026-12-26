@@ -45,7 +45,7 @@ const MOBILITY_OPTION = { bedridden: 6012, wheelchair: 6014, walking: 6016 };
 // The request's three equipment flags, in the order they are sent. A flag that is true selects its option; false or missing selects nothing.
 const EQUIPMENT_OPTION = { equipOxygen: 6006, equipCardiacMonitor: 6008, equipVentilator: 6010 };
 // Critical and Urgent have separate options.
-const URGENCY_OPTION = { critical_6h: 6018, urgent_24h: 6020, planned: 6022 };
+const URGENCY_OPTION = { within_24h: 6020, within_48h: 6020, planned: 6022, critical_6h: 6018, urgent_24h: 6020 };
 
 // Patient Gender: the Deal's own list (UF_CRM_1775813710026). HumanCare stores 'male' | 'female' | 'other'.
 const GENDER_OPTION = { male: 1290, female: 1292, other: 1294 }; // Male | Female | Others

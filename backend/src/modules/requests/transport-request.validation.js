@@ -14,7 +14,7 @@
 //   preferredDate     required, "YYYY-MM-DD" (what the date picker sends; a time is not accepted), a real day, and not in the past. The app does not tell the server the patient's time
 //                     zone for these services, so "past" is judged with a one-day allowance: a day earlier than yesterday (UTC) is past for everyone on Earth, yesterday is allowed because for
 //                     a patient in the far west it can still be today. (The date picker's own minimum, the patient's today, is stricter on the phone.)
-const { parsePhoneNumberFromString } = require('libphonenumber-js');
+const { normalizeMobile } = require('../../common/utils/phone');
 const { hasDisallowedControl, hasUnpairedSurrogate } = require('./home-healthcare.validation');
 
 const TRANSPORT_KEYS = new Set(['ground', 'commercialair_stretcher', 'commercialair_wheelchair']);
@@ -52,8 +52,10 @@ function validateTransportRequest(body, { now = new Date() } = {}) {
   if (!/\p{L}/u.test(body.patientName)) return { error: 'patientName must include a letter' };
 
   const contact = body.patientContact;
-  const phone = typeof contact === 'string' && contact.trim().startsWith('+') ? parsePhoneNumberFromString(contact.trim()) : null;
-  if (!phone || !phone.isValid()) return { error: 'patientContact must be a valid phone number with its country code' };
+  const rawContact = typeof contact === 'string' ? contact.trim() : '';
+  const phone = rawContact.startsWith('+') ? normalizeMobile(rawContact) : null;
+  if (!phone) return { error: 'patientContact must be a valid phone number with its country code' };
+  body.patientContact = phone.e164;
 
   const originProblem = requiredText(body, 'origin');
   if (originProblem) return { error: originProblem };

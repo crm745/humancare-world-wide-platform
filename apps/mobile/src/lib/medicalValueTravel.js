@@ -1,5 +1,4 @@
-import { parsePhoneNumberFromString } from 'libphonenumber-js';
-import { isValidMobileNumber } from './validators';
+import { formatContactE164, isValidMobileNumber } from './validators';
 import { nameOf } from './phoneCountry';
 
 // Pure rules of the Medical Value Travel request (no React, no native modules), kept apart so they can be unit-tested: what is valid, what is sent, how the
@@ -243,11 +242,8 @@ export function mvtStep2Problems(d, now = new Date()) {
 // ---- what is sent -------------------------------------------------------------------------------------------------------------------------------------------
 // The contact number in E.164 ("+919876543210"): the calling code and the number as typed, with the trunk zero dropped by the country's own rules. If it
 // cannot be read (the form does not let that through) it is sent as typed and the server decides.
-export function contactE164(callingCode, nationalNumber) {
-  const cc = String(callingCode || '').replace(/\D/g, '');
-  const digits = String(nationalNumber || '').replace(/\D/g, '');
-  const parsed = cc && digits ? parsePhoneNumberFromString(`+${cc}${digits}`) : null;
-  return parsed && parsed.isValid() ? parsed.number : `${callingCode} ${nationalNumber}`.trim();
+export function contactE164(callingCode, nationalNumber, countryIso) {
+  return formatContactE164(callingCode, nationalNumber, countryIso) || `${callingCode} ${nationalNumber}`.trim();
 }
 
 // A city as the server takes it: { geonameId } when it was picked from the suggestions, { text } (exactly as typed) when it was typed.

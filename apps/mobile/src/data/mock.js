@@ -91,7 +91,7 @@ export const REGIONAL_NUMBERS = [
   { label: 'country_india', display: '+91 9699999065', tel: '+919699999065' },
   { label: 'country_uae_global', display: '+971 585787878', tel: '+971585787878' },
   { label: 'country_oman', display: '+968 98882797', tel: '+96898882797' },
-  { label: 'country_bangladesh', display: '+880 1314968067', tel: '+8801314968067' },
+  { label: 'country_saudi_arabia', display: '+966 55 027 8787', tel: '+966550278787' },
   { label: 'country_uk', display: '+44 7557070702', tel: '+447557070702' },
 ];
 
@@ -193,7 +193,18 @@ export const OPS_EMAIL = 'ops@humancareworldwide.com';
 // New Request form, medical page. Same values the backend accepts (backend
 // src/common/constants/request.constants.js); the labels come from i18n (`mobility_*`, `urgency_*`).
 export const MOBILITY_OPTIONS = ['bedridden', 'wheelchair', 'walking'];
-export const URGENCY_OPTIONS = ['critical_6h', 'urgent_24h', 'planned'];
+export const URGENCY_OPTIONS = ['within_24h', 'within_48h', 'planned'];
+export const URGENCY_FALLBACK_LABELS = {
+  within_24h: 'Within 24 hours',
+  within_48h: 'Within 48 hours',
+  planned: 'Planned',
+  critical_6h: 'Critical · within 6h',
+  urgent_24h: 'Urgent · 24h',
+};
+export function urgencyOptionLabel(t, key) {
+  const translated = typeof t === 'function' ? t(`urgency_${key}`) : '';
+  return translated && translated !== `urgency_${key}` ? translated : (URGENCY_FALLBACK_LABELS[key] || key);
+}
 // [draft field, API field, i18n label key]
 export const EQUIPMENT_OPTIONS = [
   ['equipOxygen', 'equipOxygen', 'equip_oxygen'],

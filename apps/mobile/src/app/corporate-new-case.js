@@ -1,14 +1,18 @@
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { ChevronDown } from 'lucide-react-native';
 import { useApp } from '../state/AppContext';
 import { errorText } from '../lib/errorText';
 import { navReplace } from '../lib/nav';
 import { apiPost } from '../lib/api';
-import { isValidName, isValidPhone } from '../lib/validators';
+import { dialOf } from '../lib/phoneCountry';
+import { displayNameOf } from '../lib/countryNames';
+import { formatContactE164, isValidMobileNumber, isValidName } from '../lib/validators';
 import { Body, Screen, TopBar } from '../components/layout';
+import { CountryPicker } from '../components/NationalityPhone';
 import { COUNTRY_NAMES } from '../data/mock';
 import { countryLabelsByEnglishName } from '../lib/countryNames';
-import { Button, CareLevelGrid, Field, FieldLabel, Spacer, Text } from '../components/ui';
+import { Button, CareLevelGrid, Field, FieldLabel, Input, Spacer, Text } from '../components/ui';
 import { Select } from '../components/widgets';
 
 const SERVICE_TYPES = ['Air Ambulance', 'Ground Ambulance', 'Hospitalization', 'Medical Escort', 'Mortal Remains', 'Home Healthcare', 'Teleconsultation', 'Corporate Medical'];
@@ -19,10 +23,12 @@ const CARE_LEVEL_TYPES = ['Air Ambulance', 'Ground Ambulance'];
 
 export default function CorporateNewCase() {
   const { t, toast, profile } = useApp();
-  const [form, setForm] = useState({ name: '', phone: '', service: SERVICE_TYPES[0], origin: '', dest: '', country: '', policy: '', care: 'care_stable', notes: '' });
+  const [form, setForm] = useState({ name: '', phone: '', cc: '+91', phoneCountry: 'IN', service: SERVICE_TYPES[0], origin: '', dest: '', country: '', policy: '', care: 'care_stable', notes: '' });
+  const [pickingPhoneCountry, setPickingPhoneCountry] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
-  const ready = isValidName(form.name) && isValidPhone(form.phone);
+  const phoneValid = isValidMobileNumber(form.phone, form.cc, form.phoneCountry);
+  const ready = isValidName(form.name) && phoneValid;
 
   const submit = async () => {
     if (!ready) { toast(t('corp_err_case_fields')); return; }
@@ -32,7 +38,7 @@ export default function CorporateNewCase() {
       const notes = [careNote, form.notes].filter(Boolean).join('\n');
       await apiPost('/corporate/cases', {
         patientName: form.name,
-        patientContact: form.phone,
+        patientContact: formatContactE164(form.cc, form.phone, form.phoneCountry) || form.phone.trim(),
         serviceType: form.service,
         origin: form.origin,
         destination: form.dest,
@@ -61,10 +67,28 @@ export default function CorporateNewCase() {
             required label={t('field_patient_name')} placeholder={t('ph_full_legal_name')} value={form.name} onChangeText={(name) => set({ name })}
             error={form.name && !isValidName(form.name) ? t('pd_err_full') : undefined}
           />
-          <Field
-            required label={t('field_patient_contact_number')} placeholder="98765 43210" keyboardType="phone-pad" value={form.phone} onChangeText={(phone) => set({ phone })}
-            error={form.phone && !isValidPhone(form.phone) ? t('err_contact_10') : undefined}
-          />
+          <View>
+            <FieldLabel required>{t('field_patient_contact_number')}</FieldLabel>
+            <View className="flex-row gap-2">
+              <Pressable
+                onPress={() => setPickingPhoneCountry(true)}
+                accessibilityRole="button"
+                accessibilityLabel={`${t('phone_country_code_label')}, ${displayNameOf(form.phoneCountry)} ${form.cc}`}
+                className="min-h-[46px] flex-row items-center gap-1.5 rounded-[10px] border-[1.5px] border-field bg-input px-3 active:opacity-80"
+              >
+                <Text className="text-[13px]">{form.phoneCountry} {form.cc}</Text>
+                <ChevronDown size={14} color="#97A4B8" />
+              </Pressable>
+              <Input
+                className="flex-1"
+                placeholder={t('ph_enter_number')}
+                keyboardType="phone-pad"
+                value={form.phone}
+                onChangeText={(phone) => set({ phone })}
+              />
+            </View>
+            {form.phone && !phoneValid ? <Text className="mt-1 text-[12px] text-danger">{t('err_number_for_country')}</Text> : null}
+          </View>
           <View>
             <FieldLabel>{t('field_service_type')}</FieldLabel>
             <Select value={form.service} options={SERVICE_TYPES} labels={Object.fromEntries(SERVICE_TYPES.map((s) => [s, t(SERVICE_LABEL_KEYS[s])]))} keepSize onChange={(service) => set({ service })} title={t('field_service_type')} />
@@ -90,6 +114,16 @@ export default function CorporateNewCase() {
         <Spacer />
         <Button title={t('btn_create_case')} dimmed={!ready || busy} needsNetwork onPress={submit} className="mt-6" />
       </Body>
+      <CountryPicker
+        visible={pickingPhoneCountry}
+        title={t('phone_country_code_label')}
+        selected={form.phoneCountry}
+        onPick={(code) => {
+          setPickingPhoneCountry(false);
+          set({ phoneCountry: code, cc: dialOf(code) });
+        }}
+        onClose={() => setPickingPhoneCountry(false)}
+      />
     </Screen>
   );
 }

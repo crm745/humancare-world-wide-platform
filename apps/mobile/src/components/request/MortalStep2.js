@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { router } from 'expo-router';
 import { Activity } from 'lucide-react-native';
 import { useApp } from '../../state/AppContext';
-import { URGENCY_OPTIONS } from '../../data/mock';
+import { URGENCY_OPTIONS, urgencyOptionLabel } from '../../data/mock';
 import { codePointLength } from '../../lib/teleConsultation';
 import { DETAILS_MAX, mortalStep2Problems } from '../../lib/mortalRemains';
 import { Anchor, RequestFrame } from './RequestFrame';
@@ -46,7 +46,7 @@ export function MortalStep2() {
         <FieldHeader title={t('req_urgency')} required />
         <ChoiceChips
           columns={3} label={t('req_urgency')} value={draft.urgency} onChange={(urgency) => updateDraft({ urgency })}
-          options={URGENCY_OPTIONS.map((key) => ({ value: key, label: t(`urgency_${key}`), danger: key === 'critical_6h' }))}
+          options={URGENCY_OPTIONS.map((key) => ({ value: key, label: urgencyOptionLabel(t, key), danger: key === 'within_24h' }))}
         />
         <FieldError>{attempted && !draft.urgency ? t('req_required') : null}</FieldError>
       </Anchor>

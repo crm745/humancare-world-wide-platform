@@ -14,9 +14,11 @@ export const REVIEW_STATUS_LABEL = {
 };
 
 export const URGENCY_LABEL = {
+  within_24h: 'Within 24 hours',
+  within_48h: 'Within 48 hours',
+  planned: 'Planned',
   critical_6h: 'Critical (6h)',
   urgent_24h: 'Urgent (24h)',
-  planned: 'Planned',
 };
 
 // The two statuses that mean "submitted, not yet approved". Sent as one comma-separated

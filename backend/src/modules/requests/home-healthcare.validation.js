@@ -37,6 +37,7 @@ const CARETAKERS = { nurse: 'Nurse', caretaker: 'Caretaker' }; // the only optio
 const HOURS = { '12_hours': '12 Hours', '24_hours': '24 Hours', one_time: 'One Time' };
 const LEVELS = { bedridden: 'Bedridden', moving: 'Moving' };
 const GENDERS = { male: 'Male', female: 'Female', other: 'Other' };
+const CITIES = Object.freeze({ Mumbai: 'Mumbai', Hyderabad: 'Hyderabad', Delhi: 'Delhi' });
 
 const TEXT_MAX = 2000; // Unicode code points, for the address and for Medical History (the patient-facing limit)
 const FRAME_MAX = 4000; // 2,000 code points are at most 4,000 UTF-16 code units: the largest framing length the parser accepts
@@ -51,7 +52,7 @@ const OFFSET_MIN = -720;
 const OFFSET_MAX = 840;
 
 const ALLOWED_FIELDS = new Set([
-  'serviceType', 'serviceKey', 'patientName', 'patientAge', 'patientGender', 'country', 'patientContact', 'homeAddress', 'preferredDate', 'utcOffsetMinutes',
+  'serviceType', 'serviceKey', 'patientName', 'patientAge', 'patientGender', 'city', 'country', 'patientContact', 'homeAddress', 'preferredDate', 'utcOffsetMinutes',
   'caretakerTypes', 'careRequirement', 'careLevel', 'durationDays', 'equipOxygen', 'equipOxygenLpm', 'medicalHistory', 'expectedMedicalReportCount',
 ]);
 
@@ -262,10 +263,24 @@ function validateHomeRequest(body, { now = new Date() } = {}) {
   const gender = typeof body.patientGender === 'string' ? GENDERS[body.patientGender.trim().toLowerCase()] : undefined;
   if (!gender) return { error: 'patientGender must be Male, Female or Other' };
 
-  if (typeof body.country !== 'string') return { error: 'country is required' };
-  const country = body.country.trim();
-  if (!country || codePoints(country) > COUNTRY_MAX || hasDisallowedControl(country) || hasUnpairedSurrogate(country) || /[\t]/.test(country) || hasLineBreak(country)) {
-    return { error: 'country is required' };
+  let city = null;
+  if (!missing(body.city)) {
+    if (typeof body.city !== 'string' || !Object.hasOwn(CITIES, body.city.trim())) {
+      return { error: `city must be one of: ${Object.keys(CITIES).join(', ')}` };
+    }
+    city = CITIES[body.city.trim()];
+  }
+
+  let country = null;
+  if (!missing(body.country) && body.country !== '') {
+    if (typeof body.country !== 'string') return { error: 'country is required' };
+    const trimmed = body.country.trim();
+    if (!trimmed || codePoints(trimmed) > COUNTRY_MAX || hasDisallowedControl(trimmed) || hasUnpairedSurrogate(trimmed) || /[\t]/.test(trimmed) || hasLineBreak(trimmed)) {
+      return { error: 'country is required' };
+    }
+    country = trimmed;
+  } else if (!city) {
+    return { error: 'city is required' };
   }
 
   const phone = typeof body.patientContact === 'string' && body.patientContact.trim().startsWith('+') ? parsePhoneNumberFromString(body.patientContact.trim()) : null;
@@ -344,6 +359,7 @@ function validateHomeRequest(body, { now = new Date() } = {}) {
       patientGender: gender,
       patientContact: phone.formatInternational(),
       country,
+      ...(city ? { originCityName: city } : {}),
       origin: line,
       patientLocation: line,
       destination: '',
@@ -360,7 +376,7 @@ function validateHomeRequest(body, { now = new Date() } = {}) {
 }
 
 module.exports = {
-  HOME_SERVICE_KEY, HOME_SERVICE_TYPE, CARETAKERS, HOURS, LEVELS, GENDERS, TEXT_MAX, FRAME_MAX, ONE_LINE_MAX,
+  HOME_SERVICE_KEY, HOME_SERVICE_TYPE, CARETAKERS, HOURS, LEVELS, GENDERS, CITIES, TEXT_MAX, FRAME_MAX, ONE_LINE_MAX,
   isHomeKey: (serviceKey) => serviceKey === HOME_SERVICE_KEY,
   validateHomeRequest, composeHomeDescription, parseHomeDescription, isNewHomeFormat,
   hasDisallowedControl, hasUnpairedSurrogate, freeTextProblem, oneLineAddress, shortenLine, calendarDate, patientToday,

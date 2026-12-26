@@ -4,7 +4,7 @@ import { useFormInput } from '../../components/keyboard';
 import { router } from 'expo-router';
 import { Accessibility, Activity, BedDouble, PersonStanding } from 'lucide-react-native';
 import { needsCareLevel, useApp } from '../../state/AppContext';
-import { AIRLINE_MODES, EQUIPMENT_OPTIONS, MOBILITY_OPTIONS, URGENCY_OPTIONS, isMortal } from '../../data/mock';
+import { AIRLINE_MODES, EQUIPMENT_OPTIONS, MOBILITY_OPTIONS, URGENCY_OPTIONS, isMortal, urgencyOptionLabel } from '../../data/mock';
 import { CRITICAL_LEVELS, orderedCriticalLevels, firstAnchorOnStep, isOrganTransfer, isOxygenFlow, isPrivateCharter, mobilityList, needsDocument, singleChoice } from '../../lib/privateCharter';
 import { GROUND_TRAVEL_TYPES, OXYGEN_LPM_MAX, asksPatientMobility, careLevelOptionsFor, equipmentOptionsFor, groundTravelTypePatch, isGroundService, needsGroundTravelType, needsOxygenRate, needsTravelType, oxygenLpmProblem, presentIssueMissing } from '../../lib/requestForm';
 import { Anchor, RequestFrame } from '../../components/request/RequestFrame';
@@ -59,7 +59,7 @@ function GenericStep2() {
   const [attempted, setAttempted] = useState(false);
   // Ground Ambulance: the description is its mandatory "Present medical issue" (every other service keeps "Condition & diagnosis", optional).
   const ground = isGroundService(draft.service);
-  const conditionTitle = t(mortal ? 'req_details' : charter ? 'req_medical_history' : ground ? 'field_present_issue' : 'req_condition');
+  const conditionTitle = askTravel ? 'Medical Condition' : t(mortal ? 'req_details' : charter ? 'req_medical_history' : ground ? 'field_present_issue' : 'req_condition');
 
   // Private Charter (revised form): Medical History, Critical Level, Oxygen Required (+ flow rate with Yes) and the report.
   // The other services keep their own questions (Travel type for Commercial Air, care level, mobility, on-board equipment, urgency).
@@ -209,7 +209,7 @@ function GenericStep2() {
         <FieldHeader title={t('req_urgency')} required />
         <ChoiceChips
           columns={3} label={t('req_urgency')} value={draft.urgency} onChange={(urgency) => updateDraft({ urgency })}
-          options={URGENCY_OPTIONS.map((key) => ({ value: key, label: t(`urgency_${key}`), danger: key === 'critical_6h' }))}
+          options={URGENCY_OPTIONS.map((key) => ({ value: key, label: urgencyOptionLabel(t, key), danger: key === 'within_24h' }))}
         />
         <FieldError>{attempted && !draft.urgency ? t('req_required') : serverError('urgency')}</FieldError>
       </Anchor>

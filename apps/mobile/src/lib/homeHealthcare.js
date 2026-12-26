@@ -1,5 +1,4 @@
-import { parsePhoneNumberFromString } from 'libphonenumber-js';
-import { isValidMobileNumber, isValidName } from './validators';
+import { formatContactInternational, isValidMobileNumber, isValidName } from './validators';
 import { OXYGEN_LPM_MAX } from './requestForm';
 
 // Pure rules of the Home Healthcare Services request (no React, no native modules), kept apart so they can be unit-tested: what is valid, what is sent,
@@ -30,8 +29,11 @@ export const LEVEL_FROM_STORED = {
   'Semi ICU': 'home_level_semi_icu',
 };
 export const GENDERS = ['Male', 'Female', 'Other'];
+export const HOME_CITIES = ['Mumbai', 'Hyderabad', 'Delhi'];
 
 export const HOME_TEXT = Object.freeze({
+  home_city: 'City',
+  home_city_placeholder: 'Select city',
   home_caretaker_placeholder: 'Select service',
   care_hours_one_time: 'One Time',
   home_level_bedridden: 'Bedridden',
@@ -139,7 +141,7 @@ export function homeStep1Problems(d, now = new Date()) {
   return [
     ['name', !isValidName(d.name)],
     ['age', !isValidHomeAge(d.age) || !GENDERS.includes(d.gender)],
-    ['country', !d.country],
+    ['city', !HOME_CITIES.includes(d.homeCity)],
     ['phone', !isValidMobileNumber(d.phone, d.cc)],
     ['address', freeTextProblem(d.homeAddress, { required: true }) !== null],
     ['date', !isValidServiceDate(d.date, now)],
@@ -171,11 +173,8 @@ export function homeStep2Problems(d) {
 // ---- what is sent -------------------------------------------------------------------------------------------------------------------------------------------
 // The contact number the way the server stores it ("+91 98765 43210"): the calling code and the number as typed, with the trunk zero dropped by the
 // country's own rules. If it cannot be read (the form does not let that through) it is sent as typed and the server decides.
-export function contactNumber(callingCode, nationalNumber) {
-  const cc = String(callingCode || '').replace(/\D/g, '');
-  const digits = String(nationalNumber || '').replace(/\D/g, '');
-  const parsed = cc && digits ? parsePhoneNumberFromString(`+${cc}${digits}`) : null;
-  return parsed && parsed.isValid() ? parsed.formatInternational() : `${callingCode} ${nationalNumber}`.trim();
+export function contactNumber(callingCode, nationalNumber, countryIso) {
+  return formatContactInternational(callingCode, nationalNumber, countryIso) || `${callingCode} ${nationalNumber}`.trim();
 }
 
 // The body of POST /requests for a Home Healthcare request. The address and Medical History are sent exactly as typed (never trimmed). Unanswered care
@@ -191,7 +190,7 @@ export function buildHomePayload(draft, now = new Date()) {
     patientName: d.name,
     patientAge: Number(String(d.age).trim()),
     patientGender: d.gender,
-    country: d.country,
+    city: d.homeCity,
     patientContact: contactNumber(d.cc, d.phone),
     homeAddress: d.homeAddress,
     preferredDate: d.date,

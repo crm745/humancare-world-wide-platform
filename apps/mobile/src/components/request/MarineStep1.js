@@ -9,7 +9,7 @@ import { nameOf } from '../../lib/phoneCountry';
 import { pickRequestCountry, pickRequestPhoneCountry } from '../../lib/requestForm';
 import { isValidMobileNumber } from '../../lib/validators';
 import {
-  AGE_MAX, CITY_MAX, GENDERS, MARINE_SCOPES, cityErrorMessage, cityProblems, destCountryErrorMessage, destCountryProblem,
+  AGE_MAX, CITY_MAX, GENDERS, cityErrorMessage, cityProblems, destCountryErrorMessage, destCountryProblem,
   freeTextProblem, isValidMarineAge, isValidMarineName, marineDestCountryPatch, marineOriginCountryPatch, marineStep1Problems, marineText,
   textErrorMessage,
 } from '../../lib/marineMedicalSafety';
@@ -31,10 +31,9 @@ export function MarineStep1() {
   const problems = marineStep1Problems(draft);
   const firstError = () => problems.find(([, bad]) => bad)?.[0] || null;
   const required = t('req_required');
-  const places = cityProblems({ scope: draft.serviceScope, countryIso: draft.countryIso, destCountryIso: draft.marineDestCountryIso, location: draft.location, originCity: draft.originCity, dest: draft.dest, destCity: draft.destCity });
-  const destCountryIssue = destCountryProblem({ scope: draft.serviceScope, countryIso: draft.countryIso, destCountryIso: draft.marineDestCountryIso });
+  const places = cityProblems({ countryIso: draft.countryIso, destCountryIso: draft.marineDestCountryIso, location: draft.location, originCity: draft.originCity, dest: draft.dest, destCity: draft.destCity });
+  const destCountryIssue = destCountryProblem({ countryIso: draft.countryIso, destCountryIso: draft.marineDestCountryIso });
   const destCountryError = destCountryErrorMessage(destCountryIssue, t, { attempted, countryName: draft.country || t('field_country') });
-  const scopeLabels = Object.fromEntries(MARINE_SCOPES.map((scope) => [scope, marineText(t, `marine_scope_${scope}`)]));
   const cityTextError = (text) => textErrorMessage(freeTextProblem(text, { max: CITY_MAX, oneLine: true }), t, { max: CITY_MAX, attempted: false });
 
   return (
@@ -43,15 +42,6 @@ export function MarineStep1() {
       nextKey="req_next_medical"
     >
       <Text className="font-inter-black text-[17px] text-navy">{t('step1_heading')}</Text>
-
-      <Anchor id="scope">
-        <FieldLabel required>{marineText(t, 'marine_scope')}</FieldLabel>
-        <Select
-          value={draft.serviceScope} options={MARINE_SCOPES} labels={scopeLabels} onChange={(serviceScope) => updateDraft({ serviceScope })}
-          title={marineText(t, 'marine_scope')} placeholder={marineText(t, 'marine_scope_placeholder')}
-        />
-        {attempted && !draft.serviceScope ? <Text className="mt-1 text-[12px] text-danger">{required}</Text> : null}
-      </Anchor>
 
       <Anchor id="name">
         <Field

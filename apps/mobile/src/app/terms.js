@@ -1,4 +1,4 @@
-import { LegalScreen } from '../components/LegalScreen';
+import { LegalDocument } from '../components/LegalDocument';
 
 // Each section is [heading key, body key]: the text is in the dictionary (data/i18n.json), in every language. The legal wording in a language other than English is a translation that
 // a legal reviewer must approve before release (the English text is the approved original).
@@ -14,5 +14,5 @@ const SECTIONS = [
 ];
 
 export default function Terms() {
-  return <LegalScreen titleKey="terms_title" sections={SECTIONS} showUpdated={false} />;
+  return <LegalDocument titleKey="terms_title" sections={SECTIONS} email="support@humancareworldwide.com" />;
 }

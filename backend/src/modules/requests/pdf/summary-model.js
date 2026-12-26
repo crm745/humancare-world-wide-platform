@@ -98,7 +98,7 @@ function homeLayout(request) {
   const caretakers = String(request.caretakerTypes || '').split(',').map((key) => CARETAKERS[key]).filter(Boolean).join(', ');
   const durationDays = parsed.care && parsed.care.durationDays;
   return {
-    patient: rows(['Patient Name:', request.patientName], ['Age / Gender:', ageGender(request)], ['Contact Number:', request.patientContact], ['Country:', countryText(request.country)]),
+    patient: rows(['Patient Name:', request.patientName], ['Age / Gender:', ageGender(request)], ['Contact Number:', request.patientContact], ['City:', request.originCityName], ['Country:', countryText(request.country)]),
     service: rows(['Service:', baseServiceName(request)], ['Service Date:', day(request.preferredDate)]),
     details: rows(['Home address:', parsed.address], ['Nurse / Caretaker:', caretakers], ['Care Requirement:', HOURS[request.careRequirement]], ['Care Level:', request.careLevel],
       ['Duration of Service Requirement (in days):', durationDays ? `${durationDays} ${durationDays === 1 ? 'day' : 'days'}` : null],
@@ -110,7 +110,7 @@ function mvtLayout(request) {
   const parsed = mvtFieldsOf(request); // the columns, or the v1 description of a request made before them
   const specialty = parsed.specialty === OTHER_SPECIALTY ? `Other (${parsed.other})` : parsed.specialty;
   return {
-    patient: rows(['Patient Name:', request.patientName], ['Age / Gender:', ageGender(request)], ['Contact Number:', request.patientContact], ['Country:', countryText(request.country)]),
+    patient: rows(['Patient Name:', request.patientName], ['Age / Gender:', ageGender(request)], ['Contact Number:', request.patientContact], ['City:', request.originCityName], ['Country:', countryText(request.country)]),
     service: rows(['Service:', baseServiceName(request)], ['Treatment scope:', MVT_SCOPES[request.transferScope]], ['Preferred treatment date:', day(request.preferredDate)]),
     details: rows(['Specialty:', specialty], ['Current city:', request.origin], ['Destination city:', request.destination], ['Medical History:', parsed.history]),
   };
@@ -131,8 +131,8 @@ function corporateLayout(request) {
 
 function teleLayout(request) {
   return {
-    patient: rows(['Patient Name:', request.patientName], ['Age / Gender:', ageGender(request)], ['Contact Number:', request.patientContact], ['Country:', countryText(request.country)]),
-    service: rows(['Service:', baseServiceName(request)], ['Consultation type:', TELE_TYPES[request.consultationType]], ['Scope:', TELE_SCOPES[request.transferScope]], ['Visit date:', day(request.preferredDate)]),
+    patient: rows(['Patient Name:', request.patientName], ['Age / Gender:', ageGender(request)], ['Contact Number:', request.patientContact], ['City:', request.originCityName], ['Country:', countryText(request.country)]),
+    service: rows(['Service:', baseServiceName(request)], ['Consultation type:', TELE_TYPES[request.consultationType]], ['Scope:', TELE_SCOPES[request.transferScope]], ['Preferred Time of Service:', day(request.preferredDate)]),
     details: rows(['Current address:', request.origin], ['Medical details:', request.description]),
   };
 }
@@ -147,24 +147,38 @@ function marineLayout(request) {
   return {
     patient: rows(['Patient Name:', request.patientName], ['Age / Gender:', ageGender(request)], ['Contact Number:', request.patientContact], ['Current Country:', countryText(request.country)], ['Destination Country:', countryText(request.destinationCountryCode)]),
     service: rows(['Service:', baseServiceName(request)], ['Service scope:', MARINE_SCOPES[request.transferScope]], ['Date of service:', day(request.preferredDate)]),
-    details: rows(['Origin:', request.origin], ['Destination:', request.destination], ['Critical level:', marineCriticalText(request.careLevel)], ['Oxygen:', oxygenText(request)], ['Medical History:', parsed.history]),
+    details: rows(['Origin:', request.origin], ['Destination:', request.destination], ['Critical level:', marineCriticalText(request.careLevel)], ['Oxygen Requirement:', oxygenText(request)], ['Medical History:', parsed.history]),
   };
+}
+
+function parseOrganDescription(description, travelType) {
+  if (travelType !== 'organ_transfer' || typeof description !== 'string' || !description.startsWith('Type of Organ: ')) {
+    return { organ: null, history: description };
+  }
+  const nl = description.indexOf('\n');
+  const organ = (nl < 0 ? description.slice('Type of Organ: '.length) : description.slice('Type of Organ: '.length, nl)).trim() || null;
+  const rest = nl < 0 ? '' : description.slice(nl).replace(/^\n+/, '');
+  return { organ, history: rest || null };
 }
 
 // Private Charter, Commercial Air, Ground Ambulance, Hospitalization, the older Air key and Mortal Remains (the name on a Mortal Remains request is the deceased's).
 function transportLayout(request) {
   const mortal = /^mortal(_|$)/.test(request.serviceKey || '');
   const travel = /^commercialair_(stretcher|wheelchair)$/.exec(request.serviceKey || '');
-  const details = mortal ? userDetailsOf(request.description) : request.description;
+  const organParsed = parseOrganDescription(request.description, request.travelType);
+  const details = mortal ? userDetailsOf(request.description) : organParsed.history;
   const onBoard = EQUIPMENT.filter(([field]) => request[field] === true)
     .map(([field, label]) => (field === 'equipOxygen' && present(request.equipOxygenLpm) ? `${label} (${request.equipOxygenLpm} LPM)` : label)).join(', ');
   return {
-    patient: rows([mortal ? "Deceased Person's Name:" : 'Patient Name:', request.patientName], ['Age / Gender:', ageGender(request)], ['Contact Number:', request.patientContact],
-      ['Country:', countryText(request.country)], ['Relation to the deceased:', request.deceasedRelation], ['Place of death:', request.placeOfDeath], ['Date of death:', day(request.dateOfDeath)]),
+    patient: rows([mortal ? 'Deceased Name:' : 'Patient Name:', request.patientName], ['Age / Gender:', ageGender(request)], ['Contact Number:', request.patientContact],
+      ['Country:', countryText(request.country)], ["Patient's Pickup Location:", request.serviceKey === 'ground' ? request.originCityName : null],
+      ['Your Relation with the Deceased:', request.deceasedRelation], ['Place of death:', request.placeOfDeath], ['Date of death:', day(request.dateOfDeath)]),
     service: rows(['Service:', baseServiceName(request)], ['Transfer scope:', SCOPES[request.transferScope]], ['Transport mode:', MODES[request.transportMode]],
-      ['Travel type:', travel ? travel[1].charAt(0).toUpperCase() + travel[1].slice(1) : (TRAVEL_TYPE_LABEL[request.travelType] || GROUND_TRAVEL_TYPE_LABEL[request.travelType])], [mortal ? 'Preferred transfer date:' : 'Date Of Service:', day(request.preferredDate)],
+      ['Travel type:', travel ? travel[1].charAt(0).toUpperCase() + travel[1].slice(1) : (TRAVEL_TYPE_LABEL[request.travelType] || GROUND_TRAVEL_TYPE_LABEL[request.travelType])],
+      ['Type of organ:', organParsed.organ],
+      [mortal ? 'Preferred transfer date:' : 'Date Of Service:', day(request.preferredDate)],
       ['Urgency:', URGENCY_LABEL[request.urgency]]),
-    details: rows(['From:', request.origin], ['To:', request.destination], [mortal ? 'Details:' : 'Condition & diagnosis:', details],
+    details: rows([mortal ? 'Exact Location of the Deceased:' : 'From:', request.origin], ['To:', request.destination], [mortal ? 'Details:' : /^commercialair(_|$)/.test(request.serviceKey || '') ? 'Medical Condition:' : 'Condition & diagnosis:', details],
       ['Critical level:', criticalLevelText(request.criticalLevel)], // Private Charter's revised form: a list of keys (empty for every other service)
       ['Oxygen required:', request.oxygenRequired == null ? null : request.oxygenRequired ? (present(request.oxygenFlowLpm) ? `Yes, ${request.oxygenFlowLpm} LPM` : 'Yes') : 'No'],
       ['Care level:', careLevelText(request.careLevel, { translateLegacy: true })], ['Patient mobility:', mobilityText(request.mobility)], ['Required on board:', onBoard]),
@@ -206,12 +220,12 @@ function timelineOf(request) {
 }
 
 // The first row of every document is the person's name: when the request has none, the row says so instead of leaving the section out.
-const NAME_LABELS = ['Patient Name:', "Deceased Person's Name:", 'Name of Employee:'];
+const NAME_LABELS = ['Patient Name:', 'Deceased Name:', "Deceased Person's Name:", 'Name of Employee:'];
 function withName(layout, request) {
   if (layout.patient.some((r) => NAME_LABELS.includes(r.label))) return layout;
   const mortal = /^mortal(_|$)/.test(request.serviceKey || '');
   const corporate = layout.service.some((r) => r.label === 'Company Name:');
-  const label = mortal ? "Deceased Person's Name:" : corporate ? 'Name of Employee:' : 'Patient Name:';
+  const label = mortal ? 'Deceased Name:' : corporate ? 'Name of Employee:' : 'Patient Name:';
   return { ...layout, patient: [{ label, value: 'Not provided' }, ...layout.patient] };
 }
 

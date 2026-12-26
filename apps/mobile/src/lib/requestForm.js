@@ -16,6 +16,7 @@ export const needsCareLevel = (serviceKey) => CARE_LEVEL_SERVICES.includes(servi
 // refuses anything else for these two, so swapping the service into or out of them starts the care level again (see draftForService).
 export const COMMERCIAL_AIR_CARE_LEVELS = ['crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo'];
 export const GROUND_TRAVEL_TYPES = ['acls', 'bsls'];
+export const GROUND_PICKUP_LOCATIONS = ['At Home', 'At Hospital'];
 export const GROUND_CARE_LEVELS = ['ga_home', 'ga_ward', 'ga_tracheostomy', 'ga_ventilator'];
 export const GROUND_BSLS_CARE_LEVELS = ['ga_home', 'ga_ward'];
 export const isGroundService = (serviceKey) => serviceKey === 'ground';
@@ -81,11 +82,11 @@ export const TRAVEL_TYPE_LABELS = { stretcher: 'Stretcher', wheelchair: 'Wheelch
 export const asksPatientMobility = (serviceKey) => needsCareLevel(serviceKey) && !isCommercialAirService(serviceKey) && !isGroundService(serviceKey);
 
 // What belonged only to the previous service when the service is swapped from inside the form.
-const SERVICE_ONLY_FIELDS = { airlineMode: '', teleScope: '', teleType: '', address: '', allergies: '', oxygenLpm: '', mortalTransfer: '', transferScope: '', transportMode: '', relation: '', deathPlace: '', deathDate: '', homeAddress: '', homeCaretakers: [], homeCareHours: '', homeCareLevel: '', homeDurationDays: '', homeOxygen: '', treatmentScope: '', specialty: '', otherSpecialty: '', serviceScope: '', marineDestCountry: '', marineDestCountryIso: '', marineCare: [], marineOxygen: '', corpCompany: '', corpEmployees: '', corpProgrammes: [], corpAny: '', corpSpecial: '', corpOfficeAddress: '', corpOfficeCountry: '', corpOfficeCountryIso: '', sentRequest: null, uploaded: [], uploadErrors: {} };
+const SERVICE_ONLY_FIELDS = { airlineMode: '', pickupLocation: '', teleScope: '', teleType: '', address: '', allergies: '', medications: '', oxygenLpm: '', mortalTransfer: '', transferScope: '', transportMode: '', relation: '', deathPlace: '', deathDate: '', homeAddress: '', homeCity: '', homeCaretakers: [], homeCareHours: '', homeCareLevel: '', homeDurationDays: '', homeOxygen: '', treatmentScope: '', specialty: '', otherSpecialty: '', serviceScope: '', marineDestCountry: '', marineDestCountryIso: '', marineCare: [], marineOxygen: '', corpCompany: '', corpEmployees: '', corpProgrammes: [], corpSpecial: '', corpOfficeAddress: '', corpOfficeCountry: '', corpOfficeCountryIso: '', sentRequest: null, uploaded: [], uploadErrors: {} };
 // Mobility is a list of chosen keys in the draft (lib/privateCharter.js mobilityList / singleChoice read it, whatever shape an older draft has): at most one for the transport services that ask it.
 const TRANSPORT_ONLY_FIELDS = { care: [], mobility: [], equipOxygen: false, equipCardiac: false, equipVentilator: false };
 // What belongs to the Private Charter form alone.
-const CHARTER_ONLY_FIELDS = { travelType: '', criticalLevel: [], oxygenRequired: null, oxygenFlowLpm: '' };
+const CHARTER_ONLY_FIELDS = { travelType: '', organType: '', organOther: '', criticalLevel: [], oxygenRequired: null, oxygenFlowLpm: '' };
 
 // The draft for a newly chosen service. Starting a request fresh gives an empty form. Swapping
 // the service from inside the form (`changingService`) keeps the patient, trip and medical

@@ -41,7 +41,7 @@ const OFFSET_MAX = 840;
 const BOUNDARY_MIN = 100;
 
 // The fields that mark a request as the structured Teleconsultation format.
-const STRUCTURED_FIELDS = ['consultationScope', 'consultationType', 'currentAddress', 'presentMedicalIssue', 'allergyDetails'];
+const STRUCTURED_FIELDS = ['consultationScope', 'consultationType', 'currentAddress', 'presentMedicalIssue', 'allergyDetails', 'ongoingMedication'];
 const ALLOWED_FIELDS = new Set([
   'serviceType', 'serviceKey', ...STRUCTURED_FIELDS,
   'patientName', 'patientAge', 'patientGender', 'country', 'patientContact', 'preferredDate', 'utcOffsetMinutes',
@@ -110,10 +110,11 @@ function deriveAddress(raw) {
 // Labelled sections, in this order, separated by a blank line. A section that was not provided is left out.
 // The description of a NEW request holds ONLY the two notes. The consultation type is in consultation_type, the House Call scope in transfer_scope and the current
 // address in origin / patient_location; none of them is repeated here. '' when neither note was given (createRequest stores NULL).
-function composeDescription({ issue, allergy }) {
+function composeDescription({ issue, allergy, medication }) {
   const parts = [];
   if (issue) parts.push(`Present medical issue:\n${issue}`);
   if (allergy) parts.push(`Allergic issue:\n${allergy}`);
+  if (medication) parts.push(`Ongoing medication:\n${medication}`);
   return parts.join('\n\n');
 }
 
@@ -211,6 +212,8 @@ function validateTeleRequest(body, { now = new Date() } = {}) {
   if (issue.error) return { error: issue.error };
   const allergy = text(body, 'allergyDetails', TEXT_MAX);
   if (allergy.error) return { error: allergy.error };
+  const medication = text(body, 'ongoingMedication', TEXT_MAX);
+  if (medication.error) return { error: medication.error };
 
   // The device's UTC offset, which is how the patient's own date is known here (see earliestVisitDay).
   let offset = null;
@@ -221,7 +224,7 @@ function validateTeleRequest(body, { now = new Date() } = {}) {
     offset = body.utcOffsetMinutes;
   }
 
-  // The visit day: a House Call needs one (tomorrow or later, by the patient's own date), an Online Consultation takes none.
+  // The preferred date: required for a House Call (tomorrow or later), optional for Online Consultation.
   let preferredDate = null;
   if (body.consultationType === 'house_call') {
     if (missing(body.preferredDate)) return { error: 'preferredDate is required for a House Call' };
@@ -229,8 +232,11 @@ function validateTeleRequest(body, { now = new Date() } = {}) {
     if (offset === null) return { error: 'utcOffsetMinutes is required for a House Call (the device\'s minutes east of UTC)' };
     if (body.preferredDate < earliestVisitDay(now, offset)) return { error: 'preferredDate must be tomorrow or later' };
     preferredDate = body.preferredDate;
-  } else if (!missing(body.preferredDate)) {
-    return { error: 'preferredDate is only accepted for a House Call' };
+  } else if (!missing(body.preferredDate) && body.preferredDate !== '') {
+    if (typeof body.preferredDate !== 'string' || !calendarDate(body.preferredDate)) return { error: 'preferredDate must be a valid date (YYYY-MM-DD)' };
+    if (offset === null) return { error: 'utcOffsetMinutes is required with preferredDate (the device\'s minutes east of UTC)' };
+    if (body.preferredDate < earliestVisitDay(now, offset)) return { error: 'preferredDate must be tomorrow or later' };
+    preferredDate = body.preferredDate;
   }
 
   const derived = deriveAddress(body.currentAddress);
@@ -249,7 +255,7 @@ function validateTeleRequest(body, { now = new Date() } = {}) {
       preferredDate,
       consultationType: body.consultationType,
       transferScope: houseCall ? body.consultationScope : null, // House Call only; an Online Consultation has no scope
-      description: composeDescription({ issue: issue.value, allergy: allergy.value }),
+      description: composeDescription({ issue: issue.value, allergy: allergy.value, medication: medication.value }),
     },
   };
 }

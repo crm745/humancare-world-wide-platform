@@ -55,7 +55,7 @@ export function Trip({ trip, t }) {
                 <View style={{ marginTop: 1, width: 14, height: 14, borderRadius: 7, borderWidth: 3, borderColor: C.blue, backgroundColor: '#FFFFFF' }} />
                 {trip.to ? <View style={{ flex: 1, paddingTop: 4, paddingBottom: 2 }}><DashedLine /></View> : null}
               </View>
-              <Field label={t(trip.charter ? 'field_origin_city' : 'lbl_from')} value={trip.from} style={{ flex: 1, paddingBottom: trip.to ? 14 : 0 }} />
+              <Field label={trip.mortal ? 'Exact Location of the Deceased' : t(trip.charter ? 'field_origin_city' : 'lbl_from')} value={trip.from} style={{ flex: 1, paddingBottom: trip.to ? 14 : 0 }} />
             </View>
           ) : null}
           {trip.to ? (

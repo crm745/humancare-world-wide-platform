@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, Text } from 'react-native';
 import { router } from 'expo-router';
 import { needsCareLevel, useApp } from '../../state/AppContext';
+import { formatContactE164 } from '../../lib/validators';
 import SERVICES from '../../data/services.json';
 import { isMortal, requestService } from '../../data/mock';
 import { errorText } from '../../lib/errorText';
@@ -133,19 +134,21 @@ export default function RequestReview() {
       // Every other service keeps the body it has always sent. Mortal Remains sends its own structured body (lib/mortalRemains.js); its files go up
       // one by one below, like the others.
       // Home Healthcare sends its own structured body too (lib/homeHealthcare.js); its reports go up one by one below, like the others.
+      const trimmedLocation = typeof d.location === 'string' ? d.location.trim() : d.location;
+      const trimmedDest = isGroundService(d.service) && typeof d.dest === 'string' ? d.dest.trim() : d.dest;
       const buildBody = () => (mortal ? buildMortalPayload(d) : isHomeService(d.service) ? buildHomePayload(d) : isMvtService(d.service) ? buildMvtPayload(d) : isMarineService(d.service) ? buildMarinePayload(d) : {
         serviceType: serviceTitle,
         serviceKey,
         patientName: d.name,
         patientAge: d.age || undefined,
         patientGender: d.gender,
-        patientLocation: d.location,
-        patientContact: d.phone ? `${d.cc} ${d.phone}` : undefined,
-        origin: d.location,
-        destination: d.dest,
+        patientLocation: trimmedLocation,
+        patientContact: d.phone ? (formatContactE164(d.cc, d.phone, d.phoneCountry) || `${d.cc} ${d.phone}`.trim()) : undefined,
+        origin: trimmedLocation,
+        destination: trimmedDest,
         country: d.country || undefined,
         preferredDate: d.date || undefined,
-        ...(isGroundService(d.service) ? { travelType: d.travelType || undefined } : {}),
+        ...(isGroundService(d.service) ? { travelType: d.travelType || undefined, pickupLocation: d.pickupLocation || undefined } : {}),
         // Commercial Air and Ground send their care levels as keys; every other service sends the labels, as always.
         careLevel: transport
           ? (isGroundService(d.service)

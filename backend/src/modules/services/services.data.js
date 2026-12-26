@@ -31,7 +31,7 @@ module.exports = [
   },
   {
     slug: 'mortal_remains',
-    name: 'Mortal Remains Transportation',
+    name: 'Mortal Remains Transfer',
     subtitle: 'Repatriation Services',
     description: 'Dignified, compliant transportation of mortal remains, domestic or international.',
     provides: ['Documentation Support', 'Embalming Coordination', 'Customs Clearance', 'Family Liaison'],

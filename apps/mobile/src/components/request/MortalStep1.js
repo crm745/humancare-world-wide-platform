@@ -143,7 +143,7 @@ export function MortalStep1() {
 
       <Anchor id="location">
         <CityField
-          required label={t('field_location')} testID="origin-city" structured={false}
+          required label="Exact Location of the Deceased" testID="origin-city" structured={false}
           value={draft.location} city={draft.originCity}
           countryIso={draft.countryIso} countryName={draft.country} restrictToCountry
           onChangeText={(location) => updateDraft({ location, originCity: null })}

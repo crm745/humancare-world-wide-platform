@@ -178,7 +178,7 @@ const HMR_OPTIONS = Object.freeze({
   TRANSPORT_MODE: Object.freeze({ private_charter: 7242, commercial_air_cargo: 7244, ground_transportation: 7246 }),
   RELATIONSHIP: Object.freeze({ father: 7248, mother: 7250, spouse: 7252, son: 7254, daughter: 7256, brother: 7258, sister: 7260, other: 7262 }),
   // The STORED urgency values (request.constants URGENCY): critical_6h | urgent_24h | planned
-  TREATMENT_URGENCY: Object.freeze({ critical_6h: 7264, urgent_24h: 7266, planned: 7268 }), // Critical within 6h | Urgent 24h | Planned
+  TREATMENT_URGENCY: Object.freeze({ within_24h: 7266, within_48h: 7266, planned: 7268, critical_6h: 7264, urgent_24h: 7266 }), // Within 24 hours | Within 48 hours | Planned (plus legacy)
 });
 // HMR's Quoted stage: the one stage in which a quotation may be published (quotations/quotation-deal-check.js). Taken from HMR_STAGES' own key, never retyped.
 const HMR_QUOTED_STAGE_ID = 'C16:UC_HE6L52';

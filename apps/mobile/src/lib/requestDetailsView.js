@@ -9,6 +9,7 @@
 //   - the step and stage name of a live case come from trackingPosition, the Tracking screen's own function.
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import SERVICES from '../data/services.json';
+import { URGENCY_FALLBACK_LABELS } from '../data/mock';
 import { getDateLocale, formatDate, formatDayMonth, formatTime } from './dateFormat';
 import { displayNameOf } from './countryNames';
 import { careLevelText, storedServiceName, toUiStatus } from './requestShape';
@@ -23,6 +24,7 @@ import { MORTAL_MODE_LABEL_KEYS, MORTAL_SCOPE_LABEL_KEYS, hasScopeAndMode, userD
 import { homeCareFromRequest, homeText, parseHomeDescription } from './homeHealthcare';
 import { isNewMvtRequest, mvtFromRequest, mvtText } from './medicalValueTravel';
 import { isNewMarineRequest, marineFromRequest, marineText } from './marineMedicalSafety';
+import { parseOrganDescription } from './privateCharter';
 
 export const STEP_COUNT = TRACKING_STEPS.length;
 
@@ -141,13 +143,18 @@ export function formatDateOnly(value, locale) {
 
 // How urgent: the chip's colours and words. null for an older request that has none.
 const URGENCY = {
+  within_24h: { bg: '#FDECEC', fg: '#C53030', alert: true },
+  within_48h: { bg: '#FDF0DA', fg: '#8F4C08', alert: false },
+  planned: { bg: '#EEF1F6', fg: '#5B6B84', alert: false },
   critical_6h: { bg: '#FDECEC', fg: '#C53030', alert: true },
   urgent_24h: { bg: '#FDF0DA', fg: '#8F4C08', alert: false },
-  planned: { bg: '#EEF1F6', fg: '#5B6B84', alert: false },
 };
 export function urgencyView(value, t) {
   const v = textOf(value);
-  return Object.prototype.hasOwnProperty.call(URGENCY, v) ? { ...URGENCY[v], label: t(`urgency_${v}`) } : null;
+  if (!Object.prototype.hasOwnProperty.call(URGENCY, v)) return null;
+  const translated = typeof t === 'function' ? t(`urgency_${v}`) : '';
+  const label = translated && translated !== `urgency_${v}` ? translated : (URGENCY_FALLBACK_LABELS[v] || v);
+  return { ...URGENCY[v], label };
 }
 
 // Private Charter allows several choices, stored (and drafted) as a list or as keys joined with commas; each known key is translated.
@@ -308,6 +315,7 @@ export function detailsView(request, t) {
   // A NEW-format Corporate Medical Solutions request: its key is corporate, its company, employee count and programmes are valid and its description is empty or parses
   // (lib/corporateMedical.js). Every earlier corporate request (free-text description, none of those columns) keeps the generic display below.
   const corporate = isNewCorporateRequest(request) ? corporateFromRequest(request, t) : null;
+  const charterOrgan = request && request.serviceKey === 'privatecharter' ? parseOrganDescription(request.description, request.travelType) : null;
   const equipment = transport ? equipmentView(request, t) : null;
   const urgency = home || corporate ? null : urgencyView(request.urgency, t);
   const care = transport ? careChips(request.careLevel, t) : [];
@@ -340,6 +348,8 @@ export function detailsView(request, t) {
         field('age', t('rd_age'), request.patientAge),
         field('gender', t('field_gender'), genderLabel(request.patientGender, t)),
         ...(corporate ? [] : [field('country', marine ? marineText(t, 'marine_current_country') : t('field_country'), countryLabel(request.country))]),
+        ...(home && request.originCityName ? [field('city', homeText(t, 'home_city'), request.originCityName, true)] : []),
+        ...(baseKeyOf(request) === 'ground' && request.originCityName ? [field('pickupLocation', "Patient's Pickup Location", request.originCityName, true)] : []),
         ...(marine && request.destinationCountryCode ? [field('destCountry', marineText(t, 'marine_dest_country'), countryLabel(request.destinationCountryCode), true)] : []),
         field('contact', corporate ? corporateText(t, 'corp_patient_contact') : t('rd_contact'), phoneLabel(request.patientContact)),
         // The Preferred Date, the Office Address (as stored, line breaks kept: it is NOT a route) and the Office Country: only when the request has them (a request saved before
@@ -372,23 +382,25 @@ export function detailsView(request, t) {
     // Medical Value Travel (new format): the two cities; its date is a medical detail below.
     trip: mvt || marine ? { from: textOf(request.origin), to: textOf(request.destination), rows: [] } : tele || home || corporate ? { from: '', to: '', rows: [] } : {
       charter: textOf(request.serviceKey) === 'privatecharter', // Private Charter names them Origin City / Destination City
+      mortal,
       from: textOf(request.origin),
       to: textOf(request.destination),
       rows: compact([
         field('date', t(mortal ? 'rd_date_transfer' : 'rd_date_service'), formatDateOnly(request.preferredDate)),
         field('travelType', t('field_travel_type'), baseKeyOf(request) === 'ground' ? groundTravelLabel(request.travelType, t) : charterTravelLabel(request.travelType, t)),
+        ...(charterOrgan && charterOrgan.organ ? [field('organType', 'Type of Organ', charterOrgan.organ, true)] : []),
         field('travel', t('field_airline_mode'), travel ? t(travel) : ''),
         newMortal ? null : field('transfer', t('field_mortal_transfer'), transfer ? t(transfer) : ''),
       ]),
     },
     medical: {
       urgency,
-      conditionLabel: marine ? marineText(t, 'marine_history') : mvt ? mvtText(t, 'mvt_history') : tele ? t('rd_consultation_details') : home ? homeText(t, 'home_medical_history') : t(mortal ? 'req_details' : request.serviceKey === 'privatecharter' ? 'req_medical_history' : baseKeyOf(request) === 'ground' ? 'field_present_issue' : 'req_condition'),
+      conditionLabel: baseKeyOf(request) === 'commercialair' ? 'Medical Condition' : marine ? marineText(t, 'marine_history') : mvt ? mvtText(t, 'mvt_history') : tele ? t('rd_consultation_details') : home ? homeText(t, 'home_medical_history') : t(mortal ? 'req_details' : request.serviceKey === 'privatecharter' ? 'req_medical_history' : baseKeyOf(request) === 'ground' ? 'field_present_issue' : 'req_condition'),
       // Mortal Remains (new format): the stored description starts with the scope and mode lines (written for Bitrix), which are shown as their own rows
       // above; only the person's own Details are shown here. An older request's description is shown as it is.
       // Home Healthcare (new format): the Medical History exactly as typed, read from the parsed description (the care lines are shown as rows below).
       // Corporate Medical Solutions (new format): the description only holds the two requirements, shown as their own rows below, so there is no condition text.
-      condition: corporate ? '' : marine ? marine.history : mvt ? mvt.history : home ? homeParsed.history : textOf(mortal ? userDetailsOf(request.description) : request.description),
+      condition: corporate ? '' : marine ? marine.history : mvt ? mvt.history : home ? homeParsed.history : textOf(mortal ? userDetailsOf(request.description) : (charterOrgan ? charterOrgan.history : request.description)),
       details: corporate ? compact([
         // each programme by its own name, comma-separated (never a JSON string)
         field('programmes', corporateText(t, 'corp_programmes'), corporate.programmes.join(', '), true),
@@ -397,11 +409,11 @@ export function detailsView(request, t) {
       ]) : marine ? compact([
         field('serviceDate', marineText(t, 'marine_date'), formatDateOnly(request.preferredDate), true),
         exactField('criticalLevel', marineText(t, 'marine_critical'), marine.levels, true),
-        exactField('oxygen', t('equip_oxygen'), marine.oxygen, true),
+        exactField('oxygen', marineText(t, 'marine_oxygen'), marine.oxygen, true),
       ]) : mvt ? compact([
         exactField('specialty', mvtText(t, 'mvt_specialty'), mvt.specialty, true),
         field('treatmentDate', mvtText(t, 'mvt_treatment_date'), formatDateOnly(request.preferredDate), true),
-      ]) : tele ? compact([field('visitDate', t('field_visit_date'), formatDateOnly(request.preferredDate), true)]) : home ? compact([
+      ]) : tele ? compact([field('visitDate', 'Preferred Time of Service', formatDateOnly(request.preferredDate), true)]) : home ? compact([
         field('caretaker', t('field_caretaker'), homeCare.caretakers, true),
         field('hours', t('field_care_requirement'), homeCare.hours, true),
         field('careLevel', t('field_home_care_level'), homeCare.level, true),

@@ -32,7 +32,13 @@ function dateOnly(value, code, label) {
   return date.toISOString().slice(0, 10);
 }
 
-const URGENCY_LABEL = Object.freeze({ critical_6h: 'Critical (within 6h)', urgent_24h: 'Urgent (24h)', planned: 'Planned' });
+const URGENCY_LABEL = Object.freeze({
+  within_24h: 'Within 24 hours',
+  within_48h: 'Within 48 hours',
+  planned: 'Planned',
+  critical_6h: 'Critical (within 6h)',
+  urgent_24h: 'Urgent (24h)',
+});
 function phoneE164(value) {
   if (typeof value !== 'string' || !value.trim()) return undefined;
 

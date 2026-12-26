@@ -81,6 +81,7 @@ function medicalFieldsError(body) {
   }
   return (
     groundTravelTypeError(body)
+    || groundPickupLocationError(body)
     || groundIssueError(body)
     || criticalLevelCareError(body)
     || groundCareLevelError(body)
@@ -99,6 +100,21 @@ function groundTravelTypeError(body) {
   }
   if (typeof body.travelType !== 'string' || !GROUND_TRAVEL_TYPES.includes(body.travelType)) {
     return `Invalid travelType. Use one of: ${GROUND_TRAVEL_TYPES.join(', ')}`;
+  }
+  return null;
+}
+
+// Ground Ambulance: Patient's Pickup Location is mandatory ("At Home" or "At Hospital"). Every other service on the generic path refuses pickupLocation.
+const GROUND_PICKUP_LOCATIONS = ['At Home', 'At Hospital'];
+function groundPickupLocationError(body) {
+  if (!isGroundKey(body.serviceKey)) {
+    return present(body.pickupLocation) ? 'pickupLocation is only accepted for Ground Ambulance requests' : null;
+  }
+  if (!present(body.pickupLocation) || body.pickupLocation === '') {
+    return 'pickupLocation is required for Ground Ambulance requests (At Home or At Hospital)';
+  }
+  if (typeof body.pickupLocation !== 'string' || !GROUND_PICKUP_LOCATIONS.includes(body.pickupLocation)) {
+    return `Invalid pickupLocation. Use one of: ${GROUND_PICKUP_LOCATIONS.join(', ')}`;
   }
   return null;
 }

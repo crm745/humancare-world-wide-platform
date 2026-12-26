@@ -1,4 +1,4 @@
-import { parsePhoneNumberFromString } from 'libphonenumber-js';
+import { getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString } from 'libphonenumber-js';
 
 export function isValidName(value) {
   const v = (value || '').trim();
@@ -16,31 +16,10 @@ export function isValidEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((value || '').trim());
 }
 
-// Fallback for countries isValidPhoneForCountry doesn't have an exact length for — a
-// loose sanity range covering real numbers worldwide, not any one country's exact length.
+// Loose digit-range check kept only for legacy callers without a country selector.
 export function isValidPhone(value) {
   const len = (value || '').replace(/\D/g, '').length;
   return len >= 7 && len <= 15;
-}
-
-// Mobile number length (national significant number, i.e. not counting the country
-// code) for each country this app's country-code selectors offer. Digit counts
-// genuinely differ by country — confirmed against HumanCare's own real regional
-// numbers (see REGIONAL_NUMBERS in data/mock.js) for the 5 countries we actually
-// operate in, not just assumed from general convention.
-const PHONE_LENGTH_BY_CC = {
-  '+91': 10, // India
-  '+971': 9, // UAE
-  '+968': 8, // Oman
-  '+880': 10, // Bangladesh
-  '+44': 10, // UK
-  '+1': 10, // US/Canada
-};
-
-export function isValidPhoneForCountry(value, countryCode) {
-  const len = (value || '').replace(/\D/g, '').length;
-  const expected = PHONE_LENGTH_BY_CC[countryCode];
-  return expected ? len === expected : isValidPhone(value);
 }
 
 export function isValidDateString(value) {
@@ -57,15 +36,48 @@ export function isValidAge(value) {
   return Number.isInteger(n) && n > 0 && n < 130;
 }
 
-// Account mobile numbers (register, login, edit profile): checked with libphonenumber's
-// per-country rules, exactly like the backend does before storing them in E.164.
-// `value` is the national number as typed; a leading trunk 0 is allowed.
-export function isValidMobileNumber(value, countryCode) {
-  const digits = (value || '').replace(/\D/g, '');
-  const cc = (countryCode || '').replace(/\D/g, '');
-  if (!digits || !cc) return false;
-  const parsed = parsePhoneNumberFromString(`+${cc}${digits}`);
-  return !!parsed && parsed.isValid();
+// Parse national or "+"-prefixed international input with libphonenumber-js without
+// duplicating calling codes, respecting countryIso for shared calling codes (+1, +7).
+export function parsePhoneInput(value, countryCode, countryIso) {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return null;
+
+  if (raw.startsWith('+')) {
+    return parsePhoneNumberFromString(`+${digits}`) || null;
+  }
+
+  const cc = String(countryCode || '').replace(/\D/g, '');
+  const iso = typeof countryIso === 'string' ? countryIso.trim().toUpperCase() : '';
+  if (iso && isSupportedCountry(iso) && (!cc || getCountryCallingCode(iso) === cc)) {
+    const parsed = parsePhoneNumberFromString(raw, iso) || null;
+    if (!parsed) return null;
+    if ((parsed.countryCallingCode === '1' || parsed.countryCallingCode === '7') && parsed.country && parsed.country !== iso) {
+      return null;
+    }
+    return parsed;
+  }
+  if (!cc) return null;
+  return parsePhoneNumberFromString(`+${cc}${digits}`) || null;
+}
+
+// Account and request contact numbers: checked with libphonenumber's per-country rules.
+export function isValidMobileNumber(value, countryCode, countryIso) {
+  const parsed = parsePhoneInput(value, countryCode, countryIso);
+  return Boolean(parsed && parsed.isValid());
+}
+
+// Canonical E.164 formatter ("+918123456789") for national or "+"-prefixed input; returns null when invalid.
+export function formatContactE164(countryCode, value, countryIso) {
+  const parsed = parsePhoneInput(value, countryCode, countryIso);
+  return parsed && parsed.isValid() ? parsed.number : null;
+}
+
+// International spaced formatter ("+91 81234 56789") for endpoints storing formatInternational(); returns null when invalid.
+export function formatContactInternational(countryCode, value, countryIso) {
+  const parsed = parsePhoneInput(value, countryCode, countryIso);
+  return parsed && parsed.isValid() ? parsed.formatInternational() : null;
 }
 
 export const PASSWORD_HINT = 'At least 8 characters, with a letter and a number.';

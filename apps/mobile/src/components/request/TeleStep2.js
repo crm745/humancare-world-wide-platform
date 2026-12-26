@@ -51,14 +51,25 @@ export function TeleStep2() {
         <FieldError>{tooLong(draft.allergies)}</FieldError>
       </Anchor>
 
-      {houseCall && (
-        <Anchor id="visitDate">
-          <VisitDateField
-            required label={t('field_visit_date')} value={draft.date} onChange={(date) => updateDraft({ date })}
-            error={(attempted || draft.date) && !isValidVisitDate(draft.date) ? t('tele_err_visit_date', { date: tomorrowString() }) : undefined}
+      <Anchor id="medications">
+        <FieldHeader title="Any Medication Ongoing?" hint={`${codePointLength(draft.medications)}/${TEXT_MAX}`} />
+        <View className="min-h-[88px] flex-row gap-2.5 rounded-2xl border-[1.5px] border-field bg-white p-3.5">
+          <View className="pt-0.5"><Activity size={18} color="#97A4B8" strokeWidth={2} /></View>
+          <MultilineInput
+            multiline textAlignVertical="top" maxLength={TEXT_MAX} value={draft.medications} onChangeText={(medications) => updateDraft({ medications })}
+            accessibilityLabel="Any Medication Ongoing?" placeholder="List any medications you are currently taking (optional)." placeholderTextColor="#97A4B8"
+            className="min-h-[64px] flex-1 p-0 font-inter text-[14px] leading-[21px] text-ink"
           />
-        </Anchor>
-      )}
+        </View>
+        <FieldError>{tooLong(draft.medications)}</FieldError>
+      </Anchor>
+
+      <Anchor id="visitDate">
+        <VisitDateField
+          required={houseCall} label={t('tele_preferred_date')} value={draft.date} onChange={(date) => updateDraft({ date })}
+          error={(houseCall ? (attempted || draft.date) : draft.date) && !isValidVisitDate(draft.date) ? t('tele_err_visit_date', { date: tomorrowString() }) : undefined}
+        />
+      </Anchor>
     </RequestFrame>
   );
 }

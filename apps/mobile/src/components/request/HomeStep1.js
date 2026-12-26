@@ -4,11 +4,11 @@ import { router } from 'expo-router';
 import { ChevronDown, MapPin } from 'lucide-react-native';
 import { genderLabels } from '../../lib/genderLabels';
 import { useApp } from '../../state/AppContext';
-import { displayNameOf, countryDisplay } from '../../lib/countryNames';
-import { pickRequestCountry, pickRequestPhoneCountry } from '../../lib/requestForm';
+import { displayNameOf } from '../../lib/countryNames';
+import { pickRequestPhoneCountry } from '../../lib/requestForm';
 import { isValidMobileNumber, isValidName } from '../../lib/validators';
 import {
-  AGE_MAX, AGE_MIN, GENDERS, TEXT_MAX, codePointLength, freeTextProblem, homeStep1Problems, isValidHomeAge, isValidServiceDate,
+  AGE_MAX, AGE_MIN, GENDERS, HOME_CITIES, TEXT_MAX, codePointLength, freeTextProblem, homeStep1Problems, homeText, isValidHomeAge, isValidServiceDate,
 } from '../../lib/homeHealthcare';
 import { CountryPicker } from '../NationalityPhone';
 import { Anchor, RequestFrame } from './RequestFrame';
@@ -25,7 +25,7 @@ export function HomeStep1() {
   const { t, draft, updateDraft } = useApp();
   // Flips true the first time Continue is tapped while something required is still blank (no red borders on a form not yet started).
   const [attempted, setAttempted] = useState(false);
-  const [picking, setPicking] = useState(null); // 'country' | 'phone' | null
+  const [picking, setPicking] = useState(null); // 'phone' | null
   const problems = homeStep1Problems(draft);
   const firstError = () => problems.find(([, bad]) => bad)?.[0] || null;
   const required = t('req_required');
@@ -63,16 +63,13 @@ export function HomeStep1() {
         </View>
       </Anchor>
 
-      <Anchor id="country">
-        <FieldLabel required>{t('field_country')}</FieldLabel>
-        <Pressable
-          onPress={() => setPicking('country')} accessibilityRole="button" accessibilityLabel={`${t('field_country')}, ${countryDisplay(draft.countryIso, draft.country) || t('ph_select_country')}`}
-          className="min-h-[48px] flex-row items-center justify-between gap-2 rounded-[10px] border-[1.5px] border-field bg-input px-3 py-3 active:opacity-80"
-        >
-          <Text className={`flex-1 text-[15px] ${draft.country ? '' : 'text-faint'}`} numberOfLines={1}>{countryDisplay(draft.countryIso, draft.country) || t('ph_select_country')}</Text>
-          <ChevronDown size={16} color="#97A4B8" />
-        </Pressable>
-        {attempted && !draft.country ? <Text className="mt-1 text-[12px] text-danger">{required}</Text> : null}
+      <Anchor id="city">
+        <FieldLabel required>{homeText(t, 'home_city')}</FieldLabel>
+        <Select
+          value={draft.homeCity} options={HOME_CITIES} onChange={(homeCity) => updateDraft({ homeCity })}
+          title={homeText(t, 'home_city')} placeholder={homeText(t, 'home_city_placeholder')}
+        />
+        {attempted && !HOME_CITIES.includes(draft.homeCity) ? <Text className="mt-1 text-[12px] text-danger">{required}</Text> : null}
       </Anchor>
 
       <Anchor id="phone">
@@ -112,10 +109,6 @@ export function HomeStep1() {
         />
       </Anchor>
 
-      <CountryPicker
-        visible={picking === 'country'} title={t('field_country')} selected={draft.countryIso}
-        onPick={(code) => { setPicking(null); updateDraft(pickRequestCountry(draft, code)); }} onClose={() => setPicking(null)}
-      />
       <CountryPicker
         visible={picking === 'phone'} title={t('phone_country_code_label')} selected={draft.phoneCountry}
         onPick={(code) => { setPicking(null); updateDraft(pickRequestPhoneCountry(draft, code)); }} onClose={() => setPicking(null)}

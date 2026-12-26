@@ -17,10 +17,12 @@
 // It never changes a stored value: text goes through exactly as received (createRequest turns an empty text into NULL, as it always did); the age keeps its existing
 // string-to-number conversion; the date string goes through as received.
 
+const { normalizeMobile } = require('../../common/utils/phone');
+
 // The keys the generic path keeps. Everything the mobile app's generic body sends (apps/mobile/src/app/request/review.js) is here.
 const KEPT_FIELDS = [
   'serviceType', 'serviceKey', 'patientName', 'patientAge', 'patientGender', 'patientLocation', 'patientContact', 'origin', 'destination', 'country', 'preferredDate',
-  'careLevel', 'description', 'mobility', 'equipOxygen', 'equipOxygenLpm', 'equipCardiacMonitor', 'equipVentilator', 'urgency', 'travelType',
+  'careLevel', 'description', 'mobility', 'equipOxygen', 'equipOxygenLpm', 'equipCardiacMonitor', 'equipVentilator', 'urgency', 'travelType', 'pickupLocation',
 ];
 const KEPT = new Set(KEPT_FIELDS);
 
@@ -123,6 +125,11 @@ function validateGenericRequest(body) {
     if (checked.error) return { error: checked.error };
     if (Object.hasOwn(checked, 'value')) data[field] = checked.value;
   }
+  if (data.patientContact) {
+    const normalized = data.patientContact.startsWith('+') ? normalizeMobile(data.patientContact) : null;
+    if (!normalized) return { error: 'patientContact must be a valid phone number with its country code' };
+    data.patientContact = normalized.e164;
+  }
 
   const age = ageOf(body.patientAge);
   if (age.error) return { error: age.error };
@@ -155,6 +162,13 @@ function validateGenericRequest(body) {
     if (typeof body.travelType !== 'string') return { error: 'travelType must be text' };
     if (codePoints(body.travelType) > 24) return { error: 'travelType can be at most 24 characters' };
     data.travelType = body.travelType;
+  }
+  if (!isAbsent(body.pickupLocation) && body.pickupLocation !== '') {
+    if (body.serviceKey !== 'ground') return { error: 'pickupLocation is only accepted for Ground Ambulance requests' };
+    if (typeof body.pickupLocation !== 'string' || !['At Home', 'At Hospital'].includes(body.pickupLocation)) {
+      return { error: 'pickupLocation must be At Home or At Hospital' };
+    }
+    data.originCityName = body.pickupLocation;
   }
 
   // 3. stage 1 of unknown keys: names only

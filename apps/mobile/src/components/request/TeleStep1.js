@@ -43,8 +43,8 @@ export function TeleStep1() {
         <FieldHeader title={t('field_consult_type')} required />
         <ChoiceChips
           columns={2} label={t('field_consult_type')} value={draft.teleType}
-          // An Online Consultation has no visit date and no Scope: choosing it drops any date and Scope picked for a House Call.
-          onChange={(teleType) => updateDraft(teleType === 'online' ? { teleType, date: '', teleScope: '' } : { teleType })}
+          // An Online Consultation has no Scope: choosing it drops any Scope picked for a House Call.
+          onChange={(teleType) => updateDraft(teleType === 'online' ? { teleType, teleScope: '' } : { teleType })}
           options={TELE_TYPES.map((key) => ({ value: key, label: t(TELE_TYPE_LABEL_KEYS[key]) }))}
         />
         <FieldError>{attempted && wrong.type ? required : null}</FieldError>

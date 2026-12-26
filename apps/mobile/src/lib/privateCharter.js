@@ -1,4 +1,4 @@
-import { parsePhoneNumberFromString } from 'libphonenumber-js';
+import { formatContactE164, isValidMobileNumber } from './validators';
 import { localizedFieldError } from './serverErrors';
 
 // Pure rules of the Private Charter request (no React, no native modules), kept apart so they can
@@ -45,12 +45,8 @@ export function cityRef(city) {
 // The contact number as the server stores it (E.164), worked out with the same library and the
 // same steps as the backend's normalizeMobile: national digits behind the calling code, trunk
 // prefix dropped by the country's own rules. null when it is not a valid number.
-export function contactE164(callingCode, nationalNumber) {
-  const cc = String(callingCode || '').replace(/\D/g, '');
-  const digits = String(nationalNumber || '').replace(/\D/g, '');
-  if (!cc || !digits) return null;
-  const parsed = parsePhoneNumberFromString(`+${cc}${digits}`);
-  return parsed && parsed.isValid() ? parsed.number : null;
+export function contactE164(callingCode, nationalNumber, countryIso) {
+  return formatContactE164(callingCode, nationalNumber, countryIso);
 }
 
 // A Private Charter request cannot be submitted without at least one document. (The server keeps a request
@@ -66,6 +62,13 @@ export const isPrivateCharterAge = (value) => {
 
 // The revised Private Charter form's choices (the same keys as the backend's request.constants).
 export const TRAVEL_TYPES = ['patient_transfer', 'organ_transfer'];
+export const ORGAN_TYPES = [
+  'Heart', 'Lungs', 'Liver', 'Kidney', 'Pancreas', 'Small Intestine',
+  'Cornea', 'Skin', 'Bone', 'Heart Valves', 'Blood Vessels', 'Tendons', 'Ligaments',
+  'Other',
+];
+export const ORGAN_OTHER = 'Other';
+export const ORGAN_OTHER_MAX = 100;
 export const CRITICAL_LEVELS = ['icu', 'ventilated', 'tracheostomy', 'ecmo'];
 // Critical Level is a multi-select: the chosen keys, each at most once, in the order of the form (a bare key from an older draft is a list of one).
 export const orderedCriticalLevels = (value) => {
@@ -90,10 +93,27 @@ export const ORGAN_TRANSFER = 'organ_transfer';
 export const isOrganTransfer = (draft) => !!draft && isPrivateCharter(draft.service) && draft.travelType === ORGAN_TRANSFER;
 // Choosing the travel type: the draft patch. Changing to or from Organ Transfer clears Critical Level, Oxygen and the flow rate, so nothing chosen under the other type is ever kept or
 // sent, and going back to Patient Transfer starts with empty answers (nothing is restored). Choosing the same type again, or the first one, changes nothing else.
-export const MEDICAL_ANSWERS_CLEARED = { criticalLevel: [], oxygenRequired: null, oxygenFlowLpm: '' };
+export const MEDICAL_ANSWERS_CLEARED = { criticalLevel: [], oxygenRequired: null, oxygenFlowLpm: '', organType: '', organOther: '' };
 export function travelTypePatch(draft, travelType) {
   const crossing = draft.travelType !== travelType && (travelType === ORGAN_TRANSFER || draft.travelType === ORGAN_TRANSFER);
   return crossing ? { travelType, ...MEDICAL_ANSWERS_CLEARED } : { travelType };
+}
+export function organTypePatch(organType) {
+  return organType === ORGAN_OTHER ? { organType } : { organType, organOther: '' };
+}
+export function resolvedOrganType(draft) {
+  if (!isOrganTransfer(draft)) return undefined;
+  if (draft.organType === ORGAN_OTHER) return String(draft.organOther || '').trim() || undefined;
+  return draft.organType || undefined;
+}
+export function parseOrganDescription(description, travelType) {
+  if (travelType !== ORGAN_TRANSFER || typeof description !== 'string' || !description.startsWith('Type of Organ: ')) {
+    return { organ: null, history: description };
+  }
+  const nl = description.indexOf('\n');
+  const organ = (nl < 0 ? description.slice('Type of Organ: '.length) : description.slice('Type of Organ: '.length, nl)).trim() || null;
+  const rest = nl < 0 ? '' : description.slice(nl).replace(/^\n+/, '');
+  return { organ, history: rest };
 }
 
 // Mobility is a list of keys (several for Private Charter). An older draft, or a caller, may still hold one key as text.
@@ -121,8 +141,11 @@ export function buildPrivateCharterPayload(draft) {
     preferredDate: draft.date || undefined,
     travelType: draft.travelType || undefined,
     description: draft.desc || undefined,
-    // Organ Transfer: Critical Level and Oxygen are disabled, so neither is sent (whatever the draft holds); the server accepts that for Organ Transfer only. Nothing is made up.
-    ...(isOrganTransfer(draft) ? {} : {
+    // Organ Transfer: Critical Level and Oxygen are disabled, so neither is sent (whatever the draft holds); Type of Organ is sent instead.
+    ...(isOrganTransfer(draft) ? {
+      organType: draft.organType || undefined,
+      ...(draft.organType === ORGAN_OTHER ? { organOther: String(draft.organOther || '').trim() || undefined } : {}),
+    } : {
       criticalLevel: orderedCriticalLevels(draft.criticalLevel),
       oxygenRequired: typeof draft.oxygenRequired === 'boolean' ? draft.oxygenRequired : undefined,
       // The rate is sent only with "Yes"; with "No" (or unanswered) it is never sent, whatever was typed before.
@@ -144,6 +167,8 @@ export const API_FIELD_LOCATION = {
   patientContact: { step: 1, anchor: 'phone' },
   preferredDate: { step: 1, anchor: 'date' },
   travelType: { step: 1, anchor: 'travelType' },
+  organType: { step: 1, anchor: 'organType' },
+  organOther: { step: 1, anchor: 'organOther' },
   description: { step: 2, anchor: 'desc' },
   criticalLevel: { step: 2, anchor: 'critical' },
   oxygenRequired: { step: 2, anchor: 'oxygen' },
@@ -156,7 +181,7 @@ const DRAFT_TO_API = {
   phone: ['patientContact'], cc: ['patientContact'], phoneCountry: ['patientContact'],
   country: ['country'], countryIso: ['country'],
   location: ['origin'], originCity: ['origin'], dest: ['destination'], destCity: ['destination'],
-  date: ['preferredDate'], travelType: ['travelType'], desc: ['description'], criticalLevel: ['criticalLevel'],
+  date: ['preferredDate'], travelType: ['travelType'], organType: ['organType'], organOther: ['organOther'], desc: ['description'], criticalLevel: ['criticalLevel'],
   oxygenRequired: ['oxygenRequired', 'oxygenFlowLpm'], oxygenFlowLpm: ['oxygenFlowLpm'],
 };
 
@@ -198,7 +223,7 @@ export function firstErrorLocation(errors) {
 
 // Page order of the anchors on each step: where a step scrolls to first.
 const ANCHOR_ORDER = {
-  1: ['name', 'age', 'travelType', 'country', 'location', 'dest', 'phone', 'date'],
+  1: ['name', 'age', 'travelType', 'organType', 'organOther', 'country', 'location', 'dest', 'phone', 'date'],
   2: ['desc', 'critical', 'oxygen'],
 };
 export function firstAnchorOnStep(errors, step) {

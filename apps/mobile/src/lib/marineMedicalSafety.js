@@ -1,6 +1,5 @@
-import { isValidMobileNumber } from './validators';
+import { formatContactE164, isValidMobileNumber } from './validators';
 import { OXYGEN_LPM_MAX, parseOxygenLpm } from './requestForm';
-import { parsePhoneNumberFromString } from 'libphonenumber-js';
 
 // Pure rules of the Marine Medical Safety request (no React, no native modules), kept apart so they can be unit-tested: what is valid, what is sent, how the
 // server's composed description is read back, and how a NEW-format request is told from a legacy one.
@@ -47,7 +46,7 @@ export const MARINE_TEXT = {
   marine_critical: 'Critical Level',
   crit_minor: 'Minor',
   crit_major: 'Major',
-  marine_oxygen: 'Oxygen',
+  marine_oxygen: 'Oxygen Requirement',
   marine_oxygen_unanswered: 'Please choose Yes or No.',
   marine_err_age: 'Enter an age from 0 to {{max}}.',
   marine_err_date: 'Enter today or a later date.',
@@ -227,10 +226,9 @@ export function marineOxygenProblem(draft) {
 // ---- what is wrong, in page order ---------------------------------------------------------------------------------------------------------------------
 // Each is [anchor id, wrong?]; the first wrong one is where the page scrolls to.
 export function marineStep1Problems(d) {
-  const cities = cityProblems({ scope: d.serviceScope, countryIso: d.countryIso, destCountryIso: d.marineDestCountryIso, location: d.location, originCity: d.originCity, dest: d.dest, destCity: d.destCity });
-  const destCountryBad = destCountryProblem({ scope: d.serviceScope, countryIso: d.countryIso, destCountryIso: d.marineDestCountryIso }) !== null;
+  const cities = cityProblems({ countryIso: d.countryIso, destCountryIso: d.marineDestCountryIso, location: d.location, originCity: d.originCity, dest: d.dest, destCity: d.destCity });
+  const destCountryBad = destCountryProblem({ countryIso: d.countryIso, destCountryIso: d.marineDestCountryIso }) !== null;
   return [
-    ['scope', !MARINE_SCOPES.includes(d.serviceScope)],
     ['name', !isValidMarineName(d.name)],
     ['age', !isValidMarineAge(d.age) || !GENDERS.includes(d.gender)],
     ['phone', !isValidMobileNumber(d.phone, d.cc)],
@@ -253,11 +251,8 @@ export function marineStep2Problems(d, now = new Date()) {
 // ---- what is sent -------------------------------------------------------------------------------------------------------------------------------------------
 // The contact number in E.164 ("+919876543210"): the calling code and the number as typed, with the trunk zero dropped by the country's own rules. If it cannot be
 // read (the form does not let that through) it is sent as typed and the server decides.
-export function contactE164(callingCode, nationalNumber) {
-  const cc = String(callingCode || '').replace(/\D/g, '');
-  const digits = String(nationalNumber || '').replace(/\D/g, '');
-  const parsed = cc && digits ? parsePhoneNumberFromString(`+${cc}${digits}`) : null;
-  return parsed && parsed.isValid() ? parsed.number : `${callingCode} ${nationalNumber}`.trim();
+export function contactE164(callingCode, nationalNumber, countryIso) {
+  return formatContactE164(callingCode, nationalNumber, countryIso) || `${callingCode} ${nationalNumber}`.trim();
 }
 
 // A place as the server takes it: { geonameId } when it was picked from the suggestions, { text } (exactly as typed) when it was typed.
@@ -280,7 +275,7 @@ export function buildMarinePayload(draft, now = new Date()) {
   return {
     serviceType: MARINE_SERVICE_TYPE,
     serviceKey: MARINE_SERVICE_KEY,
-    serviceScope: d.serviceScope,
+    ...(MARINE_SCOPES.includes(d.serviceScope) ? { serviceScope: d.serviceScope } : {}),
     patientName: d.name,
     patientAge: Number(String(d.age).trim()),
     patientGender: d.gender,
@@ -334,18 +329,23 @@ export function parseMarineDescription(text) {
 // before this format) is legacy and keeps its generic display everywhere. Works on a request from the API.
 export const isNewMarineRequest = (request) => !!request
   && request.serviceKey === MARINE_SERVICE_KEY
-  && MARINE_SCOPES.includes(request.transferScope)
+  && (!request.transferScope || MARINE_SCOPES.includes(request.transferScope))
   && parseMarineDescription(request.description).ok;
 
-// What a stored new-format request shows: the scope label, the Medical History, the Critical Level names and the Oxygen answer. `t` is the app's translate function.
+// What a stored new-format request shows: the scope label (if present on historical requests), the Medical History, the Critical Level names and the Oxygen answer. `t` is the app's translate function.
 export function marineFromRequest(request, t) {
   const parsed = parseMarineDescription(request && request.description);
-  if (!parsed.ok || !request || !MARINE_SCOPES.includes(request.transferScope)) return null;
+  if (!parsed.ok || !request || (request.transferScope && !MARINE_SCOPES.includes(request.transferScope))) return null;
   const keys = String(request.careLevel || '').split(',').map((piece) => piece.trim()).filter(Boolean);
   const levels = keys.map((key) => (CRITICAL_LEVEL_KEYS.includes(key) ? marineText(t, key) : t(key)));
   const lpm = Number(request.equipOxygenLpm);
   let oxygen = null;
   if (request.equipOxygen === true) oxygen = request.equipOxygenLpm != null && Number.isFinite(lpm) && lpm > 0 ? t('equip_oxygen_lpm', { n: lpm }) : t('equip_oxygen');
   else if (request.equipOxygen === false) oxygen = t('answer_no');
-  return { scope: marineText(t, `marine_scope_${request.transferScope}`), history: parsed.history, levels: levels.join(', '), oxygen };
+  return {
+    scope: MARINE_SCOPES.includes(request.transferScope) ? marineText(t, `marine_scope_${request.transferScope}`) : '',
+    history: parsed.history,
+    levels: levels.join(', '),
+    oxygen,
+  };
 }

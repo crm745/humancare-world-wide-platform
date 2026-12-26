@@ -39,7 +39,7 @@ function isCity(value) {
 
 const GENDERS = ['Male', 'Female', 'Other'];
 const CARE = ['care_icu', 'care_stable', 'care_ambulatory', 'care_na', 'crit_icu', 'crit_ventilated', 'crit_tracheostomy', 'crit_ecmo'];
-const URGENCY = ['critical_6h', 'urgent_24h', 'planned'];
+const URGENCY = ['within_24h', 'within_48h', 'planned', 'critical_6h', 'urgent_24h'];
 const SCOPES = ['domestic', 'international'];
 export const MVT_SPECIALTY_KEYS = [
   'Cardiology and Cardiac Surgery', 'Oncology', 'Orthopedics and Joint Replacement', 'Neurology and Neurosurgery', 'Transplant (Kidney, Liver, Bone Marrow)', 'Gastroenterology', 'Urology',
@@ -76,7 +76,7 @@ export const FIELD_VALIDATORS = {
   urgency: oneOf(URGENCY),
   // Mortal Remains
   transferScope: oneOf(SCOPES),
-  transportMode: oneOf(['private_charter', 'commercial_air_cargo', 'ground_transportation']),
+  transportMode: oneOf(['private_charter', 'commercial_air_cargo', 'ground_transportation', 'train_ambulance']),
   relation: oneOf(RELATIONS),
   deathPlace: text(SHORT),
   deathDate: isIsoDate,
@@ -85,6 +85,7 @@ export const FIELD_VALIDATORS = {
   teleType: oneOf(['online', 'house_call']),
   address: text(LONG),
   allergies: text(LONG),
+  medications: text(LONG),
   // Home Healthcare
   homeAddress: text(LONG),
   homeCaretakers: listOf(['nurse', 'caretaker'], 2),
@@ -103,11 +104,12 @@ export const FIELD_VALIDATORS = {
   corpCompany: text(SHORT),
   corpEmployees: (value) => typeof value === 'string' && /^\d{0,7}$/.test(value),
   corpProgrammes: listOf(PROGRAMMES, 7),
-  corpAny: text(LONG),
   corpSpecial: text(LONG),
   corpOfficeAddress: text(LONG),
   corpOfficeCountry: text(SHORT),
   corpOfficeCountryIso: (value) => value === '' || (typeof value === 'string' && ISO.test(value)),
+  organType: text(SHORT),
+  organOther: text(SHORT),
 };
 
 const PERSON = ['name', 'age', 'gender', 'cc', 'phoneCountry', 'ccEdited', 'phone', 'country', 'countryIso'];
@@ -115,13 +117,13 @@ const TRIP = ['location', 'dest', 'originCity', 'destCity'];
 
 // The answers each kind of request form asks for. Anything else is dropped.
 const FAMILY_KEYS = {
-  transport: [...PERSON, ...TRIP, 'care', 'airlineMode', 'desc', 'date', 'mobility', 'equipOxygen', 'equipCardiac', 'equipVentilator', 'oxygenLpm', 'urgency'],
+  transport: [...PERSON, ...TRIP, 'care', 'airlineMode', 'travelType', 'organType', 'organOther', 'desc', 'date', 'mobility', 'equipOxygen', 'equipCardiac', 'equipVentilator', 'oxygenLpm', 'urgency'],
   mortal: [...PERSON, ...TRIP, 'relation', 'deathPlace', 'deathDate', 'desc', 'date', 'transferScope', 'transportMode', 'urgency'],
   home: [...PERSON, 'homeAddress', 'homeCaretakers', 'homeCareHours', 'homeCareLevel', 'homeOxygen', 'oxygenLpm', 'desc', 'date', 'urgency'],
-  tele: [...PERSON, 'teleScope', 'teleType', 'address', 'allergies', 'desc', 'date'],
+  tele: [...PERSON, 'teleScope', 'teleType', 'address', 'allergies', 'medications', 'desc', 'date'],
   marine: [...PERSON, ...TRIP, 'serviceScope', 'marineCare', 'marineOxygen', 'oxygenLpm', 'desc', 'date', 'urgency'],
   medvalue: [...PERSON, ...TRIP, 'treatmentScope', 'specialty', 'otherSpecialty', 'desc', 'date', 'urgency'],
-  corporate: [...PERSON, 'corpCompany', 'corpEmployees', 'corpProgrammes', 'corpAny', 'corpSpecial', 'corpOfficeAddress', 'corpOfficeCountry', 'corpOfficeCountryIso'],
+  corporate: [...PERSON, 'corpCompany', 'corpEmployees', 'corpProgrammes', 'corpSpecial', 'corpOfficeAddress', 'corpOfficeCountry', 'corpOfficeCountryIso'],
 };
 const FAMILY_OF = { air: 'transport', privatecharter: 'transport', commercialair: 'transport', ground: 'transport', mortal: 'mortal', homecare: 'home', tele: 'tele', marine: 'marine', medvalue: 'medvalue', corporate: 'corporate' };
 

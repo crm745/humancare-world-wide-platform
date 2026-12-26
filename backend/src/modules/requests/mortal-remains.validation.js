@@ -19,10 +19,11 @@ const { parsePhoneNumberFromString } = require('libphonenumber-js');
 const { URGENCY } = require('../../common/constants/request.constants');
 
 const MORTAL_SERVICE_KEY = 'mortal';
-const MORTAL_SERVICE_TYPE = 'Mortal Remains Transportation';
+const MORTAL_SERVICE_TYPE = 'Mortal Remains Transfer';
+const ACCEPTED_MORTAL_SERVICE_TYPES = new Set([MORTAL_SERVICE_TYPE, 'Mortal Remains Transportation']);
 
 const SCOPES = { domestic: 'Domestic', international: 'International' };
-const MODES = { private_charter: 'Private Charter', commercial_air_cargo: 'Commercial Air Cargo', ground_transportation: 'Ground Transportation' };
+const MODES = { private_charter: 'Private Charter', commercial_air_cargo: 'Commercial Air Ambulance', ground_transportation: 'Ground Ambulance', train_ambulance: 'Train Ambulance' };
 const GENDERS = { male: 'Male', female: 'Female', other: 'Other' };
 const RELATIONS = ['Father', 'Mother', 'Brother', 'Sister', 'Spouse', 'Son', 'Daughter', 'Friend', 'Other'];
 
@@ -112,7 +113,7 @@ function validateMortalRequest(body, { now = new Date() } = {}) {
     if (!ALLOWED_FIELDS.has(key)) return { error: `${key} is not accepted for Mortal Remains requests` };
   }
   if (body.serviceKey !== MORTAL_SERVICE_KEY) return { error: 'serviceKey must be "mortal" for Mortal Remains requests' };
-  if (body.serviceType !== MORTAL_SERVICE_TYPE) return { error: `serviceType must be "${MORTAL_SERVICE_TYPE}" for Mortal Remains requests` };
+  if (!ACCEPTED_MORTAL_SERVICE_TYPES.has(body.serviceType)) return { error: `serviceType must be "${MORTAL_SERVICE_TYPE}" for Mortal Remains Transfer requests` };
 
   if (typeof body.transferScope !== 'string' || !Object.hasOwn(SCOPES, body.transferScope)) {
     return { error: `transferScope must be one of: ${Object.keys(SCOPES).join(', ')}` };

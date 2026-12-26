@@ -75,13 +75,13 @@ async function readHead(file, bytes = 16) {
 }
 
 // Checks size, type, MIME and extension. Returns the detected type's description or throws a 400 / 413.
-async function validateUpload(file, { policy = 'patient' } = {}) {
+async function validateUpload(file, { policy = 'patient', maxBytes = MAX_UPLOAD_BYTES } = {}) {
   if (!file || !file.path) throw refuse(400, 'file_required', 'file is required');
   const allowed = POLICIES[policy];
   if (!allowed) throw refuse(500, 'upload_policy_invalid', 'Unknown upload policy.');
   const stat = await fs.promises.stat(file.path);
   if (!stat.size) throw refuse(400, 'file_empty', 'The file is empty.');
-  if (stat.size > MAX_UPLOAD_BYTES) throw refuse(413, 'file_too_large', 'The file is larger than 10 MB.');
+  if (stat.size > maxBytes) throw refuse(413, 'file_too_large', `The file is larger than ${Math.round(maxBytes / (1024 * 1024))} MB.`);
   const key = detectType(await readHead(file.path));
   if (!key) throw refuse(400, 'file_type_invalid', 'The file content is not a supported document type. Allowed: PDF, JPG, PNG, WEBP, DOC, DOCX.');
   if (!allowed.includes(key)) throw refuse(400, 'file_type_not_allowed', 'This file type is not accepted here. Allowed: ' + allowed.map((k) => TYPES[k].ext.slice(1).toUpperCase()).join(', ') + '.');
@@ -118,9 +118,9 @@ async function quarantineRejected(file, area, signature, storage) {
 
 // `policy`: 'patient' (default, the strict one) or 'organization'. `health`: the scanner readiness check; by default ClamAV's own
 // (daemon answering + signatures fresh) whenever the real scanner is used. An injected `scanner` skips it unless `health` is given too.
-async function ingestUpload({ file, area, scan = 'inline', scanner, health, storage, policy = 'patient' }) {
+async function ingestUpload({ file, area, scan = 'inline', scanner, health, storage, policy = 'patient', maxBytes = MAX_UPLOAD_BYTES }) {
   try {
-    const checked = await validateUpload(file, { policy });
+    const checked = await validateUpload(file, { policy, maxBytes });
     const before = (await withFileStream(file.path, (body) => hashStream(body))).sha256;
 
     let scanVerdict = null;
@@ -141,7 +141,7 @@ async function ingestUpload({ file, area, scan = 'inline', scanner, health, stor
     const key = generateKey(area, checked.extension);
     let stored;
     try {
-      stored = await withFileStream(file.path, (body) => target.upload(key, body, { contentType: checked.contentType, maxBytes: MAX_UPLOAD_BYTES }));
+      stored = await withFileStream(file.path, (body) => target.upload(key, body, { contentType: checked.contentType, maxBytes }));
     } catch (err) {
       if (err instanceof StorageError && err.code === 'too_large') throw refuse(413, 'file_too_large', 'The file is larger than 10 MB.');
       throw err;

@@ -50,6 +50,17 @@ export function travelTypeLabel(value) {
   return Object.hasOwn(TRAVEL_TYPE_LABEL, value) ? TRAVEL_TYPE_LABEL[value] : String(value);
 }
 
+/** Private Charter Organ Transfer: extract "Type of Organ: <name>" from description while keeping the remaining history. */
+export function parseOrganDescription(description, travelType) {
+  if (travelType !== 'organ_transfer' || typeof description !== 'string' || !description.startsWith('Type of Organ: ')) {
+    return { organ: null, history: description ?? null };
+  }
+  const nl = description.indexOf('\n');
+  const organ = (nl < 0 ? description.slice('Type of Organ: '.length) : description.slice('Type of Organ: '.length, nl)).trim() || null;
+  const rest = nl < 0 ? '' : description.slice(nl).replace(/^\n+/, '');
+  return { organ, history: rest || null };
+}
+
 /**
  * Private Charter Critical Level is a multi-select. The request row holds the chosen keys joined by commas ("icu,ecmo"); an array is
  * accepted too, and a value stored before the multi-select (one key, "ecmo") reads as a list of one.
@@ -66,7 +77,9 @@ export function criticalLevelLabel(value) {
 
 /** Private Charter names its two cities "Origin City" and "Destination City"; every other service keeps "Origin" and "Destination". */
 export function cityLabels(serviceKey) {
-  return serviceKey === 'privatecharter' ? { origin: 'Origin City', destination: 'Destination City' } : { origin: 'Origin', destination: 'Destination' };
+  if (serviceKey === 'privatecharter') return { origin: 'Origin City', destination: 'Destination City' };
+  if (/^mortal(_|$)/.test(serviceKey || '')) return { origin: 'Exact Location of the Deceased', destination: 'Destination' };
+  return { origin: 'Origin', destination: 'Destination' };
 }
 
 /** Private Charter oxygen: "No", "Yes, 4 LPM", or "Yes" when the rate is missing. null when the request has no answer (older requests). */

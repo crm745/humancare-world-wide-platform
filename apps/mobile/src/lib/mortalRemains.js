@@ -12,20 +12,21 @@ import { locationProblems } from './locationRules';
 
 export const MORTAL_SERVICE_KEY = 'mortal';
 // Must equal the service title in data/services.json and the backend constant.
-export const MORTAL_SERVICE_TYPE = 'Mortal Remains Transportation';
+export const MORTAL_SERVICE_TYPE = 'Mortal Remains Transfer';
 export const isMortalService = (serviceKey) => serviceKey === MORTAL_SERVICE_KEY;
 // Any Mortal Remains request, new ("mortal") or an older stored one ("mortal_domestic", "mortal_international"): the same pattern the rest of the
 // system uses.
 export const isMortalRequestKey = (serviceKey) => /^mortal(_|$)/.test(String(serviceKey || ''));
 
 export const MORTAL_SCOPES = ['domestic', 'international'];
-export const MORTAL_MODES = ['private_charter', 'commercial_air_cargo', 'ground_transportation'];
+export const MORTAL_MODES = ['private_charter', 'commercial_air_cargo', 'ground_transportation', 'train_ambulance'];
 // i18n keys of what each option says on screen.
 export const MORTAL_SCOPE_LABEL_KEYS = { domestic: 'mortal_scope_domestic', international: 'mortal_scope_international' };
 export const MORTAL_MODE_LABEL_KEYS = {
   private_charter: 'mortal_mode_private_charter',
   commercial_air_cargo: 'mortal_mode_commercial_air_cargo',
   ground_transportation: 'mortal_mode_ground_transportation',
+  train_ambulance: 'mortal_mode_train_ambulance',
 };
 export const MORTAL_GENDERS = ['Male', 'Female', 'Other'];
 export const MORTAL_RELATIONS = ['Father', 'Mother', 'Brother', 'Sister', 'Spouse', 'Son', 'Daughter', 'Friend', 'Other'];

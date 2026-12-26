@@ -12,7 +12,7 @@ import { DetailSection, Field, FieldList } from '../../requests/components/Detai
 import { documentActions } from '../../requests/documentActions.mjs';
 import { RevokeShareDialog } from '../../requests/components/ShareDialogs';
 import { formatCalendarDay, formatDateTime } from '../../requests/format';
-import { capitalise, careLevelLabel, cityLabels, criticalLevelLabel, formatBytes, oxygenLabel, travelTypeLabel } from '../../requests/requestDetails.mjs';
+import { capitalise, careLevelLabel, cityLabels, criticalLevelLabel, formatBytes, oxygenLabel, parseOrganDescription, travelTypeLabel } from '../../requests/requestDetails.mjs';
 import { useDocumentActions } from '../../requests/useDocumentActions';
 import { saveBlob } from '../../requests/saveBlob';
 import { useRequestDetails } from '../../requests/useRequestDetails';
@@ -186,15 +186,18 @@ export default function CaseDetailsPage() {
               <Field label="Urgency" value={caseUrgencyLabel(c.urgency)} optional />
               <Field label={cityLabels(sourceRequest?.serviceKey).origin} value={c.origin} />
               <Field label={cityLabels(sourceRequest?.serviceKey).destination} value={c.destination} />
+              <Field label="City" value={sourceRequest?.serviceKey === 'homecare' ? (sourceRequest.originCityName ?? c.originCityName) : null} optional />
               <Field label="Country" value={c.country} optional />
+              <Field label="Patient's Pickup Location" value={ground ? (ground.originCityName ?? c.originCityName) : null} optional />
               <Field label="Care level" value={careLevelLabel(ground ? ground.careLevel : c.careLevel)} optional />
               {/* Private Charter and Ground Ambulance: read from the source request; absent on older requests and other services. */}
               <Field label="Travel type" value={travelTypeLabel(sourceRequest?.travelType)} optional />
+              <Field label="Type of organ" value={parseOrganDescription(c.description, sourceRequest?.travelType).organ} optional />
               <Field label="Critical level" value={criticalLevelLabel(sourceRequest?.criticalLevel)} optional />
               <Field label="Oxygen required" value={commercial ? commercialOxygenLabel(commercial) : ground ? commercialOxygenLabel(ground) : source.request ? oxygenLabel(source.request) : null} optional />
               <Field label="Preferred date" value={ground?.preferredDate ? formatCalendarDay(ground.preferredDate) : null} optional />
               <Field label="Policy reference" value={c.policyReference} optional />
-              <Field label={ground ? 'Present medical issue' : 'Description'} value={ground ? ground.description : c.description} wide optional />
+              <Field label={ground ? 'Present medical issue' : commercial ? 'Medical Condition' : 'Description'} value={ground ? ground.description : parseOrganDescription(c.description, sourceRequest?.travelType).history} wide optional />
               <Field label="Additional information" value={c.additionalInfo} wide optional />
               <Field label="Special requirements" value={c.specialRequirements} wide optional />
             </FieldList>
