@@ -36,6 +36,6 @@ const queueForRequestKey = (serviceKey) => Object.values(SERVICE_QUEUES).find((q
 const PRIVATE_CHARTER_QUEUE = 'air_ambulance';
 
 // How often a queue LOOKS for work. This is a schedule, not a send rate: the gateway's limiter decides how fast calls actually go out.
-const QUEUE_POLL_INTERVAL_MS = 60 * 1000;
+const QUEUE_POLL_INTERVAL_MS = 10 * 1000;
 
 module.exports = { SERVICE_QUEUES, serviceQueue, queueForRequestKey, PRIVATE_CHARTER_QUEUE, QUEUE_POLL_INTERVAL_MS };
