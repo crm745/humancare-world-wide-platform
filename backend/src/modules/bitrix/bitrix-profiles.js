@@ -562,9 +562,9 @@ function mapMarinePatientRelationship(value) {
 }
 const MARINE_QUOTED_STAGE_ID = 'C42:PREPARATION';
 const MARINE_QUOTATION_FIELD = Object.freeze({
-  FILE: GA_QUOTATION_FIELD.FILE, // UF_CRM_1776053038841 (multiple file field; never UF_CRM_1795177914)
-  AMOUNT: ACTUAL_QUOTATION_FIELD.AMOUNT, // OPPORTUNITY
-  CURRENCY: ACTUAL_QUOTATION_FIELD.CURRENCY, // CURRENCY_ID
+  FILE: 'UF_CRM_1794985313',
+  AMOUNT: 'UF_CRM_6A3399F56ECFF',
+  CURRENCY: 'UF_CRM_6A327A6809106',
 });
 const MARINE_PROFILE = Object.freeze({
   name: PROFILE_MARINE,
@@ -576,7 +576,8 @@ const MARINE_PROFILE = Object.freeze({
   referenceField: 'TITLE',
   closedStageIds: Object.freeze(['C42:WON', 'C42:LOSE', 'C42:UC_M0BI8N', 'C42:APOLOGY']),
   quotationFields: MARINE_QUOTATION_FIELD,
-  quotationFileMultiple: true,
+  quotationFileMultiple: false, // verified: UF_CRM_1794985313 is a single-file field (Multiple: No)
+  quotationCurrencyOptions: GA_QUOTATION_CURRENCY, // verified: UF_CRM_6A327A6809106 is the same portal-wide Bitrix currency enum field
   stageIds: Object.freeze(Object.keys(MARINE_STAGES)),
   workflowStageIds: Object.freeze(Object.keys(MARINE_STAGES).filter((id) => MARINE_STAGES[id].workflow)),
   services: Object.freeze(['marine']),
@@ -719,14 +720,14 @@ const SHARED_ACTUAL_MARINE = Object.freeze([
   Object.freeze({ role: 'country', id: ACTUAL_FIELD.COUNTRY }),
   Object.freeze({ role: 'contact_number', id: ACTUAL_FIELD.CONTACT_NUMBER }),
   Object.freeze({ role: 'documents_field', id: ACTUAL_FIELD.MEDICAL_REPORTS }),
-  Object.freeze({ role: 'quotation_amount', id: ACTUAL_QUOTATION_FIELD.AMOUNT }),
-  Object.freeze({ role: 'quotation_currency', id: ACTUAL_QUOTATION_FIELD.CURRENCY }),
 ]);
 const SHARED_HMR_MARINE = Object.freeze([
   Object.freeze({ role: 'service_scope', id: HMR_FIELD.TRANSFER_SCOPE }),
 ]);
 const SHARED_TEST_MARINE = Object.freeze([
   Object.freeze({ role: 'date_of_service', id: FIELD.DATE_OF_SERVICE }),
+  Object.freeze({ role: 'quotation_file', id: QUOTATION_FIELD.FILE }),
+  Object.freeze({ role: 'quotation_amount', id: QUOTATION_FIELD.AMOUNT }),
 ]);
 
 // [{ id, role }] for every id a profile uses. `named` are the roles that may be shared; everything else carries the role 'own'.

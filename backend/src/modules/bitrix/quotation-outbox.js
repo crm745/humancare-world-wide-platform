@@ -45,7 +45,7 @@ const FILE_ID = /^[1-9]\d{0,17}$/;
 function quotationFieldsForProfile(profile) {
   const fields = quotationFieldsOf(profile && profile.quotationFields);
   if (!fields) return null;
-  if (profile.name === 'ga' || profile.name === 'mvt' || profile.name === 'marine') return profile.quotationFileMultiple === true ? fields : null;
+  if (profile.name === 'ga' || profile.name === 'mvt') return profile.quotationFileMultiple === true ? fields : null;
   if (profile.name !== 'test' && profile.quotationFileMultiple !== false) return null;
   if (profile.name === 'test' && profile.quotationFileMultiple !== undefined && profile.quotationFileMultiple !== false) return null;
   return fields;
