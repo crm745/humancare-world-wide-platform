@@ -12,7 +12,7 @@ const { parseMarineDescription, isNewMarineFormat } = require('../requests/marin
 const {
   commercialAirCareLevelProblem,
   oxygenLpmProblem,
-  CRITICAL_LEVEL_LABEL,
+  COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN,
 } = require('../../common/constants/request.constants');
 
 const CLOSED_STATUSES = Object.freeze(['completed', 'cancelled']);
@@ -53,13 +53,21 @@ function criticalLevelOptions(careLevel) {
 }
 
 // IMPORTANT: UF_CRM_1795171175 is an integer field in Bitrix24, while the mobile app permits
-// decimal oxygen flow rates (e.g. 0.5, 2.5 LPM). We preserve the exact numeric value here without
-// silently rounding or truncating so the limitation remains explicit and observable.
+// decimal oxygen flow rates (e.g. 0.5, 2.5 LPM). Never silently round or truncate: fail explicitly if non-integer.
 function oxygenFlowRate(request) {
   if (request.equipOxygen !== true) return undefined;
   const problem = oxygenLpmProblem(request.equipOxygenLpm);
   if (problem) throw new DealMappingError('oxygen_flow_invalid', problem);
+  if (!Number.isInteger(request.equipOxygenLpm)) {
+    throw new DealMappingError('oxygen_flow_not_integer', 'Oxygen flow rate must be a whole number for Bitrix24 (UF_CRM_1795171175).');
+  }
   return request.equipOxygenLpm;
+}
+
+function criticalLevelLabels(careLevel) {
+  const parsed = criticalLevelOptions(careLevel);
+  if (!parsed) return [];
+  return parsed.keys.map((k) => COMMERCIAL_AIR_CARE_LEVEL_LABEL_EN[k] || k);
 }
 
 function medicalHistoryOf(request) {
@@ -72,35 +80,10 @@ function medicalHistoryOf(request) {
   return cleanText(request.description);
 }
 
-function buildMarineMedicalSummary(request, { history, relationshipSummary, criticalKeys } = {}) {
-  const lines = [];
-  if (request.transferScope && own(SCOPE_LABEL, request.transferScope)) {
-    lines.push(`Service Scope: ${SCOPE_LABEL[request.transferScope]}`);
-  }
-  if (relationshipSummary) {
-    lines.push(`Patient Relationship: ${relationshipSummary}`);
-  }
-  const destCountry = cleanText(request.destinationCountry);
-  if (destCountry) {
-    lines.push(`Destination Country: ${destCountry}`);
-  }
-  const date = dateOnly(request.preferredDate);
-  if (date) {
-    lines.push(`Date of Service: ${date}`);
-  }
-  if (Array.isArray(criticalKeys) && criticalKeys.length) {
-    const labels = criticalKeys.map((k) => CRITICAL_LEVEL_LABEL[k] || k);
-    lines.push(`Critical Level: ${labels.join(', ')}`);
-  }
-  if (request.equipOxygen === true) {
-    lines.push(`Oxygen Required: Yes (${request.equipOxygenLpm} LPM)`);
-  } else if (request.equipOxygen === false) {
-    lines.push('Oxygen Required: No');
-  }
-  if (history) {
-    lines.push(`Medical History: ${history}`);
-  }
-  return lines.length ? lines.join('\n') : undefined;
+// Medical Summary (UF_CRM_1779179080) holds only the intended medical summary/history content, never a concatenation
+// of independent patient fields (Service Scope, Relationship, Destination Country, Date, Critical Level, Oxygen).
+function buildMarineMedicalSummary(_request, { history } = {}) {
+  return cleanText(history);
 }
 
 function buildMarineDealFields(caseRecord, request) {
@@ -117,12 +100,11 @@ function buildMarineDealFields(caseRecord, request) {
   const genderKey = typeof request.patientGender === 'string' ? request.patientGender.trim().toLowerCase() : request.patientGender;
   const critical = criticalLevelOptions(request.careLevel);
   const relationship = mapMarinePatientRelationship(request.patientRelationship);
+  if (relationship.unsupported) {
+    throw new DealMappingError('patient_relationship_unknown', 'Patient relationship has no verified Bitrix option.');
+  }
   const history = medicalHistoryOf(request);
-  const summary = buildMarineMedicalSummary(request, {
-    history,
-    relationshipSummary: relationship.summaryText,
-    criticalKeys: critical ? critical.keys : undefined,
-  });
+  const summary = buildMarineMedicalSummary(request, { history });
 
   const fields = {
     TITLE: reference,
@@ -134,6 +116,7 @@ function buildMarineDealFields(caseRecord, request) {
     [MARINE_FIELD.GENDER]: singleOption(MARINE_OPTIONS.GENDER, genderKey, 'gender', 'Gender'),
     [MARINE_FIELD.SERVICE_SCOPE]: singleOption(MARINE_OPTIONS.SERVICE_SCOPE, request.transferScope, 'service_scope', 'Service Scope'),
     [MARINE_FIELD.ORIGIN_COUNTRY]: cleanText(request.country),
+    [MARINE_FIELD.DESTINATION_COUNTRY]: cleanText(request.destinationCountry),
     [MARINE_FIELD.ORIGIN_CITY]: cleanText(request.origin),
     [MARINE_FIELD.DESTINATION_CITY]: cleanText(request.destination),
     [MARINE_FIELD.DATE_OF_SERVICE]: dateOnly(request.preferredDate),
@@ -165,6 +148,7 @@ function marineDealEligibilityProblem(caseRecord, request, { allowClosed = false
 module.exports = {
   buildMarineDealFields,
   buildMarineMedicalSummary,
+  criticalLevelLabels,
   marineDealEligibilityProblem,
   CLOSED_STATUSES,
 };

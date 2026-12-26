@@ -516,6 +516,7 @@ const MARINE_FIELD = Object.freeze({
   OXYGEN_REQUIRED: ACTUAL_FIELD.OXYGEN_REQUIRED,
   OXYGEN_FLOW_LPM: ACTUAL_FIELD.OXYGEN_FLOW_LPM, // integer field in Bitrix
   ORIGIN_COUNTRY: ACTUAL_FIELD.COUNTRY,
+  DESTINATION_COUNTRY: 'UF_CRM_1797505507',
   DATE_OF_SERVICE: FIELD.DATE_OF_SERVICE,
   PATIENT_RELATIONSHIP: 'UF_CRM_1778922549836',
   MEDICAL_SUMMARY: 'UF_CRM_1779179080',
@@ -541,15 +542,18 @@ const MARINE_OPTIONS = Object.freeze({
 });
 const MARINE_FAMILY_RELATIONSHIPS = new Set(['father', 'mother', 'brother', 'sister', 'spouse', 'son', 'daughter']);
 const MARINE_OMITTED_RELATIONSHIPS = new Set(['self', 'friend', 'other']);
-// Maps the mobile/backend patientRelationship value to the confirmed Bitrix enum (Family = 8210) while preserving the
-// original value for Medical Summary. Self, Friend and Other are omitted from the Bitrix enum field.
+// Maps the mobile/backend patientRelationship value to the confirmed Bitrix enum (Employer = 8208, Family = 8210).
+// Self, Friend and Other have no Bitrix enum option on UF_CRM_1778922549836 and are omitted; any other non-empty
+// value is rejected as unsupported rather than guessing an enum.
 function mapMarinePatientRelationship(value) {
-  if (typeof value !== 'string' || value.trim() === '') return { enumId: undefined, summaryText: undefined };
+  if (value == null || (typeof value === 'string' && value.trim() === '')) return { enumId: undefined, summaryText: undefined };
+  if (typeof value !== 'string') return { enumId: undefined, unsupported: true, summaryText: undefined };
   const original = value.trim();
   const key = original.toLowerCase();
+  if (key === 'employer') return { enumId: MARINE_OPTIONS.PATIENT_RELATIONSHIP.employer, summaryText: original };
   if (MARINE_FAMILY_RELATIONSHIPS.has(key)) return { enumId: MARINE_OPTIONS.PATIENT_RELATIONSHIP.family, summaryText: original };
-  if (MARINE_OMITTED_RELATIONSHIPS.has(key)) return { enumId: undefined, summaryText: original };
-  return { enumId: undefined, summaryText: original };
+  if (MARINE_OMITTED_RELATIONSHIPS.has(key)) return { enumId: undefined, omitted: true, summaryText: original };
+  return { enumId: undefined, unsupported: true, summaryText: original };
 }
 const MARINE_QUOTED_STAGE_ID = 'C42:PREPARATION';
 const MARINE_QUOTATION_FIELD = Object.freeze({
@@ -807,6 +811,7 @@ function disjointProblems({ test = TEST_PROFILE, actual = ACTUAL_PROFILE, hmr = 
     ['oxygen_required', MARINE_FIELD.OXYGEN_REQUIRED],
     ['oxygen_flow_lpm', MARINE_FIELD.OXYGEN_FLOW_LPM],
     ['country', MARINE_FIELD.ORIGIN_COUNTRY],
+    ['own', MARINE_FIELD.DESTINATION_COUNTRY],
     ['documents_field', MARINE_FIELD.MEDICAL_REPORTS],
     ['service_scope', MARINE_FIELD.SERVICE_SCOPE],
     ['date_of_service', MARINE_FIELD.DATE_OF_SERVICE],
