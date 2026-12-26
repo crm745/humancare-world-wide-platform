@@ -43,7 +43,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { Prisma } = require('@prisma/client');
 const { prisma: defaultPrisma } = require('../../db/prisma');
-const { isPrivateCharterDealWorkerActive, isCaseDocumentDealKey, COMMERCIAL_DEAL_FLAGS, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, isHomecareDealKey, homecareDocumentAutoShareAdminId, homecareDocumentAutoShareFrom, homecareDocumentHoldMs } = require('./bitrix-config');
+const { isPrivateCharterDealWorkerActive, isCaseDocumentDealKey, COMMERCIAL_DEAL_FLAGS, MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, MARINE_SERVICE_KEY, isHomecareDealKey, homecareDocumentAutoShareAdminId, homecareDocumentAutoShareFrom, homecareDocumentHoldMs } = require('./bitrix-config');
 const bitrixSpaApi = require('./bitrix-spa.api');
 const { recoverHomecareShares } = require('./hhc-document-recovery');
 const { adminProblem } = require('./deal-document-auto-share');
@@ -650,8 +650,8 @@ async function processClaim(ctx, claim) {
 async function runDealDocumentWorker(overrides = {}) {
   const ctx = buildContext(overrides);
   const privateCharter = isPrivateCharterDealWorkerActive(ctx.env);
-  // Commercial, Human Mortal Remains, Home Healthcare and Ground Ambulance share Case documents, each decided on its own settings (deal-services.js).
-  const commercialKeys = (capability) => [...Object.keys(COMMERCIAL_DEAL_FLAGS), MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY].filter((key) => serviceCapabilityStatus(key, capability, ctx.env).allowed);
+  // Commercial, Human Mortal Remains, Home Healthcare, Ground Ambulance, MVT and Marine share Case documents, each decided on its own settings (deal-services.js).
+  const commercialKeys = (capability) => [...Object.keys(COMMERCIAL_DEAL_FLAGS), MORTAL_SERVICE_KEY, HOMECARE_SERVICE_KEY, GROUND_SERVICE_KEY, MVT_SERVICE_KEY, MARINE_SERVICE_KEY].filter((key) => serviceCapabilityStatus(key, capability, ctx.env).allowed);
   const revokeKeys = commercialKeys('documents_revoke');
   if (!privateCharter && !revokeKeys.length) return { active: false, claimed: 0 };
   // Private Charter keeps its own query and batch, exactly as before; Commercial events are asked for apart and never take its places.
